@@ -121,6 +121,10 @@ pub(crate) struct DrawContext {
 pub struct CpuRenderer {
     surface: SurfaceBuffer,
     text: TextEngine,
+    /// Reused clip stack, so a frame never allocates one per render.
+    clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
+    /// Reused transform stack for the same reason.
+    transform_stack: Vec<(Point, f32)>,
 }
 
 impl CpuRenderer {
@@ -129,7 +133,18 @@ impl CpuRenderer {
         Self {
             surface: SurfaceBuffer::new(physical_width, physical_height),
             text: TextEngine::new(),
+            clip_stack: Vec::new(),
+            transform_stack: Vec::new(),
         }
+    }
+
+    /// Capacities of the reused clip and transform stacks.
+    ///
+    /// A frame that keeps repainting the same tree never grows these, which is
+    /// how the perf budget proves the paint path allocates nothing.
+    #[must_use]
+    pub fn scratch_capacity(&self) -> (usize, usize) {
+        (self.clip_stack.capacity(), self.transform_stack.capacity())
     }
 
     pub fn resize(&mut self, physical_width: u32, physical_height: u32) {
@@ -320,8 +335,14 @@ impl Renderer for CpuRenderer {
             self.surface.width() as f32,
             self.surface.height() as f32,
         ];
-        let mut clip_stack = vec![(active_clip, full_box, 0.0_f32)];
-        let mut transform_stack = vec![(Point::ZERO, 1.0_f32)];
+        // Take the pooled stacks out for the loop and hand them back afterwards,
+        // so rendering never allocates a fresh pair per frame.
+        let mut clip_stack = std::mem::take(&mut self.clip_stack);
+        clip_stack.clear();
+        clip_stack.push((active_clip, full_box, 0.0_f32));
+        let mut transform_stack = std::mem::take(&mut self.transform_stack);
+        transform_stack.clear();
+        transform_stack.push((Point::ZERO, 1.0_f32));
 
         for cmd in paint.commands() {
             let (current_clip, current_box, clip_radius) =
@@ -452,6 +473,8 @@ impl Renderer for CpuRenderer {
                 PaintCommand::ExternalSurface { .. } => {}
             }
         }
+        self.clip_stack = clip_stack;
+        self.transform_stack = transform_stack;
         Ok(())
     }
 }

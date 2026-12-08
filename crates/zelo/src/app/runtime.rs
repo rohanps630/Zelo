@@ -1,13 +1,15 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
 use zelo_core::{
-    ActionId, Arena, EntityStore, FramePhase, KeyChord, Keymap, MotionRegistry, NodeId, Point, Size,
+    ActionId, Arena, EntityStore, FramePhase, KeyChord, Keymap, MotionRegistry, NodeId, NodeKey,
+    Point, Size,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure};
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena_regions};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{click_count, cursor_at, hover_label};
+use super::reconcile::{ReconcileStats, reconcile};
 use super::{App, AppEvent, Cx, Update};
 
 /// Longest step the frame loop simulates, so a stall never teleports an animation.
@@ -35,6 +37,8 @@ pub struct Runtime<A: App> {
     viewport: Size,
     scale_factor: f32,
     root: Option<NodeId>,
+    root_key: Option<NodeKey>,
+    last_stats: ReconcileStats,
     hovered_label: Option<String>,
     pressed_label: Option<String>,
     clicks: u32,
@@ -85,6 +89,8 @@ impl<A: App> Runtime<A> {
             viewport,
             scale_factor,
             root: None,
+            root_key: None,
+            last_stats: ReconcileStats::default(),
             hovered_label: None,
             pressed_label: None,
             clicks: 1,
@@ -111,6 +117,25 @@ impl<A: App> Runtime<A> {
     #[must_use]
     pub fn root(&self) -> Option<NodeId> {
         self.root
+    }
+
+    /// Stable key of the root element, assigned on the last rebuild.
+    #[must_use]
+    pub fn root_key(&self) -> Option<NodeKey> {
+        self.root_key
+    }
+
+    /// What the last rebuild reused, inserted, removed, and dirtied.
+    #[must_use]
+    pub fn last_reconcile_stats(&self) -> ReconcileStats {
+        self.last_stats
+    }
+
+    /// Stable key of the node holding keyboard focus, kept across rebuilds.
+    #[must_use]
+    pub fn focused_key(&self) -> Option<NodeKey> {
+        let focused = self.arena.focused()?;
+        self.arena.get(focused).and_then(|node| node.key)
     }
 
     /// Label of the node holding keyboard focus, kept across rebuilds.
@@ -215,63 +240,43 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    /// Rebuilds the retained tree in place, remapping springs onto the new node ids.
+    /// Rebuilds the retained tree in place, reconciling the view by key.
+    ///
+    /// Matching the new view against the live nodes keeps every `NodeId` that
+    /// still exists, so springs, scoped subscriptions, and keyboard focus stay
+    /// bound to the same node and only changed properties are dirtied.
     pub fn rebuild(&mut self) {
-        // Remap active springs by stable label rather than raw SlotMap order.
-        let old_labels: Vec<(NodeId, String)> = self
-            .arena
-            .iter()
-            .filter_map(|(id, node)| node.label.as_ref().map(|label| (id, label.clone())))
-            .collect();
-        // Focus follows the same labelled element across a rebuild, so typing into
-        // a focused field survives the app's state updates.
-        let focused_label = self.focused_label();
-        if let Some(previous) = self.root {
-            let removed = self.arena.remove_subtree(previous);
-            let _ = self.note("remove_subtree", removed);
-        }
-        self.root = None;
+        // Focus and motion follow the same keyed element across the rebuild.
+        let focused_key = self.focused_key();
+        let el = self.with_cx(|app, cx| app.view(cx));
+        let plan = el.into_plan();
+        self.root_key = Some(plan.key);
 
-        let viewport = self.viewport;
-        let scale_factor = self.scale_factor;
-        let hovered_label = self.hovered_label.clone();
-        let pressed_label = self.pressed_label.clone();
-        let clicks = self.clicks;
-        let mut cx = Cx {
-            arena: &mut self.arena,
-            entities: &mut self.entities,
-            keymap: &mut self.keymap,
-            clipboard: &mut self.clipboard,
-            text: Some(self.renderer.text_engine_mut()),
-            focused_label: focused_label.clone(),
-            hovered_label,
-            pressed_label,
-            clicks,
-            viewport,
-            scale_factor,
-        };
-        let el = self.app.view(&mut cx);
-        let mounted = el.mount(&mut self.arena);
-        if let Some(root) = self.note("mount", mounted) {
-            self.root = Some(root);
+        match self.root {
+            Some(root) => {
+                let reconciled = reconcile(&mut self.arena, root, plan);
+                if let Some(stats) = self.note("reconcile", reconciled) {
+                    self.last_stats = stats;
+                }
+            }
+            None => {
+                let before = self.arena.len();
+                let mounted = plan.mount(&mut self.arena);
+                if let Some(root) = self.note("mount", mounted) {
+                    self.root = Some(root);
+                    self.last_stats = ReconcileStats {
+                        inserted: self.arena.len().saturating_sub(before),
+                        ..ReconcileStats::default()
+                    };
+                }
+            }
         }
 
-        let mapping: Vec<(NodeId, NodeId)> = old_labels
-            .into_iter()
-            .filter_map(|(old_id, label)| {
-                self.arena
-                    .iter()
-                    .find(|(_, node)| node.label.as_deref() == Some(label.as_str()))
-                    .map(|(new_id, _)| (old_id, new_id))
-            })
-            .collect();
-        self.motion.remap(&mapping);
-
-        if let Some(label) = focused_label {
+        if let Some(key) = focused_key {
             let target = self
                 .arena
                 .iter()
-                .find(|(_, node)| node.visible && node.label.as_deref() == Some(label.as_str()))
+                .find(|(_, node)| node.visible && node.key == Some(key))
                 .map(|(id, _)| id);
             let focused = zelo_core::set_focus(&mut self.arena, target);
             let _ = self.note("set_focus", focused);

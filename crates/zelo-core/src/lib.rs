@@ -5,6 +5,7 @@ pub mod arena;
 pub mod geometry;
 pub mod hit_test;
 pub mod input;
+pub mod key;
 pub mod layout;
 pub mod motion;
 pub mod reactivity;
@@ -21,6 +22,7 @@ pub use hit_test::{
     next_focusable, set_focus,
 };
 pub use input::{Key, KeyChord, Modifiers};
+pub use key::NodeKey;
 pub use layout::{
     AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, GridTemplate,
     GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow, Position,

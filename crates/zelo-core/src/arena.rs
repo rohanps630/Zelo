@@ -6,6 +6,7 @@ use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
 use crate::geometry::{BoxShadow, Color, Rect, Size};
+use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
 
@@ -104,6 +105,8 @@ pub enum IconKind {
 #[derive(Debug, Clone)]
 pub struct Node {
     pub parent: Option<NodeId>,
+    /// Stable identity across rebuilds, assigned from `El::key(..)` or position.
+    pub key: Option<NodeKey>,
     pub children: SmallVec<[NodeId; 4]>,
     pub dirty: DirtyFlags,
     pub layout: LayoutStyle,
@@ -145,6 +148,7 @@ impl Default for Node {
     fn default() -> Self {
         Self {
             parent: None,
+            key: None,
             children: SmallVec::new(),
             dirty: DirtyFlags::ALL,
             layout: LayoutStyle::default(),
@@ -173,6 +177,75 @@ impl Default for Node {
             shadow: None,
             subscriptions: SmallVec::new(),
         }
+    }
+}
+
+impl Node {
+    /// Folds a rebuilt node into this live one, returning the dirt to schedule.
+    ///
+    /// `bounds`, `prev_bounds`, the key, the children, and the scoped
+    /// subscriptions are preserved, so only properties that actually changed are
+    /// dirtied: a hover restyle marks `PAINT` alone and never reflows the frame,
+    /// while a layout, text, or visibility change marks `LAYOUT | PAINT`.
+    pub fn reuse(&mut self, next: Self) -> DirtyFlags {
+        let layout_changed = self.layout_differs(&next);
+        let paint_changed = self.paint_differs(&next);
+        // The live node keeps its place in the tree: `reconcile_children`
+        // re-parents and reorders it, never the plan, which has no parent yet.
+        let parent = self.parent;
+        let bounds = self.bounds;
+        let prev_bounds = self.prev_bounds;
+        let key = self.key;
+        let focused = self.focused;
+        // Pending dirt from this frame is kept: `mark_dirty` adds the new flags.
+        let dirty = self.dirty;
+        let children = std::mem::take(&mut self.children);
+        let subscriptions = std::mem::take(&mut self.subscriptions);
+        *self = next;
+        self.parent = parent;
+        self.bounds = bounds;
+        self.prev_bounds = prev_bounds;
+        self.key = key;
+        self.focused = focused;
+        self.dirty = dirty;
+        self.children = children;
+        self.subscriptions = subscriptions;
+        let mut flags = DirtyFlags::NONE;
+        if layout_changed {
+            flags.insert(DirtyFlags::LAYOUT);
+        }
+        if paint_changed || layout_changed {
+            flags.insert(DirtyFlags::PAINT);
+        }
+        flags
+    }
+
+    /// True when the rebuild would change geometry, text shaping, or visibility.
+    fn layout_differs(&self, next: &Self) -> bool {
+        self.layout != next.layout
+            || self.text != next.text
+            || self.visible != next.visible
+            || self.font_size != next.font_size
+            || self.font_weight != next.font_weight
+            || self.wrap != next.wrap
+    }
+
+    /// True when the rebuild would change what this node paints or announces.
+    fn paint_differs(&self, next: &Self) -> bool {
+        self.bg_color != next.bg_color
+            || self.fg_color != next.fg_color
+            || self.border_width != next.border_width
+            || self.border_color != next.border_color
+            || self.radius != next.radius
+            || self.shadow != next.shadow
+            || self.icon != next.icon
+            || self.selection != next.selection
+            || self.label != next.label
+            || self.role != next.role
+            || self.focusable != next.focusable
+            || self.pointer_events != next.pointer_events
+            || self.text_align != next.text_align
+            || self.center_vertical != next.center_vertical
     }
 }
 
@@ -285,6 +358,28 @@ impl Arena {
             self.dirty_queue.push(parent);
         }
         self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
+        Ok(())
+    }
+
+    /// Replaces a parent's child order in one step (keyed reconciliation).
+    ///
+    /// Reordering marks `LAYOUT` only when the order really changed, so a
+    /// rebuild that keeps every child in place costs no layout work.
+    pub fn reorder_children(&mut self, parent: NodeId, order: &[NodeId]) -> Result<(), PhaseError> {
+        if self.phase == FramePhase::PaintReadOnly {
+            return Err(PhaseError::MutationDuringPaint);
+        }
+        let Some(parent_node) = self.nodes.get_mut(parent) else {
+            return Ok(());
+        };
+        if parent_node.children.as_slice() == order {
+            return Ok(());
+        }
+        parent_node.children.clear();
+        parent_node.children.extend(order.iter().copied());
+        parent_node.dirty.insert(DirtyFlags::LAYOUT);
+        self.dirty_queue.push(parent);
         self.layout_epoch = self.layout_epoch.wrapping_add(1);
         Ok(())
     }

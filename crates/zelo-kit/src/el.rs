@@ -1,9 +1,11 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
+use std::hash::Hash;
+
 use zelo_core::{
     AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection, FlexWrap,
-    FontWeight, GridTemplate, GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, Overflow,
-    PhaseError, Position, SemanticRole, TextAlign,
+    FontWeight, GridTemplate, GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, NodeKey,
+    Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
 /// Chained layout and surface styling props (`.p(16).gap(8).radius(8)`).
@@ -422,6 +424,17 @@ impl El {
         self
     }
 
+    /// Explicit stable identity across rebuilds.
+    ///
+    /// Two steppers with identical `"+"` labels need distinct keys, and a
+    /// reordered list needs a key per row, so reconciliation reuses the right
+    /// node instead of matching by position or label string.
+    #[must_use]
+    pub fn key(mut self, value: impl Hash) -> Self {
+        self.node.key = Some(NodeKey::of(value));
+        self
+    }
+
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.node.label = Some(label.into());
@@ -446,7 +459,57 @@ impl El {
         &self.node
     }
 
+    /// Turns the view into a reconcilable plan, assigning stable keys.
+    ///
+    /// An explicit `El::key(..)` wins; anything else falls back to its parent's
+    /// key plus its position, so an unkeyed view still matches by position.
+    #[must_use]
+    pub fn into_plan(self) -> PlannedNode {
+        self.into_plan_at(None, 0)
+    }
+
+    fn into_plan_at(mut self, parent: Option<NodeKey>, index: usize) -> PlannedNode {
+        let key = self
+            .node
+            .key
+            .unwrap_or_else(|| NodeKey::child(parent, index));
+        self.node.key = Some(key);
+        let children = self
+            .children
+            .into_iter()
+            .enumerate()
+            .map(|(child_index, child)| child.into_plan_at(Some(key), child_index))
+            .collect();
+        PlannedNode {
+            node: self.node,
+            key,
+            children,
+        }
+    }
+
     /// Mounts this element subtree into `arena` and returns the root [`NodeId`].
+    pub fn mount(self, arena: &mut Arena) -> Result<NodeId, PhaseError> {
+        self.into_plan().mount(arena)
+    }
+}
+
+/// A view element that has not been mounted yet, ready for reconciliation.
+#[derive(Debug, Clone)]
+pub struct PlannedNode {
+    pub node: Node,
+    /// Stable identity used to match this element against a live node.
+    pub key: NodeKey,
+    pub children: Vec<Self>,
+}
+
+impl PlannedNode {
+    /// Number of nodes this subtree would mount.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        1 + self.children.iter().map(Self::node_count).sum::<usize>()
+    }
+
+    /// Mounts this subtree as fresh nodes, keeping the planned keys.
     pub fn mount(self, arena: &mut Arena) -> Result<NodeId, PhaseError> {
         let id = arena.insert(self.node)?;
         for child in self.children {

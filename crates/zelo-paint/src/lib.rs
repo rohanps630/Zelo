@@ -71,15 +71,27 @@ pub fn snap_rect_to_physical(rect: Rect, scale_factor: f32) -> Rect {
 }
 
 /// Dirty bounding regions tracked per frame to skip idle/unchanged pixels.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DirtyRegions {
     rects: Vec<Rect>,
+    /// Reusable merge buffer, so coalescing never allocates during a frame.
+    #[serde(skip)]
+    scratch: Vec<Rect>,
+}
+
+impl PartialEq for DirtyRegions {
+    fn eq(&self, other: &Self) -> bool {
+        self.rects == other.rects
+    }
 }
 
 impl DirtyRegions {
     #[must_use]
     pub fn new() -> Self {
-        Self { rects: Vec::new() }
+        Self {
+            rects: Vec::new(),
+            scratch: Vec::new(),
+        }
     }
 
     pub fn push(&mut self, rect: Rect) {
@@ -90,6 +102,12 @@ impl DirtyRegions {
 
     pub fn clear(&mut self) {
         self.rects.clear();
+    }
+
+    /// Capacity of the tracked rect buffer (a reallocation shows up here).
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.rects.capacity()
     }
 
     #[must_use]
@@ -104,16 +122,21 @@ impl DirtyRegions {
     }
 
     /// Merges overlapping and touching rects so a frame repaints as few regions as possible.
+    ///
+    /// The merge runs into a reusable scratch buffer, so a dirty frame allocates
+    /// nothing at all instead of building a second vector every time.
     pub fn coalesce(&mut self) {
-        let mut merged: Vec<Rect> = Vec::with_capacity(self.rects.len());
+        if self.rects.len() <= 1 {
+            return;
+        }
+        let mut merged = std::mem::take(&mut self.scratch);
+        merged.clear();
         for rect in self.rects.drain(..) {
             let mut current = rect;
             let mut index = 0;
             while index < merged.len() {
-                if merged
-                    .get(index)
-                    .is_some_and(|other| other.intersects(current))
-                    && let Some(other) = merged.get(index).copied()
+                if let Some(other) = merged.get(index).copied()
+                    && other.intersects(current)
                 {
                     current = other.union(current);
                     let _ = merged.swap_remove(index);
@@ -124,6 +147,9 @@ impl DirtyRegions {
             }
             merged.push(current);
         }
+        // Hand the merged regions back and keep the drained buffer as next
+        // frame's scratch, so the two vectors alternate without allocating.
+        self.scratch = std::mem::take(&mut self.rects);
         self.rects = merged;
     }
 

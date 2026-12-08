@@ -13,11 +13,19 @@ struct Counter {
 
 impl App for Counter {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
-        let _ = cx;
         let theme = if self.dark {
             Theme::dark()
         } else {
             Theme::light()
+        };
+        // The control paints itself from the runtime-owned interaction state.
+        let state = cx.state_of("Click me");
+        let fill = if state.is_pressed() {
+            theme.accent_active
+        } else if state.is_hovered() {
+            theme.accent_hover
+        } else {
+            theme.accent
         };
         let label = format!("Clicked {} times", self.clicks);
         col().p(theme.pad).gap(theme.gap).bg(theme.bg).children([
@@ -25,7 +33,7 @@ impl App for Counter {
                 .font_size(18.0)
                 .fg(theme.text)
                 .text_align(TextAlign::Start),
-            button("Click me").bg(theme.accent).fg(theme.accent_text),
+            button("Click me").bg(fill).fg(theme.accent_text),
         ])
     }
 

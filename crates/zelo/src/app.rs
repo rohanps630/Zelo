@@ -3,12 +3,14 @@
 mod cx;
 mod interaction;
 mod platform;
+mod reconcile;
 mod runtime;
 
 #[cfg(test)]
 mod tests;
 
 pub use cx::Cx;
+pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
 
 use zelo_core::{ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, Point, Size};

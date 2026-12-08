@@ -10,7 +10,7 @@ pub mod theme;
 pub mod virtual_list;
 pub mod widgets;
 
-pub use el::{El, Style};
+pub use el::{El, PlannedNode, Style};
 pub use grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
 pub use interaction::InteractionState;
 pub use overlay::{OverlayHost, OverlayKind};
