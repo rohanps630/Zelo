@@ -1,4 +1,5 @@
 //! Mapping from `winit` input types onto platform-agnostic Zelo events.
+#![cfg(not(target_arch = "wasm32"))]
 
 use winit::event::MouseButton;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};

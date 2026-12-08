@@ -11,10 +11,14 @@ workspace = true
 
 [dependencies]
 accesskit.workspace = true
+thiserror.workspace = true
+zelo-core.workspace = true
+
+# Desktop windowing/clipboard/dialog stacks stay off the WASM target, where
+# `zelo-web` provides its own canvas presenter and in-memory clipboard.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit_winit.workspace = true
 arboard.workspace = true
 rfd.workspace = true
 softbuffer.workspace = true
-thiserror.workspace = true
 winit.workspace = true
-zelo-core.workspace = true

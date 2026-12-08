@@ -1,4 +1,5 @@
 //! Default zero-fork `winit` + `softbuffer` desktop adapter with 0% idle CPU.
+#![cfg(not(target_arch = "wasm32"))]
 
 use std::sync::Arc;
 

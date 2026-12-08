@@ -21,7 +21,19 @@ pub use access::AccessBridge;
 pub use clipboard::Clipboard;
 pub use dialogs::{open_file_dialog, save_file_dialog};
 pub use presenter::{Presenter, SoftbufferPresenter};
+#[cfg(not(target_arch = "wasm32"))]
 pub use winit_backend::run_winit_app;
+
+/// Web stub: native windows do not exist on the web target.
+#[cfg(target_arch = "wasm32")]
+pub fn run_winit_app<A: PlatformApp>(
+    _options: WindowOptions,
+    _app: A,
+) -> Result<(), PlatformError> {
+    Err(PlatformError::Unsupported(
+        "native windows are unavailable on web",
+    ))
+}
 pub use zelo_core::{Key, Modifiers};
 
 /// Errors produced by platform windowing, clipboard, or presentation backends.

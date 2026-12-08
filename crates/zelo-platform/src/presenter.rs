@@ -1,10 +1,13 @@
 //! Narrow frame presentation seam: backends turn an RGBA8 framebuffer into
 //! pixels on screen without the runtime knowing which API drew them.
 
-use std::num::NonZeroU32;
-use std::sync::Arc;
-
+#[cfg(not(target_arch = "wasm32"))]
 use softbuffer::{Context, Surface};
+#[cfg(not(target_arch = "wasm32"))]
+use std::num::NonZeroU32;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::window::Window;
 
 use crate::PlatformError;
@@ -19,11 +22,13 @@ pub trait Presenter {
 }
 
 /// Default presenter: `softbuffer` over the winit window.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct SoftbufferPresenter {
     _context: Context<Arc<Window>>,
     surface: Surface<Arc<Window>, Arc<Window>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl std::fmt::Debug for SoftbufferPresenter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SoftbufferPresenter")
@@ -31,6 +36,7 @@ impl std::fmt::Debug for SoftbufferPresenter {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl SoftbufferPresenter {
     pub fn new(window: Arc<Window>) -> Result<Self, PlatformError> {
         let context = Context::new(Arc::clone(&window))
@@ -44,6 +50,7 @@ impl SoftbufferPresenter {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Presenter for SoftbufferPresenter {
     fn resize(&mut self, width: u32, height: u32) -> Result<(), PlatformError> {
         let (Some(width), Some(height)) = (NonZeroU32::new(width), NonZeroU32::new(height)) else {
@@ -103,5 +110,28 @@ mod tests {
         assert_eq!(presenter.frames.len(), 1);
         assert_eq!(presenter.frames[0].len(), 32);
         Ok(())
+    }
+}
+
+/// Web stub: there is no softbuffer window on the web target.
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug)]
+pub struct SoftbufferPresenter;
+
+#[cfg(target_arch = "wasm32")]
+impl SoftbufferPresenter {
+    pub fn new() -> Result<Self, PlatformError> {
+        Err(PlatformError::Unsupported("no native window on web"))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Presenter for SoftbufferPresenter {
+    fn resize(&mut self, _width: u32, _height: u32) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported("no native window on web"))
+    }
+
+    fn present(&mut self, _rgba: &[u8]) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported("no native window on web"))
     }
 }

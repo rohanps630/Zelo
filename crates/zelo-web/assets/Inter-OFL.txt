@@ -1,0 +1,7 @@
+Inter-Regular.ttf is the Inter typeface by Rasmus Andersson and contributors,
+distributed under the SIL Open Font License, Version 1.1 (see
+https://openfontlicense.org for the full license text).
+
+Copied from the `fonts/` directory of the cosmic-text crate (version 0.12.1)
+as published on crates.io. This copy is embedded into the `zelo-web` WASM
+binary so the web canvas has a real font on machines with no system fonts.

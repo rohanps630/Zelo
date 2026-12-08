@@ -2,9 +2,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate};
+use accesskit::ActionRequest;
+#[cfg(not(target_arch = "wasm32"))]
+use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
+#[cfg(not(target_arch = "wasm32"))]
 use accesskit_winit::Adapter;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::event_loop::ActiveEventLoop;
+#[cfg(not(target_arch = "wasm32"))]
 use winit::window::Window;
 
 /// Shared bridge between AccessKit callbacks (which run on platform threads)
@@ -55,6 +60,7 @@ impl AccessBridge {
             .unwrap_or_default()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn request_tree(&self) {
         let _ = self.with_state(|state| {
             state.wants_tree = true;
@@ -62,20 +68,24 @@ impl AccessBridge {
         });
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn push_action(&self, request: ActionRequest) {
         let _ = self.with_state(|state| state.actions.push(request));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn deactivate(&self) {
         let _ = self.with_state(|state| state.active = false);
     }
 }
 
 #[derive(Debug)]
+#[cfg(not(target_arch = "wasm32"))]
 struct Activation {
     bridge: Arc<AccessBridge>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         // Publishing happens on the next presented frame from the live app state.
@@ -85,10 +95,12 @@ impl ActivationHandler for Activation {
 }
 
 #[derive(Debug)]
+#[cfg(not(target_arch = "wasm32"))]
 struct Actions {
     bridge: Arc<AccessBridge>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ActionHandler for Actions {
     fn do_action(&mut self, request: ActionRequest) {
         self.bridge.push_action(request);
@@ -96,10 +108,12 @@ impl ActionHandler for Actions {
 }
 
 #[derive(Debug)]
+#[cfg(not(target_arch = "wasm32"))]
 struct Deactivation {
     bridge: Arc<AccessBridge>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl DeactivationHandler for Deactivation {
     fn deactivate_accessibility(&mut self) {
         self.bridge.deactivate();
@@ -110,6 +124,7 @@ impl DeactivationHandler for Deactivation {
 ///
 /// The caller must create the window invisible, because the platform adapter
 /// must attach before the window is first shown.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn create_adapter(
     event_loop: &ActiveEventLoop,
     window: &Window,

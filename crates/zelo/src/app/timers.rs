@@ -5,9 +5,14 @@
 //! polling. A fired timer is delivered through `App::on_message`, the same
 //! reducer a worker thread uses.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::{App, Runtime, WorkerMessage};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
+
+use super::{App, AppEvent, Runtime, WorkerMessage};
 use zelo_cpu::RenderBackend;
 
 #[derive(Debug)]
@@ -54,8 +59,24 @@ impl TimerQueue {
 
     /// Earliest absolute deadline, used by the native loop to sleep until it.
     #[must_use]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn next_deadline(&self) -> Option<Instant> {
         self.timers.iter().map(|timer| timer.deadline).min()
+    }
+
+    /// Time until the earliest deadline (zero once it has passed).
+    #[must_use]
+    pub(super) fn time_until_next(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.timers
+            .iter()
+            .map(|timer| {
+                timer
+                    .deadline
+                    .checked_duration_since(now)
+                    .unwrap_or(Duration::ZERO)
+            })
+            .min()
     }
 
     /// Advances every timer by `dt` and returns the messages that became due.
@@ -119,9 +140,37 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     }
 
     /// Earliest timer deadline, so the platform can sleep instead of polling.
+    ///
+    /// On WASM there is no `std::time::Instant` to hand back; frontends there
+    /// use [`Runtime::next_timer_in`] instead.
     #[must_use]
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn next_timer_deadline(&self) -> Option<Instant> {
         self.timers.next_deadline()
+    }
+
+    /// Public event entry for non-platform frontends (e.g. the web canvas):
+    /// dispatches like `PlatformApp::on_event` and reports whether a redraw
+    /// is now needed, without linking a windowing backend.
+    pub fn handle_app_event(&mut self, event: AppEvent) -> bool {
+        let update = self.dispatch(event);
+        self.apply(update)
+    }
+
+    /// True while another frame is needed: pending animations, timers, or
+    /// dirty nodes. Frontends sleep (or stop `requestAnimationFrame`) on false.
+    #[must_use]
+    pub fn wants_frame(&self) -> bool {
+        self.needs_redraw
+            || self.motion.is_active()
+            || self.next_timer_in().is_some()
+            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+    }
+
+    /// Time until the earliest timer fires, on any target.
+    #[must_use]
+    pub fn next_timer_in(&self) -> Option<Duration> {
+        self.timers.time_until_next()
     }
 }
 

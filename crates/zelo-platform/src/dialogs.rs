@@ -20,25 +20,50 @@ pub fn is_headless() -> bool {
     }
 }
 
+fn unavailable() -> PlatformError {
+    #[cfg(target_arch = "wasm32")]
+    {
+        PlatformError::DialogUnavailable("no dialogs on web".to_owned())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        PlatformError::DialogUnavailable("no interactive desktop session".to_owned())
+    }
+}
+
 /// Opens the native "open file" dialog, returning the chosen path.
 pub fn open_file_dialog(title: &str) -> Result<Option<PathBuf>, PlatformError> {
-    if is_headless() {
-        return Err(PlatformError::DialogUnavailable(
-            "no interactive desktop session".to_owned(),
-        ));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = title;
+        Err(unavailable())
     }
-    Ok(rfd::FileDialog::new().set_title(title).pick_file())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if is_headless() {
+            Err(unavailable())
+        } else {
+            Ok(rfd::FileDialog::new().set_title(title).pick_file())
+        }
+    }
 }
 
 /// Opens the native "save file" dialog, returning the chosen path.
 pub fn save_file_dialog(title: &str, file_name: &str) -> Result<Option<PathBuf>, PlatformError> {
-    if is_headless() {
-        return Err(PlatformError::DialogUnavailable(
-            "no interactive desktop session".to_owned(),
-        ));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (title, file_name);
+        Err(unavailable())
     }
-    Ok(rfd::FileDialog::new()
-        .set_title(title)
-        .set_file_name(file_name)
-        .save_file())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if is_headless() {
+            Err(unavailable())
+        } else {
+            Ok(rfd::FileDialog::new()
+                .set_title(title)
+                .set_file_name(file_name)
+                .save_file())
+        }
+    }
 }

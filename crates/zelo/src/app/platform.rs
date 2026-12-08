@@ -128,7 +128,7 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn next_timer_deadline(&self) -> Option<Instant> {
-        Runtime::next_timer_deadline(self)
+        Runtime::next_timer_in(self).map(|remaining| Instant::now() + remaining)
     }
 
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {

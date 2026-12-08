@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0
+
+The opt-in web target: `crates/zelo-web` presents the CPU rasterizer on a 2D
+`<canvas>` under `wasm32-unknown-unknown`. The workspace version moves from
+`0.4.0` to `0.5.0`; MSRV stays Rust 1.88.
+
+### Added
+
+- New workspace member `zelo-web` (`wasm-bindgen`, `web-sys`, `js-sys`,
+  `web-time`) — a leaf crate: no desktop dependency is touched, and desktop
+  builds never compile it.
+- `CanvasPresenter`: `putImageData` presentation restricted to the frame's
+  dirty rectangle over `CpuRenderer::surface()`.
+- DOM bridging for pointer move/down/up (including secondary-button context
+  presses), wheel scrolling, and keyboard input (named keys, chords, and
+  committed text) onto `Runtime::handle_app_event`.
+- Bundled SIL-OFL font (Inter; see `crates/zelo-web/assets/Inter-OFL.txt`)
+  registered through `TextEngine::register_font_data`, so text renders on
+  fontless web workers exactly as `parley` shapes it.
+- `requestAnimationFrame` loop that only runs while
+  `Runtime::wants_frame()` (animations, timers, dirty nodes); timers use
+  `web_time`; minimal `crates/zelo-web/www/index.html` harness serving the
+  component catalog.
+- `zelo-platform` desktop stacks (`winit`/`arboard`/`rfd`/`softbuffer`) are
+  now target-gated off WASM, with an in-memory clipboard stub and unsupported
+  dialog/window results there.
+
 ## 0.4.0
 
 Rich visual primitives: linear gradients, uploaded vector paths, inline rich

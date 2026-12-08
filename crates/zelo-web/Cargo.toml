@@ -1,0 +1,23 @@
+[package]
+name = "zelo-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Opt-in WebAssembly `<canvas>` backend for Zelo: the CPU rasterizer presented through Canvas 2D."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true
+web-time.workspace = true
+zelo = { workspace = true, features = ["catalog"] }
+zelo-core.workspace = true
+zelo-cpu.workspace = true

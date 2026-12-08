@@ -75,6 +75,23 @@ impl TextEngine {
         &self.atlas
     }
 
+    /// Registers embedded font bytes (e.g. a bundled web font) and points the
+    /// system-ui/sans-serif generics at them, for fontless environments.
+    pub fn register_font_data(&mut self, data: Vec<u8>) {
+        let families: Vec<_> = self
+            .font_cx
+            .collection
+            .register_fonts(parley::fontique::Blob::from(data), None)
+            .iter()
+            .map(|(id, _fonts)| *id)
+            .collect();
+        for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
+            self.font_cx
+                .collection
+                .set_generic_families(generic, families.iter().copied());
+        }
+    }
+
     /// Letter spacing for one type-scale step: headings tighten, captions open.
     #[must_use]
     pub fn tracking(font_size: f32) -> f32 {

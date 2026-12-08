@@ -95,3 +95,9 @@
 - [x] Lean stateful widgets: Accordion/Collapsible, NumberInput, Drawer/Sheet, Popover, ContextMenu, Tree, Combobox, RangeSlider, ColorPicker
 - [x] `RenderResources` extracted from `CpuRenderer`; `Runtime<A, R: RenderBackend = CpuRenderer>` generic with zero breaking changes
 - [x] `Presenter` trait in `zelo-platform` with `SoftbufferPresenter` default
+
+## Phase 12 — v0.5.0 Web Target
+- [x] Opt-in `crates/zelo-web` for `wasm32-unknown-unknown` (zero desktop deps touched)
+- [x] Canvas 2D `putImageData` dirty-rect presenter, bundled SIL-OFL Inter font, DOM pointer/wheel/key bridge
+- [x] `requestAnimationFrame` only while the app wants frames; `www/index.html` catalog harness
+- [x] `cargo check --target wasm32-unknown-unknown -p zelo-web` clean with `-D warnings`
