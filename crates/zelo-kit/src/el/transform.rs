@@ -1,0 +1,24 @@
+//! Transform-only paint builders: offset and opacity move pixels, never layout.
+
+use zelo_core::Point;
+
+use crate::El;
+
+impl El {
+    /// Paint-only translation on top of the laid-out bounds.
+    ///
+    /// Changing the offset dirties `TRANSFORM` alone: no layout pass runs and
+    /// no sibling moves, which is what makes drag/slide animations cheap.
+    #[must_use]
+    pub fn offset(mut self, offset: Point) -> Self {
+        self.node.offset = offset;
+        self
+    }
+
+    /// Paint-only opacity multiplier, clamped to `0.0..=1.0`.
+    #[must_use]
+    pub fn opacity(mut self, opacity: f32) -> Self {
+        self.node.opacity = opacity.clamp(0.0, 1.0);
+        self
+    }
+}

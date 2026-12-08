@@ -80,10 +80,159 @@ impl SpringTrack {
     }
 }
 
+/// Cubic easing curves for timed (non-spring) animation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Easing {
+    /// Constant rate.
+    #[default]
+    Linear,
+    /// Accelerates away from the start.
+    EaseIn,
+    /// Decelerates into the target.
+    EaseOut,
+    /// Accelerates then decelerates (smoothstep-shaped cubic).
+    EaseInOut,
+}
+
+impl Easing {
+    /// Eased progress for `t` clamped to `0.0..=1.0`; endpoints are exact.
+    #[must_use]
+    pub fn eval(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => t,
+            Self::EaseIn => t * t * t,
+            Self::EaseOut => {
+                let u = 1.0 - t;
+                1.0 - u * u * u
+            }
+            Self::EaseInOut => {
+                if t < 0.5 {
+                    4.0 * t * t * t
+                } else {
+                    let u = -2.0 * t + 2.0;
+                    1.0 - (u * u * u) * 0.5
+                }
+            }
+        }
+    }
+}
+
+/// Longest step one `TweenTrack::step` integrates, so a stalled frame cannot
+/// teleport a tween (the same cap the runtime applies to springs).
+pub const MAX_TWEEN_DT: f32 = 1.0 / 30.0;
+
+/// A timed interpolation between two values, stepped by the caller like a
+/// [`SpringTrack`] (typically from `App::on_tick`).
+///
+/// One-shot tweens settle at `to`; looping tweens ping-pong between the ends
+/// forever, so a caller must stop the loop (or pause the harness) rather than
+/// expecting `wait_until_quiescent` to settle it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TweenTrack {
+    from: f32,
+    to: f32,
+    duration: f32,
+    elapsed: f32,
+    easing: Easing,
+    looping: bool,
+}
+
+impl TweenTrack {
+    /// One-shot tween from `from` to `to` over `duration` seconds.
+    #[must_use]
+    pub fn new(from: f32, to: f32, duration: f32, easing: Easing) -> Self {
+        Self {
+            from,
+            to,
+            duration: duration.max(0.0),
+            elapsed: 0.0,
+            easing,
+            looping: false,
+        }
+    }
+
+    /// Ping-pong tween that repeats `from → to → from` until stopped.
+    #[must_use]
+    pub fn looping(from: f32, to: f32, duration: f32, easing: Easing) -> Self {
+        Self {
+            looping: true,
+            ..Self::new(from, to, duration, easing)
+        }
+    }
+
+    #[must_use]
+    pub const fn duration(&self) -> f32 {
+        self.duration
+    }
+
+    #[must_use]
+    pub const fn easing(&self) -> Easing {
+        self.easing
+    }
+
+    #[must_use]
+    pub const fn is_looping(&self) -> bool {
+        self.looping
+    }
+
+    /// True while the tween still has ground to cover (always when looping).
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.looping || self.elapsed < self.duration
+    }
+
+    /// Raw (uneased) progress in `0.0..=1.0` within the current leg.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        if self.duration <= 0.0 {
+            return 1.0;
+        }
+        if self.looping {
+            let period = self.duration * 2.0;
+            let phase = self.elapsed % period;
+            if phase <= self.duration {
+                phase / self.duration
+            } else {
+                1.0 - (phase - self.duration) / self.duration
+            }
+        } else {
+            (self.elapsed / self.duration).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Current eased value (`progress` already folds the return leg for loops).
+    #[must_use]
+    pub fn value(&self) -> f32 {
+        self.from + (self.to - self.from) * self.easing.eval(self.progress())
+    }
+
+    /// Snaps to the final value (used by reduced-motion handling).
+    pub fn finish(&mut self) {
+        if !self.looping {
+            self.elapsed = self.duration;
+        }
+    }
+
+    /// Advances by `dt_secs` (clamped to [`MAX_TWEEN_DT`]) and returns `true`
+    /// while the tween is still active afterwards.
+    pub fn step(&mut self, dt_secs: f32) -> bool {
+        if !dt_secs.is_finite() {
+            return self.is_active();
+        }
+        self.elapsed += dt_secs.clamp(0.0, MAX_TWEEN_DT);
+        if !self.looping && self.elapsed >= self.duration {
+            self.elapsed = self.duration;
+        }
+        self.is_active()
+    }
+}
+
 /// Keyed registry of active springs that marks only `DirtyFlags::TRANSFORM` on each tick.
 #[derive(Debug, Default)]
 pub struct MotionRegistry {
     tracks: FxHashMap<(NodeId, u32), SpringTrack>,
+    reduced_motion: bool,
 }
 
 impl MotionRegistry {
@@ -105,6 +254,22 @@ impl MotionRegistry {
             .entry((node, channel))
             .or_insert_with(|| SpringTrack::new(initial, config));
         track.set_target(target);
+        if self.reduced_motion {
+            // Reduced motion never travels: the value lands on the target now.
+            track.value = track.target;
+            track.velocity = 0.0;
+        }
+    }
+
+    /// When `reduced` is set, every track snaps to its target on the next
+    /// `tick` and stays settled, so motion-sensitive users see no travel.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+    }
+
+    #[must_use]
+    pub const fn is_reduced_motion(&self) -> bool {
+        self.reduced_motion
     }
 
     #[must_use]
@@ -112,10 +277,10 @@ impl MotionRegistry {
         self.tracks.get(&(node, channel)).map(|t| t.value)
     }
 
-    /// True while any retained track has not settled.
+    /// True while any retained track has not settled (never under reduced motion).
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.tracks.values().any(|track| !track.is_settled())
+        !self.reduced_motion && self.tracks.values().any(|track| !track.is_settled())
     }
 
     /// Number of retained tracks (active and settled).
@@ -152,6 +317,15 @@ impl MotionRegistry {
                 dead_keys.push((node, channel));
                 continue;
             }
+            if self.reduced_motion {
+                // Snap once, mark the transform a single time, then rest.
+                if !track.is_settled() {
+                    track.value = track.target;
+                    track.velocity = 0.0;
+                    arena.mark_dirty(node, DirtyFlags::TRANSFORM)?;
+                }
+                continue;
+            }
             if track.step(dt_secs) {
                 any_active = true;
                 arena.mark_dirty(node, DirtyFlags::TRANSFORM)?;
@@ -162,5 +336,90 @@ impl MotionRegistry {
             self.tracks.remove(&key);
         }
         Ok(any_active)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    #[test]
+    fn easing_curves_hit_their_endpoints_and_stay_monotonic() {
+        for easing in [
+            Easing::Linear,
+            Easing::EaseIn,
+            Easing::EaseOut,
+            Easing::EaseInOut,
+        ] {
+            assert!(near(easing.eval(0.0), 0.0), "{easing:?} starts at 0");
+            assert!(near(easing.eval(1.0), 1.0), "{easing:?} ends at 1");
+            assert!(near(easing.eval(-1.0), 0.0), "{easing:?} clamps below");
+            assert!(near(easing.eval(2.0), 1.0), "{easing:?} clamps above");
+            let mut previous = 0.0;
+            for step in 1..=10 {
+                let value = easing.eval(step as f32 / 10.0);
+                assert!(value >= previous, "{easing:?} is monotonic");
+                previous = value;
+            }
+        }
+        // EaseIn starts slow, EaseOut starts fast, EaseInOut is symmetric.
+        assert!(Easing::EaseIn.eval(0.5) < 0.5);
+        assert!(Easing::EaseOut.eval(0.5) > 0.5);
+        assert!(near(Easing::EaseInOut.eval(0.5), 0.5));
+    }
+
+    #[test]
+    fn one_shot_tween_settles_at_its_target_and_caps_each_step() {
+        let mut tween = TweenTrack::new(0.0, 100.0, 1.0, Easing::Linear);
+        assert!(near(tween.value(), 0.0));
+        // A huge dt integrates only MAX_TWEEN_DT, never teleporting the value.
+        assert!(tween.step(10.0));
+        assert!(near(tween.value(), 100.0 * MAX_TWEEN_DT));
+        for _ in 0..40 {
+            tween.step(1.0 / 30.0);
+        }
+        assert!(!tween.is_active());
+        assert!(near(tween.value(), 100.0));
+        assert!(!tween.step(1.0 / 30.0), "a settled tween stays settled");
+    }
+
+    #[test]
+    fn looping_tween_ping_pongs_between_its_ends() {
+        let mut tween = TweenTrack::looping(0.0, 10.0, 1.0, Easing::Linear);
+        for _ in 0..30 {
+            assert!(tween.step(1.0 / 30.0));
+        }
+        assert!(
+            (tween.progress() - 1.0).abs() < 1e-4,
+            "half period reaches the end"
+        );
+        assert!((tween.value() - 10.0).abs() < 1e-4);
+        for _ in 0..30 {
+            assert!(tween.step(1.0 / 30.0));
+        }
+        assert!(
+            tween.progress().abs() < 1e-4,
+            "a full period returns to start"
+        );
+        assert!(tween.value().abs() < 1e-4);
+        assert!(tween.is_active(), "loops never settle on their own");
+    }
+
+    #[test]
+    fn reduced_motion_snaps_tracks_without_travelling() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let node = arena.insert(crate::arena::Node::default())?;
+        let mut registry = MotionRegistry::new();
+        registry.set_reduced_motion(true);
+        registry.set_target(node, 0, 0.0, 42.0, SpringConfig::SNAPPY);
+        assert_eq!(registry.value(node, 0), Some(42.0));
+        assert!(!registry.is_active(), "reduced motion is never active");
+        assert!(!registry.tick(&mut arena, 1.0 / 120.0)?);
+        assert_eq!(registry.value(node, 0), Some(42.0));
+        Ok(())
     }
 }

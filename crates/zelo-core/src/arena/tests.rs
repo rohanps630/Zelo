@@ -120,3 +120,24 @@ fn every_mutation_is_rejected_during_paint() -> Result<(), PhaseError> {
     assert!(arena.get(child).is_some(), "the child survived");
     Ok(())
 }
+
+/// Offset/opacity changes are pure motion: they must dirty `TRANSFORM` alone,
+/// or every animated frame would pay for layout and a full repaint.
+#[test]
+fn offset_and_opacity_reuse_dirties_transform_only() {
+    let mut node = Node::default();
+    let next = Node {
+        offset: Point::new(12.0, -4.0),
+        ..Node::default()
+    };
+    assert_eq!(node.reuse(next), DirtyFlags::TRANSFORM);
+    assert_eq!(node.offset, Point::new(12.0, -4.0));
+
+    let mut faded = node.clone();
+    faded.opacity = 0.25;
+    assert_eq!(node.reuse(faded), DirtyFlags::TRANSFORM);
+    assert_eq!(node.opacity, 0.25);
+
+    // An unchanged rebuild dirties nothing at all.
+    assert_eq!(node.reuse(node.clone()), DirtyFlags::NONE);
+}

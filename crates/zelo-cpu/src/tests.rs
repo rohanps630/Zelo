@@ -198,3 +198,31 @@ fn elevation_paints_behind_the_surface_it_belongs_to() {
     );
     assert_eq!(renderer.surface().pixel_at(2, 2), Some(Color::WHITE));
 }
+
+/// A pushed transform moves the paint without the rect changing, and the
+/// opacity multiplier blends instead of overwriting.
+#[test]
+fn pushed_transform_moves_and_fades_paint() {
+    let mut renderer = CpuRenderer::new(160, 120);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    list.push_transform(Point::new(40.0, 30.0), 0.5);
+    list.push_rounded_rect(
+        Rect::new(10.0, 10.0, 40.0, 20.0),
+        0.0,
+        Color::rgb(240, 40, 40),
+        0.0,
+        Color::TRANSPARENT,
+    );
+    list.pop_transform();
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+
+    // The untransformed position stayed clear; the shifted one is a 50% blend.
+    assert_eq!(renderer.surface().pixel_at(20, 15), Some(Color::WHITE));
+    let shifted = renderer.surface().pixel_at(70, 45).unwrap_or(Color::WHITE);
+    assert!(
+        shifted.r > 240 && shifted.g > 120 && shifted.g < 170,
+        "half-opacity red over white: {shifted:?}"
+    );
+}

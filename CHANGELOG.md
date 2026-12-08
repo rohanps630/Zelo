@@ -26,6 +26,15 @@ The workspace version moves from `0.3.0` to `0.3.1`; the MSRV stays Rust 1.88.
   returns focus to it. The catalog wires every trigger through.
 - Single-line `TextEdit` horizontal scrolling (`scroll_caret_into_view`): a long
   value shifts the well so the caret never leaves the visible box.
+- Transform-only animation: `Node::offset` / `Node::opacity` (via `El::offset` /
+  `El::opacity`) dirty `TRANSFORM` alone, and `emit_arena` wraps the subtree in
+  `PaintCommand::PushTransform` / `PopTransform`, translating dirty rects by the
+  offset — motion with zero layout cost.
+- `Easing` (`Linear`, `EaseIn`, `EaseOut`, `EaseInOut`) and `TweenTrack` (one-shot
+  or ping-pong looping, each step capped at 1/30 s), plus
+  `MotionRegistry::set_reduced_motion` snapping tracks to their targets, and a
+  harness pause hook (`Agent::set_paused`) so looping tweens cannot hang
+  `wait_until_quiescent`.
 
 ## 0.3.0
 

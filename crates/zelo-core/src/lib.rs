@@ -32,7 +32,7 @@ pub use layout::{
     GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow, Position,
     compute_layout, compute_layout_with_measure,
 };
-pub use motion::{MotionRegistry, SpringConfig, SpringTrack};
+pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack, TweenTrack};
 pub use reactivity::{Entity, EntityStore};
 pub use semantic::NumericValue;
 pub use text::{

@@ -6,7 +6,7 @@ use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
 use crate::action::ActionId;
-use crate::geometry::{BoxShadow, Color, Rect, Size};
+use crate::geometry::{BoxShadow, Color, Point, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
@@ -71,6 +71,12 @@ pub struct Node {
     pub layout: LayoutStyle,
     pub bounds: Rect,
     pub prev_bounds: Rect,
+    /// Paint-only translation applied on top of `bounds` (zero layout cost).
+    pub offset: Point,
+    /// `offset` as of the last painted frame, for dirty-region coverage.
+    pub prev_offset: Point,
+    /// Paint-only opacity multiplier in `0.0..=1.0` (zero layout cost).
+    pub opacity: f32,
     pub visible: bool,
     /// When `false`, hit-testing passes through this node's own box (children still test).
     pub pointer_events: bool,
@@ -127,6 +133,9 @@ impl Default for Node {
             layout: LayoutStyle::default(),
             bounds: Rect::ZERO,
             prev_bounds: Rect::ZERO,
+            offset: Point::ZERO,
+            prev_offset: Point::ZERO,
+            opacity: 1.0,
             visible: true,
             pointer_events: true,
             focusable: false,
@@ -170,11 +179,14 @@ impl Node {
     pub fn reuse(&mut self, next: Self) -> DirtyFlags {
         let layout_changed = self.layout_differs(&next);
         let paint_changed = self.paint_differs(&next);
+        // Offset/opacity move pixels without touching geometry, so they dirty
+        // `TRANSFORM` alone — never layout, never a full paint.
+        let transform_changed =
+            self.offset != next.offset || self.opacity != next.opacity.clamp(0.0, 1.0);
         // The live node keeps its place in the tree: `reconcile_children`
         // re-parents and reorders it, never the plan, which has no parent yet.
         let parent = self.parent;
-        let bounds = self.bounds;
-        let prev_bounds = self.prev_bounds;
+        let (bounds, prev_bounds, prev_offset) = (self.bounds, self.prev_bounds, self.prev_offset);
         let text_size = self.text_size;
         let key = self.key;
         let focused = self.focused;
@@ -184,8 +196,8 @@ impl Node {
         let subscriptions = std::mem::take(&mut self.subscriptions);
         *self = next;
         self.parent = parent;
-        self.bounds = bounds;
-        self.prev_bounds = prev_bounds;
+        (self.bounds, self.prev_bounds, self.prev_offset) = (bounds, prev_bounds, prev_offset);
+        self.opacity = self.opacity.clamp(0.0, 1.0);
         self.text_size = text_size;
         self.key = key;
         // A control that just became disabled drops focus instead of keeping it.
@@ -199,6 +211,9 @@ impl Node {
         }
         if paint_changed || layout_changed {
             flags.insert(DirtyFlags::PAINT);
+        }
+        if transform_changed {
+            flags.insert(DirtyFlags::TRANSFORM);
         }
         flags
     }
@@ -486,6 +501,7 @@ impl Arena {
         }
         for (_, node) in self.nodes.iter_mut() {
             node.prev_bounds = node.bounds;
+            node.prev_offset = node.offset;
         }
         Ok(())
     }

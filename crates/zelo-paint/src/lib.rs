@@ -323,7 +323,7 @@ pub fn emit_arena(
     paint: &mut PaintList<'_>,
     dirty: &mut DirtyRegions,
 ) {
-    emit_node(arena, root, paint, dirty, None);
+    emit_node(arena, root, paint, dirty, None, Point::ZERO);
 }
 
 /// How far a shadow paints past its surface in logical pixels.
@@ -354,13 +354,15 @@ fn dirty_bounds(
     dirty.push(region);
 }
 
-/// Emits one node and its subtree, with the ancestor clip that bounds its pixels.
+/// Emits one node and its subtree, with the screen-space ancestor clip and the
+/// accumulated ancestor transform that bound its pixels.
 fn emit_node(
     arena: &Arena,
     id: NodeId,
     paint: &mut PaintList<'_>,
     dirty: &mut DirtyRegions,
     clip: Option<Rect>,
+    accum: Point,
 ) {
     let Some(node) = arena.get(id) else {
         return;
@@ -370,7 +372,12 @@ fn emit_node(
         // frame are still on screen. A hidden node under a `LAYOUT`-only
         // ancestor would otherwise return without dirtying them, leaving a
         // ghost where the node used to be.
-        dirty_bounds(node.prev_bounds, node.shadow, clip, dirty);
+        dirty_bounds(
+            node.prev_bounds.translated(accum + node.prev_offset),
+            node.shadow,
+            clip,
+            dirty,
+        );
         return;
     }
 
@@ -379,15 +386,25 @@ fn emit_node(
     // reflow: the ancestor's pixels did not change, and every descendant that
     // moved records its own region, so repainting the whole ancestor here would
     // turn a one-row scroll into a full-window repaint.
+    let total = accum + node.offset;
+    let opacity = node.opacity.clamp(0.0, 1.0);
+    let transformed = node.offset != Point::ZERO || opacity != 1.0;
     let visual =
         node.dirty.contains(DirtyFlags::PAINT) || node.dirty.contains(DirtyFlags::TRANSFORM);
-    if visual || node.prev_bounds != node.bounds {
-        dirty_bounds(
-            node.prev_bounds.union(node.bounds),
-            node.shadow,
-            clip,
-            dirty,
-        );
+    if visual || node.prev_bounds != node.bounds || node.prev_offset != node.offset {
+        // Both the previous and the current screen positions repaint: a moved
+        // transform leaves its old pixels behind exactly like a layout move.
+        let region = node
+            .prev_bounds
+            .translated(accum + node.prev_offset)
+            .union(node.bounds.translated(total));
+        dirty_bounds(region, node.shadow, clip, dirty);
+    }
+
+    // Transform-only motion: the subtree paints in local coordinates inside a
+    // pushed transform, so the renderer moves it without any layout having run.
+    if transformed {
+        paint.push_transform(node.offset, opacity);
     }
 
     // Elevation paints behind the surface and outside its own clip, so a
@@ -451,19 +468,25 @@ fn emit_node(
     }
 
     let child_clip = if clipped {
+        // `clip` is screen-space; this node's own clip joins it translated by
+        // the accumulated transform, matching the pushed clip command.
+        let screen_bounds = node.bounds.translated(total);
         Some(match clip {
-            Some(clip) => clip.intersect(node.bounds),
-            None => node.bounds,
+            Some(clip) => clip.intersect(screen_bounds),
+            None => screen_bounds,
         })
     } else {
         clip
     };
     for &child in &node.children {
-        emit_node(arena, child, paint, dirty, child_clip);
+        emit_node(arena, child, paint, dirty, child_clip, total);
     }
 
     if clipped {
         paint.pop_clip();
+    }
+    if transformed {
+        paint.pop_transform();
     }
 }
 

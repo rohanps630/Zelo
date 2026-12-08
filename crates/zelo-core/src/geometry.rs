@@ -18,6 +18,14 @@ impl Point {
     }
 }
 
+impl std::ops::Add for Point {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self::new(self.x + rhs.x, self.y + rhs.y)
+    }
+}
+
 /// 2D size in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -178,6 +186,12 @@ impl Rect {
     }
 
     /// Grows the rect by `amount` on every side (negative values shrink it).
+    /// The same rect shifted by `delta` (transform-only paint movement).
+    #[must_use]
+    pub fn translated(self, delta: Point) -> Self {
+        Self::new(self.x + delta.x, self.y + delta.y, self.width, self.height)
+    }
+
     #[must_use]
     pub fn inflate(self, amount: f32) -> Self {
         Self::new(

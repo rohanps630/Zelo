@@ -84,5 +84,5 @@
 - [x] Zero-idle-CPU timers: `Cx::after`, `PlatformApp::next_timer_deadline` → `WaitUntil`, deterministic `Runtime::advance_timers`
 - [x] OS events: `ThemeChanged`, `FileDropped`, right-click `ContextMenu`
 - [x] Single-line `TextEdit` horizontal scrolling keeps the caret visible
-- [ ] Transform-only `Node::offset`/`opacity` + `El::offset`/`El::opacity` (Batch 2)
-- [ ] Timed `Easing` + `TweenTrack` + reduced-motion registry (Batch 2)
+- [x] Transform-only `Node::offset`/`opacity` + `El::offset`/`El::opacity` (Batch 2)
+- [x] Timed `Easing` + `TweenTrack` + reduced-motion registry (Batch 2)

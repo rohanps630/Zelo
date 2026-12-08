@@ -124,3 +124,18 @@ fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn s
     assert_eq!(runtime.app().context_menus, 1);
     Ok(())
 }
+
+#[test]
+fn pausing_the_harness_freezes_frames_so_quiescence_cannot_hang()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = Agent::new(app(), 1.0);
+    agent.set_paused(true);
+    assert!(agent.is_paused());
+    assert!(!agent.frame(), "a paused frame renders nothing");
+    // Two frozen frames count as quiescent instead of timing out.
+    agent.wait_until_quiescent(8)?;
+    agent.set_paused(false);
+    assert!(!agent.is_paused());
+    assert!(agent.frame(), "resuming renders again");
+    Ok(())
+}

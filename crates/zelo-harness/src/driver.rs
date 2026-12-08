@@ -49,6 +49,7 @@ pub struct Agent<T: HarnessTarget> {
     frames: u64,
     last_dirty: bool,
     quiescent_frames: u32,
+    paused: bool,
 }
 
 impl<T: HarnessTarget> Agent<T> {
@@ -63,6 +64,7 @@ impl<T: HarnessTarget> Agent<T> {
             frames: 0,
             last_dirty: true,
             quiescent_frames: 0,
+            paused: false,
         }
     }
 
@@ -98,9 +100,23 @@ impl<T: HarnessTarget> Agent<T> {
         !self.last_dirty
     }
 
-    /// Renders exactly one frame.
+    /// Freezes animation time: `frame()` becomes a no-op that reports clean.
+    ///
+    /// A looping tween never settles on its own, so without this hook
+    /// `wait_until_quiescent` could only time out; pausing lets a script assert
+    /// the frozen frame deterministically instead of hanging.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
+
+    #[must_use]
+    pub const fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Renders exactly one frame (a frozen no-op while paused).
     pub fn frame(&mut self) -> bool {
-        self.last_dirty = self.target.frame();
+        self.last_dirty = !self.paused && self.target.frame();
         self.frames = self.frames.saturating_add(1);
         if self.last_dirty {
             self.quiescent_frames = 0;

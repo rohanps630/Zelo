@@ -1,5 +1,7 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
+mod transform;
+
 use std::hash::Hash;
 
 use zelo_core::{

@@ -234,6 +234,83 @@ fn hiding_a_node_dirties_its_previous_bounds() -> Result<(), zelo_core::PhaseErr
     Ok(())
 }
 
+/// A transform-only change wraps the subtree in Push/PopTransform and dirties
+/// both the old and the new screen positions, without any layout movement.
+#[test]
+fn offset_and_opacity_emit_a_transform_and_dirty_both_positions()
+-> Result<(), zelo_core::PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(400.0),
+            height: Some(300.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let child = arena.insert(Node {
+        layout: position_style(),
+        bg_color: Some(Color::rgb(40, 120, 240)),
+        ..Node::default()
+    })?;
+    arena.append_child(root, child)?;
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(400.0, 300.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut paint = PaintArena::new();
+    {
+        let mut list = paint.begin_frame(1.0);
+        let _ = emit_arena_regions(&arena, root, &mut list);
+    }
+
+    // Same layout, new transform: layout epoch must not move.
+    arena.transition_phase(FramePhase::InputMutation)?;
+    arena.clear_all_dirty()?;
+    arena.commit_paint()?;
+    let epoch = arena.layout_epoch();
+    if let Some(node) = arena.get_mut(child)? {
+        node.offset = Point::new(150.0, 90.0);
+        node.opacity = 0.5;
+    }
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut list = paint.begin_frame(1.0);
+    let dirty = emit_arena_regions(&arena, root, &mut list);
+
+    assert_eq!(
+        arena.layout_epoch(),
+        epoch,
+        "transforms never reflow layout"
+    );
+    let region = dirty.bounding_rect();
+    assert!(
+        region.contains(Point::new(10.0, 10.0)),
+        "the old screen position repaints: {region:?}"
+    );
+    assert!(
+        region.contains(Point::new(200.0, 110.0)),
+        "the new screen position repaints: {region:?}"
+    );
+    let commands = list.commands();
+    let push = commands.iter().position(|cmd| {
+        matches!(
+            cmd,
+            PaintCommand::PushTransform { offset, opacity }
+                if *offset == Point::new(150.0, 90.0) && *opacity == 0.5
+        )
+    });
+    let pop = commands
+        .iter()
+        .position(|cmd| matches!(cmd, PaintCommand::PopTransform));
+    assert!(
+        push.is_some_and(|push| pop.is_some_and(|pop| push < pop)),
+        "the subtree is wrapped in a balanced transform: {commands:?}"
+    );
+    Ok(())
+}
+
 /// The absolute, far-edge placement used by the moved-node test.
 fn position_style() -> LayoutStyle {
     LayoutStyle {
