@@ -1,12 +1,15 @@
 //! Backend-agnostic, bump-allocated PaintIR, physical-pixel snapping, and `Renderer` trait.
 
 pub mod access;
+mod text_run;
+
+pub use text_run::TextRunSpec;
 
 use bumpalo::Bump;
 use serde::{Deserialize, Serialize};
 use zelo_core::{
-    Arena, BoxShadow, Color, FontWeight, IconKind, ImageFit, ImageId, NodeId, Overflow, Point,
-    Rect, Size, TextAlign,
+    Arena, BoxShadow, Color, DirtyFlags, FontWeight, IconKind, ImageFit, ImageId, NodeId, Overflow,
+    Point, Rect, Size, TextAlign,
 };
 
 /// GPU-ready flat paint command emitted during the read-only paint phase.
@@ -202,80 +205,6 @@ impl PaintArena {
     }
 }
 
-/// Declarative description of one text run emitted into a [`PaintList`].
-///
-/// Alignment and vertical centering are recorded here and resolved by the
-/// renderer, keeping layout in logical pixels and paint free of measurement.
-#[derive(Debug, Clone, Copy)]
-pub struct TextRunSpec<'a> {
-    pub origin: Point,
-    pub text: &'a str,
-    pub font_size: f32,
-    pub weight: FontWeight,
-    pub color: Color,
-    /// Content box the text is laid out inside (logical pixels).
-    pub frame: Size,
-    /// Breaks lines at `frame.width` instead of overflowing it.
-    pub wrap: bool,
-    pub align: TextAlign,
-    pub center_vertical: bool,
-    pub selection: Option<(usize, usize)>,
-}
-
-impl<'a> TextRunSpec<'a> {
-    #[must_use]
-    pub const fn new(origin: Point, text: &'a str, font_size: f32, color: Color) -> Self {
-        Self {
-            origin,
-            text,
-            font_size,
-            weight: FontWeight::Regular,
-            color,
-            frame: Size::ZERO,
-            wrap: false,
-            align: TextAlign::Start,
-            center_vertical: false,
-            selection: None,
-        }
-    }
-
-    #[must_use]
-    pub const fn frame(mut self, frame: Size) -> Self {
-        self.frame = frame;
-        self
-    }
-
-    #[must_use]
-    pub const fn weight(mut self, weight: FontWeight) -> Self {
-        self.weight = weight;
-        self
-    }
-
-    #[must_use]
-    pub const fn wrap(mut self, wrap: bool) -> Self {
-        self.wrap = wrap;
-        self
-    }
-
-    #[must_use]
-    pub const fn align(mut self, align: TextAlign) -> Self {
-        self.align = align;
-        self
-    }
-
-    #[must_use]
-    pub const fn center_vertical(mut self, center_vertical: bool) -> Self {
-        self.center_vertical = center_vertical;
-        self
-    }
-
-    #[must_use]
-    pub fn selection(mut self, selection: Option<(usize, usize)>) -> Self {
-        self.selection = selection;
-        self
-    }
-}
-
 /// Flat command stream consumed identically by `zelo-cpu`, `zelo-harness`, and future `zelo-gpu`.
 #[derive(Debug)]
 pub struct PaintList<'a> {
@@ -394,28 +323,71 @@ pub fn emit_arena(
     paint: &mut PaintList<'_>,
     dirty: &mut DirtyRegions,
 ) {
-    let Some(node) = arena.get(root) else {
+    emit_node(arena, root, paint, dirty, None);
+}
+
+/// How far a shadow paints past its surface in logical pixels.
+fn shadow_reach(shadow: BoxShadow) -> f32 {
+    shadow.blur.max(0.0) + shadow.spread.abs() + shadow.offset_x.abs() + shadow.offset_y.abs()
+}
+
+/// Records the pixels `bounds` used to occupy, including elevation and clip.
+fn dirty_bounds(
+    bounds: Rect,
+    shadow: Option<BoxShadow>,
+    clip: Option<Rect>,
+    dirty: &mut DirtyRegions,
+) {
+    if bounds.is_empty() {
+        return;
+    }
+    let mut region = bounds;
+    // Elevation paints outside the surface, so its reach repaints too.
+    if let Some(shadow) = shadow {
+        region = region.inflate(shadow_reach(shadow));
+    }
+    // Pixels outside an ancestor's clip were never on screen, so the region
+    // never has to reach past it.
+    if let Some(clip) = clip {
+        region = region.intersect(clip);
+    }
+    dirty.push(region);
+}
+
+/// Emits one node and its subtree, with the ancestor clip that bounds its pixels.
+fn emit_node(
+    arena: &Arena,
+    id: NodeId,
+    paint: &mut PaintList<'_>,
+    dirty: &mut DirtyRegions,
+    clip: Option<Rect>,
+) {
+    let Some(node) = arena.get(id) else {
         return;
     };
     if !node.visible {
+        // The node emits no paint now, but the pixels it painted in the last
+        // frame are still on screen. A hidden node under a `LAYOUT`-only
+        // ancestor would otherwise return without dirtying them, leaving a
+        // ghost where the node used to be.
+        dirty_bounds(node.prev_bounds, node.shadow, clip, dirty);
         return;
     }
 
-    // A node repaints when it is dirty or when layout moved/resized it under a
-    // changed parent, so shifted children are never left stale on screen.
-    if !node.dirty.is_empty() || node.prev_bounds != node.bounds {
-        let mut region = node.prev_bounds.union(node.bounds);
-        if !region.is_empty()
-            && let Some(shadow) = node.shadow
-        {
-            // Elevation paints outside the surface, so its reach repaints too.
-            let reach = shadow.blur.max(0.0)
-                + shadow.spread.abs()
-                + shadow.offset_x.abs()
-                + shadow.offset_y.abs();
-            region = region.inflate(reach);
-        }
-        dirty.push(region);
+    // A node repaints when its own pixels changed (`PAINT`, `TRANSFORM`) or when
+    // layout moved it. A `LAYOUT`-only flag is the ancestor bubble of a child's
+    // reflow: the ancestor's pixels did not change, and every descendant that
+    // moved records its own region, so repainting the whole ancestor here would
+    // turn a one-row scroll into a full-window repaint.
+    let visual =
+        node.dirty.contains(DirtyFlags::PAINT) || node.dirty.contains(DirtyFlags::TRANSFORM);
+    if visual || node.prev_bounds != node.bounds {
+        dirty_bounds(
+            node.prev_bounds.union(node.bounds),
+            node.shadow,
+            clip,
+            dirty,
+        );
     }
 
     // Elevation paints behind the surface and outside its own clip, so a
@@ -478,8 +450,16 @@ pub fn emit_arena(
         );
     }
 
+    let child_clip = if clipped {
+        Some(match clip {
+            Some(clip) => clip.intersect(node.bounds),
+            None => node.bounds,
+        })
+    } else {
+        clip
+    };
     for &child in &node.children {
-        emit_arena(arena, child, paint, dirty);
+        emit_node(arena, child, paint, dirty, child_clip);
     }
 
     if clipped {

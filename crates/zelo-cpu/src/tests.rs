@@ -129,6 +129,43 @@ fn rounded_clip_keeps_clipped_corners_clear() {
     );
 }
 
+/// A pill's opaque interior uses a single-row fast path; the corner arcs must
+/// stay anti-aliased instead of being overwritten by a square opaque run.
+#[test]
+fn pill_corners_stay_rounded_under_the_opaque_fast_path() {
+    let mut renderer = CpuRenderer::new(120, 40);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    list.push_rounded_rect(
+        Rect::new(10.0, 10.0, 100.0, 20.0),
+        10.0,
+        Color::rgb(240, 40, 40),
+        0.0,
+        Color::TRANSPARENT,
+    );
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+
+    assert_eq!(
+        renderer.surface().pixel_at(60, 20),
+        Some(Color::rgb(240, 40, 40)),
+        "the pill's straight interior is fully painted"
+    );
+    let corner_clear = |x, y| {
+        renderer
+            .surface()
+            .pixel_at(x, y)
+            .is_some_and(|px| px.r < 64)
+    };
+    assert!(corner_clear(10, 10), "the top-left corner stayed round");
+    assert!(corner_clear(109, 10), "the top-right corner stayed round");
+    assert!(corner_clear(10, 29), "the bottom-left corner stayed round");
+    assert!(
+        corner_clear(109, 29),
+        "the bottom-right corner stayed round"
+    );
+}
+
 #[test]
 fn elevation_paints_behind_the_surface_it_belongs_to() {
     let mut renderer = CpuRenderer::new(160, 120);

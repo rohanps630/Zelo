@@ -1,0 +1,358 @@
+//! CPUI-style component catalog: a filterable sidebar and one dedicated,
+//! interactive page for every widget Zelo ships, on the real CPU runtime.
+//!
+//! The catalog is opt-in (`features = ["catalog"]`), so a consumer never links demo
+//! code. It replaces the v0.2 window-wide gallery with the shape a desktop
+//! component catalog really has: a resizable sidebar, a scrollable stage, one page
+//! per component, and a `⌘K` / `Ctrl+K` filter over the whole set.
+//!
+//! Every interaction goes through the runtime. Presses and releases resolve by
+//! `NodeKey`, keyboard and assistive activation arrive as
+//! [`AppEvent::Activate`], and the catalog keeps no hover snapshot of its own: it
+//! reads `Cx::state_of` and lets the runtime own hover, press, and focus.
+
+mod events;
+mod labels;
+mod metrics;
+mod page;
+mod pages;
+mod shell;
+mod stage;
+mod state;
+mod text_input;
+mod util;
+mod worker;
+
+pub use page::{Category, PageId};
+pub use worker::CatalogJob;
+
+use zelo_core::{
+    ActionId, ImageFit, ImageId, Key, KeyChord, NodeKey, Point, Rect, SpringConfig, SpringTrack,
+};
+use zelo_kit::{
+    El, MenuItem, OverlayHost, ScrollState, SplitState, TableState, TextEdit, Theme, VirtualList,
+    col,
+};
+
+use crate::app::{App, AppEvent, Cx, Update, WorkerMessage};
+
+use metrics::Metrics;
+use state::{gradient_rgba, scroll_content_height, table_rows};
+use util::{MARK_PNG, focus_label, rebuild_if};
+use worker::WorkerDemo;
+
+/// Action that moves focus into the sidebar filter (`⌘K`, `Ctrl+K` elsewhere).
+const FOCUS_SEARCH: ActionId = ActionId::new("catalog.focus-search");
+
+/// Rows in the virtualized list page.
+pub(super) const LIST_ROWS: usize = 100_000;
+/// Logical height of one virtualized row.
+pub(super) const LIST_ROW_H: f32 = 24.0;
+/// Height of the list's clipping viewport.
+pub(super) const LIST_VIEW_H: f32 = 260.0;
+
+/// Rows the scroll-view page holds.
+pub(super) const SCROLL_ROWS: usize = 14;
+/// Height of one scroll-view row.
+pub(super) const SCROLL_ROW_H: f32 = 26.0;
+/// Height of the scroll-view viewport.
+pub(super) const SCROLL_VIEW_H: f32 = 168.0;
+
+/// Vertical gap between a trigger and the overlay it opens.
+pub(super) const OVERLAY_GAP: f32 = 2.0;
+/// Height of one option inside a select panel.
+const SELECT_OPTION_H: f32 = 30.0;
+/// Height of one command row inside a menu panel.
+const MENU_ROW_H: f32 = 28.0;
+/// Padding a menu or select panel adds around its rows.
+const PANEL_PAD: f32 = 4.0;
+/// Gap a panel leaves between two rows.
+const PANEL_GAP: f32 = 2.0;
+
+/// Side of the in-memory RGBA8 gradient the image page uploads.
+const RGBA_SIZE: u32 = 8;
+
+/// Commands the overlays page's menu offers, shared by the reducer that runs them.
+pub(super) const MENU_ITEMS: [MenuItem<'static>; 5] = [
+    MenuItem::new("Duplicate").shortcut("⌘D"),
+    MenuItem::new("Rename").shortcut("⌘R"),
+    MenuItem::divider(),
+    MenuItem::new("Delete").shortcut("⌫").destructive(),
+    MenuItem::new("Archive").disabled(),
+];
+
+/// What the pointer is currently dragging, so a move event knows what to update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Drag {
+    /// Nothing is held.
+    #[default]
+    None,
+    Slider,
+    SplitOuter,
+    SplitInner,
+    SplitSidebar,
+    PageScrollbar,
+    SidebarScrollbar,
+    ScrollViewBar,
+}
+
+/// The Zelo component catalog application.
+#[derive(Debug)]
+pub struct Catalog {
+    dark: bool,
+    page: PageId,
+    filter: TextEdit,
+    sidebar_open: bool,
+    split: SplitState,
+    sidebar_scroll: ScrollState,
+    stage_scroll: ScrollState,
+    metrics: Metrics,
+    last_focus: Option<NodeKey>,
+    pending_focus: bool,
+    drag: Drag,
+    drag_rect: Rect,
+    last_pointer: Point,
+    clicks: u32,
+    toggle_on: bool,
+    switch_on: bool,
+    switch_spring: SpringTrack,
+    checked: bool,
+    radio: usize,
+    slider: f32,
+    input: TextEdit,
+    area: TextEdit,
+    select_open: bool,
+    select_anchor: Rect,
+    selected_option: Option<usize>,
+    menu_open: bool,
+    menu_anchor: Rect,
+    tooltip: bool,
+    tooltip_anchor: Rect,
+    dialog_open: bool,
+    toast: Option<String>,
+    image_png: Option<ImageId>,
+    image_rgba: Option<ImageId>,
+    image_fit: ImageFit,
+    progress: f32,
+    tab: usize,
+    list: VirtualList,
+    table: TableState,
+    table_rows: Vec<Vec<String>>,
+    scroll_view: ScrollState,
+    split_outer: SplitState,
+    split_inner: SplitState,
+    worker: WorkerDemo,
+    overlays: OverlayHost,
+}
+
+impl Catalog {
+    /// Catalog on the dark ramp, showing the overview.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::with_page(PageId::Overview, true)
+    }
+
+    /// Catalog on the dark ramp when `dark`, else on the light one.
+    #[must_use]
+    pub fn with_theme(dark: bool) -> Self {
+        Self::with_page(PageId::Overview, dark)
+    }
+
+    /// Catalog opened straight onto `page`, which `zelo check` uses to sweep
+    /// every page without scripting a click for each one.
+    #[must_use]
+    pub fn with_page(page: PageId, dark: bool) -> Self {
+        let mut list = VirtualList::new(LIST_ROWS, LIST_ROW_H).with_overscan(3);
+        list.set_viewport_height(LIST_VIEW_H);
+        Self {
+            dark,
+            page,
+            filter: TextEdit::single_line().with_placeholder(labels::FILTER),
+            sidebar_open: false,
+            split: SplitState::new(0.3).with_bounds(0.2, 0.45),
+            sidebar_scroll: ScrollState::new(0.0),
+            stage_scroll: ScrollState::new(0.0),
+            metrics: Metrics::default(),
+            last_focus: None,
+            pending_focus: false,
+            drag: Drag::None,
+            drag_rect: Rect::ZERO,
+            last_pointer: Point::ZERO,
+            clicks: 0,
+            toggle_on: false,
+            switch_on: false,
+            switch_spring: SpringTrack::new(0.0, SpringConfig::SNAPPY),
+            checked: true,
+            radio: 0,
+            slider: 0.62,
+            input: TextEdit::single_line().with_placeholder(labels::INPUT),
+            area: TextEdit::multiline().with_placeholder(labels::AREA),
+            select_open: false,
+            select_anchor: Rect::ZERO,
+            selected_option: None,
+            menu_open: false,
+            menu_anchor: Rect::ZERO,
+            tooltip: false,
+            tooltip_anchor: Rect::ZERO,
+            dialog_open: false,
+            toast: None,
+            image_png: None,
+            image_rgba: None,
+            image_fit: ImageFit::Cover,
+            progress: 0.62,
+            tab: 0,
+            list,
+            table: TableState::new(),
+            table_rows: table_rows(),
+            scroll_view: ScrollState::new(scroll_content_height()),
+            split_outer: SplitState::new(0.55).with_bounds(0.2, 0.8),
+            split_inner: SplitState::new(0.5).with_bounds(0.15, 0.85),
+            worker: WorkerDemo::default(),
+            overlays: OverlayHost::new(),
+        }
+    }
+
+    /// The page currently on the stage.
+    #[must_use]
+    pub fn page(&self) -> PageId {
+        self.page
+    }
+
+    /// True when the catalog is on the dark ramp.
+    #[must_use]
+    pub fn is_dark(&self) -> bool {
+        self.dark
+    }
+
+    /// Opens `page`, resetting the stage scroll; `true` when the page changed.
+    pub fn open_page(&mut self, page: PageId) -> bool {
+        self.drag = Drag::None;
+        self.tooltip = false;
+        self.sidebar_open = false;
+        let changed = self.page != page;
+        self.page = page;
+        let scrolled = self.stage_scroll.scroll_to_start();
+        changed || scrolled
+    }
+
+    /// Steps the worker demo has finished.
+    #[must_use]
+    pub fn worker_done(&self) -> u32 {
+        self.worker.done
+    }
+
+    /// True once the worker demo has reported completion.
+    #[must_use]
+    pub fn worker_finished(&self) -> bool {
+        self.worker.finished
+    }
+
+    /// How many times a demo button has been activated.
+    #[must_use]
+    pub fn clicks(&self) -> u32 {
+        self.clicks
+    }
+
+    /// Query the sidebar filter currently holds.
+    #[must_use]
+    pub fn filter_query(&self) -> &str {
+        self.filter.text()
+    }
+
+    fn theme(&self) -> Theme {
+        if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        }
+    }
+
+    /// Label of the theme toggle: the mode it switches to.
+    fn theme_label(&self) -> &'static str {
+        if self.dark {
+            labels::THEME_LIGHT
+        } else {
+            labels::THEME_DARK
+        }
+    }
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl App for Catalog {
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character('k')), FOCUS_SEARCH);
+        self.image_rgba = cx.insert_image_rgba(RGBA_SIZE, RGBA_SIZE, gradient_rgba());
+        self.image_png = cx.insert_image_png(MARK_PNG).ok();
+    }
+
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let theme = self.theme();
+        let metrics = Metrics::compute(cx.viewport, self.split.ratio(), &theme);
+        self.metrics = metrics;
+        self.ensure_focus_visible(cx);
+        let page = pages::page(self, &theme, cx, &metrics);
+        let body = self.body(&theme, cx, page, &metrics);
+        let header = self.top_bar(&theme, cx, &metrics);
+        let root = col()
+            .w(metrics.width)
+            .h(metrics.height)
+            .gap(0.0)
+            .bg(theme.bg)
+            .overflow(zelo_core::Overflow::Hidden)
+            .child(header)
+            .child(body);
+        self.top_layers(root, &theme, cx, &metrics)
+    }
+
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        self.handle_event(event, cx)
+    }
+
+    fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
+        if action != FOCUS_SEARCH {
+            return Update::None;
+        }
+        self.sidebar_open = true;
+        self.pending_focus = true;
+        if focus_label(cx, labels::FILTER) {
+            self.filter.select_all();
+            self.pending_focus = false;
+        }
+        Update::Rebuild
+    }
+
+    fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
+        let Ok(job) = message.downcast::<CatalogJob>() else {
+            return Update::None;
+        };
+        rebuild_if(self.worker.apply(*job))
+    }
+
+    fn on_tick(&mut self, dt_secs: f32, cx: &mut Cx<'_>) -> Update {
+        let mut update = Update::None;
+        if !self.switch_spring.is_settled() {
+            let _ = self.switch_spring.step(dt_secs);
+            update = Update::Rebuild;
+        }
+        if self.pending_focus && focus_label(cx, labels::FILTER) {
+            self.filter.select_all();
+            self.pending_focus = false;
+            update = Update::Rebuild;
+        }
+        update
+    }
+
+    fn background(&self) -> zelo_core::Color {
+        self.theme().bg
+    }
+
+    fn title(&self) -> Option<String> {
+        Some(format!("Zelo Catalog — {}", self.page.title()))
+    }
+}

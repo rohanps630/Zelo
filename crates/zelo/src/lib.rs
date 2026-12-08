@@ -9,14 +9,14 @@ pub use zelo_paint as paint;
 pub use zelo_platform as platform;
 
 pub mod app;
-#[cfg(feature = "gallery")]
-pub mod gallery;
+#[cfg(feature = "catalog")]
+pub mod catalog;
 #[cfg(feature = "harness")]
 pub mod harness_runtime;
 
 pub use app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
-#[cfg(feature = "gallery")]
-pub use gallery::Gallery;
+#[cfg(feature = "catalog")]
+pub use catalog::Catalog;
 
 pub mod prelude {
     pub use crate::app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};

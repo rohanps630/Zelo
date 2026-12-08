@@ -1,0 +1,286 @@
+//! Navigation, activation, and overlay bookkeeping for the catalog.
+//!
+//! One reducer folds every control label into catalog state, so the pointer,
+//! `Enter`/`Space`, and an `AccessKit` click all run exactly the same code. The
+//! overlay helpers keep the `OverlayHost` stack and the catalog's own open flags
+//! in step, which is what makes `Escape` and click-outside agree.
+
+use zelo_core::ImageFit;
+use zelo_kit::{OverlayKind, SortOrder};
+
+use super::page::PageId;
+use super::util::scroll_into_view;
+use super::{Catalog, SCROLL_ROW_H, SCROLL_ROWS, labels, rebuild_if};
+use crate::app::{Cx, Update};
+
+impl Catalog {
+    pub(super) fn show_toast(&mut self, message: &str) {
+        if self.toast.is_none() {
+            self.overlays.open_toast();
+        }
+        self.toast = Some(message.to_owned());
+    }
+
+    /// Folds a control label into the catalog state.
+    pub(super) fn activate_label(&mut self, label: &str, cx: &mut Cx<'_>) -> Update {
+        if let Some(page) = PageId::from_title(label) {
+            return rebuild_if(self.open_page(page));
+        }
+        if let Some(page) = label
+            .strip_prefix(labels::OPEN_PREFIX)
+            .and_then(PageId::from_title)
+        {
+            return rebuild_if(self.open_page(page));
+        }
+        if matches!(label, labels::THEME_DARK | labels::THEME_LIGHT) {
+            self.dark = !self.dark;
+            return Update::Rebuild;
+        }
+        // An option row chooses a value; the trigger (placeholder or the chosen
+        // value) opens and closes the panel.
+        if self.select_open && labels::SELECT_OPTIONS.contains(&label) {
+            self.selected_option = labels::SELECT_OPTIONS
+                .iter()
+                .position(|option| *option == label);
+            self.select_open = false;
+            if self.overlays.top_kind() == Some(OverlayKind::Menu) {
+                self.overlays.close_top();
+            }
+            return Update::Rebuild;
+        }
+        let chosen = self
+            .selected_option
+            .is_some_and(|index| labels::SELECT_OPTIONS[index] == label);
+        if label == labels::SELECT_PLACEHOLDER || chosen {
+            self.select_open = !self.select_open;
+            return rebuild_if(self.toggle_menu_overlay(
+                self.select_open,
+                (!self.select_open).then_some(OverlayKind::Menu),
+            ));
+        }
+        match label {
+            labels::COMPONENTS => {
+                self.sidebar_open = !self.sidebar_open;
+            }
+            "Primary" | "Secondary" | "Ghost" => {
+                self.clicks = self.clicks.saturating_add(1);
+                self.show_toast(label);
+            }
+            "Toggle" => self.toggle_on = !self.toggle_on,
+            "Switch" => {
+                self.switch_on = !self.switch_on;
+                self.switch_spring
+                    .set_target(if self.switch_on { 1.0 } else { 0.0 });
+            }
+            "Checkbox" => self.checked = !self.checked,
+            // The radio labels mirror `labels::RADIOS`; a const cannot be a pattern.
+            "Radio A" => self.radio = 0,
+            "Radio B" => self.radio = 1,
+            "Radio C" => self.radio = 2,
+            "Less" => self.progress = (self.progress - 0.1).clamp(0.0, 1.0),
+            "More" => self.progress = (self.progress + 0.1).clamp(0.0, 1.0),
+            "Reset" => self.progress = 0.62,
+            "Contain" => self.image_fit = ImageFit::Contain,
+            "Cover" => self.image_fit = ImageFit::Cover,
+            "Fill" => self.image_fit = ImageFit::Fill,
+            labels::SLIDER => self.slider = 0.5,
+            labels::OPEN_DIALOG => {
+                self.dialog_open = true;
+                self.overlays.open_dialog();
+            }
+            labels::CANCEL | labels::CONFIRM => {
+                if self.dialog_open {
+                    self.dialog_open = false;
+                    self.overlays.close_top();
+                }
+                if label == labels::CONFIRM {
+                    self.show_toast("Confirmed");
+                }
+            }
+            labels::SHOW_TOAST => self.show_toast("Saved to library"),
+            labels::DISMISS_TOAST => {
+                if self.toast.take().is_some() {
+                    self.overlays.close_top();
+                }
+            }
+            labels::OPEN_MENU => {
+                self.menu_open = !self.menu_open;
+                return rebuild_if(self.toggle_menu_overlay(
+                    self.menu_open,
+                    (!self.menu_open).then_some(OverlayKind::Menu),
+                ));
+            }
+            "Rename" | "Duplicate" | "Delete" => {
+                if self.menu_open {
+                    self.menu_open = false;
+                    self.overlays.close_top();
+                }
+                self.show_toast(label);
+            }
+            label if labels::TABS.contains(&label) => {
+                self.tab = labels::TABS
+                    .iter()
+                    .position(|tab| *tab == label)
+                    .unwrap_or_default();
+            }
+            label if labels::COLUMNS.contains(&label) => {
+                if let Some(index) = labels::COLUMNS.iter().position(|column| *column == label) {
+                    self.table.toggle_sort(index);
+                }
+            }
+            label if label.starts_with(labels::TABLE_ROW_PREFIX) => {
+                let index = label
+                    .trim_start_matches(labels::TABLE_ROW_PREFIX)
+                    .parse::<usize>()
+                    .unwrap_or_default();
+                self.table.select(Some(index));
+            }
+            labels::START_WORKER => {
+                if self.worker.start(cx.wakeup_sender()) {
+                    self.show_toast("Worker started");
+                }
+            }
+            labels::SCROLL_VIEW_BAR => {
+                self.scroll_view.scroll_to_start();
+            }
+            labels::PAGE_SCROLLBAR => {
+                self.stage_scroll.scroll_to_start();
+            }
+            labels::SIDEBAR_SCROLLBAR => {
+                self.sidebar_scroll.scroll_to_start();
+            }
+            labels::SPLIT_OUTER => {
+                self.split_outer.set_ratio(0.55);
+            }
+            labels::SPLIT_INNER => {
+                self.split_inner.set_ratio(0.5);
+            }
+            labels::SIDEBAR_DIVIDER => {
+                self.split.set_ratio(0.3);
+            }
+            _ => return Update::None,
+        }
+        Update::Rebuild
+    }
+
+    /// Opens or closes the menu overlay while keeping the stack in step.
+    fn toggle_menu_overlay(&mut self, open: bool, close: Option<OverlayKind>) -> bool {
+        if let Some(kind) = close
+            && self.overlays.top_kind() == Some(kind)
+        {
+            self.overlays.close_top();
+        }
+        if open {
+            self.overlays.open_menu();
+        }
+        true
+    }
+
+    /// Dismisses the top overlay on `Escape`, which a toast deliberately ignores.
+    pub(super) fn escape_overlay(&mut self) -> Update {
+        let Some(kind) = self.overlays.top_kind() else {
+            return Update::None;
+        };
+        if !self.overlays.handle_escape() {
+            return Update::None;
+        }
+        match kind {
+            OverlayKind::Dialog => self.dialog_open = false,
+            OverlayKind::Menu => {
+                self.select_open = false;
+                self.menu_open = false;
+            }
+            OverlayKind::Toast => self.toast = None,
+        }
+        Update::Rebuild
+    }
+
+    /// Keeps the focused control inside its scrollable region.
+    ///
+    /// `Tab` can walk onto a control that sits below the fold; without this the
+    /// ring would move to a node the viewport clips away, which the harness
+    /// rightly reports as an off-screen focus. It runs only when the focused key
+    /// changes, so wheel scrolling never fights the pointer.
+    pub(super) fn ensure_focus_visible(&mut self, cx: &Cx<'_>) {
+        if cx.focused_key == self.last_focus {
+            return;
+        }
+        self.last_focus = cx.focused_key;
+        let Some(key) = cx.focused_key else {
+            return;
+        };
+        let Some(bounds) = cx
+            .arena
+            .iter()
+            .find(|(_, node)| node.key == Some(key))
+            .map(|(_, node)| node.bounds)
+        else {
+            return;
+        };
+        let metrics = self.metrics;
+        let in_sidebar = bounds.x + bounds.width <= metrics.sidebar_w + 1.0;
+        if in_sidebar {
+            scroll_into_view(&mut self.sidebar_scroll, metrics.sidebar_view, bounds);
+        } else {
+            scroll_into_view(&mut self.stage_scroll, metrics.stage_view, bounds);
+        }
+    }
+
+    /// Row the table should paint, ordered by the active sort.
+    pub(super) fn sorted_rows(&self) -> Vec<Vec<String>> {
+        let mut rows = self.table_rows.clone();
+        if let Some((column, order)) = self.table.sort {
+            rows.sort_by(|left, right| {
+                let a = left.get(column).map_or("", String::as_str);
+                let b = right.get(column).map_or("", String::as_str);
+                let sorted = a.cmp(b);
+                match order {
+                    SortOrder::Ascending => sorted,
+                    SortOrder::Descending => sorted.reverse(),
+                }
+            });
+        }
+        rows
+    }
+}
+
+/// An 8x8 RGBA8 gradient the image page uploads as a raw texture.
+pub(super) fn gradient_rgba() -> Vec<u8> {
+    let size = super::RGBA_SIZE;
+    let mut pixels = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let fx = x as f32 / (size - 1).max(1) as f32;
+            let fy = y as f32 / (size - 1).max(1) as f32;
+            pixels.extend_from_slice(&[
+                (32.0 + 200.0 * fx) as u8,
+                (90.0 + 140.0 * fy) as u8,
+                (200.0 - 120.0 * fx) as u8,
+                255,
+            ]);
+        }
+    }
+    pixels
+}
+
+/// Full height of the scroll-view page's content.
+pub(super) fn scroll_content_height() -> f32 {
+    SCROLL_ROWS as f32 * SCROLL_ROW_H + (SCROLL_ROWS.saturating_sub(1)) as f32 * 4.0
+}
+
+/// Demo rows of the data table: name, size, and kind.
+pub(super) fn table_rows() -> Vec<Vec<String>> {
+    [
+        ("alpha.rs", "12 KB", "source"),
+        ("beta.rs", "4 KB", "source"),
+        ("catalog.rs", "38 KB", "source"),
+        ("gamma.png", "96 KB", "asset"),
+        ("harness.rs", "22 KB", "test"),
+        ("layout.rs", "41 KB", "source"),
+        ("metrics.rs", "9 KB", "source"),
+        ("zeta.txt", "2 KB", "note"),
+    ]
+    .into_iter()
+    .map(|(name, size, kind)| vec![name.to_owned(), size.to_owned(), kind.to_owned()])
+    .collect()
+}

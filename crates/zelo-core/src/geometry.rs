@@ -202,6 +202,20 @@ impl Rect {
         let max_y = self.bottom().max(other.bottom());
         Self::new(min_x, min_y, max_x - min_x, max_y - min_y)
     }
+
+    /// Overlap of two rects, empty when they do not touch.
+    ///
+    /// Dirty-region tracking intersects a node's region with the clip of its
+    /// ancestors, so content scrolled out of a viewport never forces the window
+    /// behind it to repaint.
+    #[must_use]
+    pub fn intersect(self, other: Self) -> Self {
+        let x0 = self.x.max(other.x);
+        let y0 = self.y.max(other.y);
+        let x1 = self.right().min(other.right());
+        let y1 = self.bottom().min(other.bottom());
+        Self::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+    }
 }
 
 /// sRGB RGBA8 color with WCAG 2.1 relative luminance and contrast helpers.

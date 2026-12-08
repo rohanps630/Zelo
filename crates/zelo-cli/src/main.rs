@@ -1,4 +1,4 @@
-//! CLI for the real gallery sweep, accessibility audit, diagnostics, and PNG export.
+//! CLI for the real catalog sweep, accessibility audit, diagnostics, and PNG export.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use zelo::app::{App, AppEvent, Cx, Runtime, Update};
-use zelo::gallery::Gallery;
+use zelo::catalog::{Catalog, PageId};
 use zelo::kit::{El, Theme, VirtualList, col, text};
 use zelo::paint;
 use zelo::platform::PlatformApp;
@@ -22,18 +22,18 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Run the headless matrix sweep (themes x DPRs) and report JSON.
+    /// Run the headless matrix sweep (themes x DPRs x pages) and report JSON.
     Check {
         /// Device-pixel ratios to sweep (`--dpr 1.0 --dpr 1.5`).
         #[arg(long = "dpr", value_delimiter = ',', default_values_t = [1.0_f32, 1.5, 2.0])]
         dprs: Vec<f32>,
-        /// Directory to write one PNG per theme and DPR into.
+        /// Directory to write one PNG per theme, width and DPR into.
         #[arg(long)]
         png_dir: Option<PathBuf>,
     },
     /// Print workspace, toolchain, and pipeline diagnostics.
     Doctor,
-    /// Measure the gallery's cold, hover, scroll, and idle frame budgets.
+    /// Measure the catalog's cold, hover, scroll, and idle frame budgets.
     Bench {
         /// Device-pixel ratio to measure at.
         #[arg(long, default_value_t = 2.0)]
@@ -44,8 +44,8 @@ enum Command {
     },
 }
 
-/// The gallery's own viewport, so the benchmark matches the shipped app.
-const GALLERY_VIEWPORT: Size = Size::new(1280.0, 800.0);
+/// The catalog's own viewport, so the benchmark matches the shipped app.
+const CATALOG_VIEWPORT: Size = Size::new(1280.0, 800.0);
 /// Rows in the benchmarked virtualized list.
 const BENCH_ROWS: usize = 100_000;
 const BENCH_ROW_HEIGHT: f32 = 24.0;
@@ -58,7 +58,7 @@ struct ListBench {
 impl App for ListBench {
     fn view(&mut self, _cx: &mut Cx<'_>) -> El {
         let theme = Theme::dark();
-        self.list.set_viewport_height(GALLERY_VIEWPORT.height);
+        self.list.set_viewport_height(CATALOG_VIEWPORT.height);
         let list = &self.list;
         let range = list.visible_range();
         let lead = list.lead_offset();
@@ -73,8 +73,8 @@ impl App for ListBench {
             })
             .collect();
         col()
-            .w(GALLERY_VIEWPORT.width)
-            .h(GALLERY_VIEWPORT.height)
+            .w(CATALOG_VIEWPORT.width)
+            .h(CATALOG_VIEWPORT.height)
             .p(0.0)
             .gap(0.0)
             .bg(theme.bg)
@@ -130,20 +130,23 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
             (size.height * dpr).round().max(1.0) as u32,
         )
     };
-    let (width, height) = physical(GALLERY_VIEWPORT);
+    let (width, height) = physical(CATALOG_VIEWPORT);
 
     // Cold frame: the first frame, including mount, layout, and the glyph atlas.
-    let mut gallery = Runtime::new(Gallery::new(), GALLERY_VIEWPORT);
+    let mut catalog = Runtime::new(Catalog::new(), CATALOG_VIEWPORT);
     let start = Instant::now();
-    gallery.frame(width, height);
+    catalog.frame(width, height);
     let cold = start.elapsed();
 
     // Hover frame: leave and re-enter the same control, so only it repaints.
-    let mut agent = Agent::new(Runtime::new(Gallery::new(), GALLERY_VIEWPORT), dpr);
+    let mut agent = Agent::new(
+        Runtime::new(Catalog::with_page(PageId::Button, true), CATALOG_VIEWPORT),
+        dpr,
+    );
     agent.wait_until_quiescent(8)?;
     let primary = agent
         .label_center("Primary")
-        .ok_or("the gallery has a Primary button")?;
+        .ok_or("the catalog's Button page has a Primary button")?;
     for _ in 0..3 {
         agent.target_mut().pointer_move(primary);
         let _ = agent.frame();
@@ -170,7 +173,7 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
         ListBench {
             list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
         },
-        GALLERY_VIEWPORT,
+        CATALOG_VIEWPORT,
     );
     list.frame(width, height);
     let scrolls = 50u32;
@@ -184,8 +187,8 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let virtual_list_scroll = scroll / scrolls;
     let list_nodes = list.arena().len();
 
-    // Idle frame: a settled gallery repaints nothing.
-    let mut idle = Agent::new(Runtime::new(Gallery::new(), GALLERY_VIEWPORT), dpr);
+    // Idle frame: a settled catalog repaints nothing.
+    let mut idle = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
     idle.wait_until_quiescent(8)?;
     let idles = 100u32;
     let start = Instant::now();
@@ -197,10 +200,10 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let report = serde_json::json!({
         "status": "ok",
         "dpr": dpr,
-        "viewport": {"width": GALLERY_VIEWPORT.width, "height": GALLERY_VIEWPORT.height},
-        "gallery_cold_frame_ms": millis(cold),
-        "gallery_hover_frame_ms": millis(hover),
-        "gallery_hover_dirty_percent": f64::from(hover_dirty) * 100.0,
+        "viewport": {"width": CATALOG_VIEWPORT.width, "height": CATALOG_VIEWPORT.height},
+        "catalog_cold_frame_ms": millis(cold),
+        "catalog_hover_frame_ms": millis(hover),
+        "catalog_hover_dirty_percent": f64::from(hover_dirty) * 100.0,
         "virtual_list_100k_scroll_ms": millis(virtual_list_scroll),
         "virtual_list_100k_nodes": list_nodes,
         "idle_frame_us": idle_frame.as_secs_f64() * 1.0e6,
@@ -212,11 +215,11 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     println!(
         "zelo bench ({} dpr, {}x{} logical)",
-        dpr, GALLERY_VIEWPORT.width, GALLERY_VIEWPORT.height
+        dpr, CATALOG_VIEWPORT.width, CATALOG_VIEWPORT.height
     );
-    println!("  gallery cold frame      {:8.3} ms", millis(cold));
+    println!("  catalog cold frame      {:8.3} ms", millis(cold));
     println!(
-        "  gallery hover frame     {:8.3} ms  ({:.2}% dirty)",
+        "  catalog hover frame     {:8.3} ms  ({:.2}% dirty)",
         millis(hover),
         f64::from(hover_dirty) * 100.0
     );
@@ -238,6 +241,26 @@ const WIDTHS: [f32; 3] = [320.0, 800.0, 1280.0];
 const SWEEP_HEIGHT: f32 = 800.0;
 /// Viewport of the `doctor` widget probe.
 const PROBE_VIEWPORT: Size = Size::new(320.0, 800.0);
+/// Frames rendered per catalog page: mount, layout, and one settled frame.
+const SETTLE_FRAMES: u32 = 3;
+
+/// Opens each 320px overlay in turn and returns the number of violations.
+fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> {
+    let mut violations = 0usize;
+    let size = Size::new(320.0, SWEEP_HEIGHT);
+    for (page, trigger) in [
+        (PageId::Dialog, "Open dialog"),
+        (PageId::Menu, "Open menu"),
+        (PageId::Select, "Choose an option"),
+    ] {
+        let mut agent = Agent::new(Runtime::new(Catalog::with_page(page, true), size), dpr);
+        agent.wait_until_quiescent(SETTLE_FRAMES)?;
+        agent.click_label(trigger)?;
+        violations +=
+            check_invariants(agent.arena(), Rect::new(0.0, 0.0, 320.0, SWEEP_HEIGHT)).len();
+    }
+    Ok(violations)
+}
 
 fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let mut frames = 0u64;
@@ -249,44 +272,52 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         for &dpr in dprs {
             for width in WIDTHS {
                 let size = Size::new(width, SWEEP_HEIGHT);
-                let mut agent = Agent::new(Runtime::new(Gallery::with_theme(dark), size), dpr);
-                let settled = agent.wait_until_quiescent(8)?;
-                frames = frames.saturating_add(agent.frames());
                 let viewport = Rect::new(0.0, 0.0, width, SWEEP_HEIGHT);
-                let violations = check_invariants(agent.arena(), viewport);
-                violations_total += violations.len();
-                let access = agent
-                    .target()
-                    .access_tree(dpr)
-                    .map(|update| paint::access::summarize(&update))
-                    .unwrap_or_default();
+                for page in PageId::ALL {
+                    let mut agent =
+                        Agent::new(Runtime::new(Catalog::with_page(page, dark), size), dpr);
+                    for _ in 0..SETTLE_FRAMES {
+                        let _ = agent.frame();
+                    }
+                    frames = frames.saturating_add(u64::from(SETTLE_FRAMES));
+                    let violations = check_invariants(agent.arena(), viewport);
+                    violations_total += violations.len();
+                    let access = agent
+                        .target()
+                        .access_tree(dpr)
+                        .map(|update| paint::access::summarize(&update))
+                        .unwrap_or_default();
 
-                if let Some(dir) = png_dir {
-                    std::fs::create_dir_all(dir)?;
-                    let path = dir.join(format!("gallery-{theme_name}-{width:.0}px-{dpr:.1}x.png"));
-                    agent.write_png(&path)?;
-                    pngs.push(path.display().to_string());
+                    if let Some(dir) = png_dir.filter(|_| page == PageId::Overview) {
+                        std::fs::create_dir_all(dir)?;
+                        let path =
+                            dir.join(format!("catalog-{theme_name}-{width:.0}px-{dpr:.1}x.png"));
+                        agent.write_png(&path)?;
+                        pngs.push(path.display().to_string());
+                    }
+                    details.push(serde_json::json!({
+                        "theme": theme_name,
+                        "page": page.title(),
+                        "width": width,
+                        "dpr": dpr,
+                        "nodes": agent.arena().len(),
+                        "violations": violations,
+                        "access_nodes": access.nodes,
+                        "access_toggled": access.toggled,
+                        "access_numeric": access.numeric,
+                        "access_expanded": access.expanded,
+                        "access_disabled": access.disabled,
+                    }));
                 }
-                details.push(serde_json::json!({
-                    "theme": theme_name,
-                    "width": width,
-                    "dpr": dpr,
-                    "nodes": agent.arena().len(),
-                    "frames_to_quiescence": settled,
-                    "violations": violations,
-                    "access_nodes": access.nodes,
-                    "access_toggled": access.toggled,
-                    "access_numeric": access.numeric,
-                    "access_expanded": access.expanded,
-                    "access_disabled": access.disabled,
-                }));
             }
+            violations_total += probe_narrow_overlays(dpr)?;
         }
     }
 
     let payload = serde_json::json!({
         "status": if violations_total == 0 { "ok" } else { "fail" },
-        "gallery": "zelo::gallery::Gallery",
+        "catalog": "zelo::catalog::Catalog",
+        "pages": PageId::ALL.len(),
         "widths": WIDTHS,
         "frames": frames,
         "violations": violations_total,
@@ -302,7 +333,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
 }
 
 fn run_doctor() {
-    let mut agent = Agent::new(Runtime::new(Gallery::new(), PROBE_VIEWPORT), 2.0);
+    let mut agent = Agent::new(Runtime::new(Catalog::new(), PROBE_VIEWPORT), 2.0);
     let mounted = agent.wait_until_quiescent(8).is_ok();
     let widgets = agent
         .arena()
@@ -324,7 +355,7 @@ fn run_doctor() {
     );
     println!("  layout: taffy 0.16 (flexbox + grid)  text: parley 0.9 / skrifa 0.49 / zeno 0.3");
     println!("  accessibility: accesskit 0.25  clipboard: arboard  dialogs: rfd");
-    println!("  sweep: zelo::gallery::Gallery at {WIDTHS:?} px x 1.0/1.5/2.0 dpr x dark+light");
+    println!("  sweep: zelo::catalog::Catalog at {WIDTHS:?} px x 1.0/1.5/2.0 dpr x dark+light");
     println!(
         "  widget probe: {} ({} nodes, {} semantic)",
         if mounted { "ok" } else { "fail" },

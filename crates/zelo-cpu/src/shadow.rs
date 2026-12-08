@@ -37,9 +37,20 @@ impl DrawContext {
         if self.clip_radius <= 0.0 {
             return 1.0;
         }
+        // Interior pixels are a plain full-coverage hit: the corner arcs cannot
+        // reach them, so a large clipped fill never pays for a distance field.
+        let px = x as f32 + 0.5;
+        let py = y as f32 + 0.5;
+        if px >= self.clip_box[0] + self.clip_radius
+            && px <= self.clip_box[2] - self.clip_radius
+            && py >= self.clip_box[1] + self.clip_radius
+            && py <= self.clip_box[3] - self.clip_radius
+        {
+            return 1.0;
+        }
         let distance = rounded_box_distance(
-            x as f32 + 0.5,
-            y as f32 + 0.5,
+            px,
+            py,
             self.clip_box[0],
             self.clip_box[1],
             self.clip_box[2],
@@ -83,22 +94,82 @@ pub(crate) fn draw_box_shadow(
         return;
     }
 
+    // Pixels at least `blur + radius` inside the box are past the falloff band:
+    // their coverage is exactly the shadow's opacity, so a whole row of them is
+    // one integer blend instead of a distance field per pixel.
+    let inset = blur + radius;
+    let deep_x0 = ((x0 + inset).ceil().max(0.0) as u32).max(px0);
+    let deep_x1 = ((x1 - inset).floor().max(0.0) as u32).min(px1);
+    let band = deep_x1 > deep_x0;
+    let shape = ShadowShape {
+        x0,
+        y0,
+        x1,
+        y1,
+        radius,
+        blur,
+    };
     for y in py0..py1 {
-        for x in px0..px1 {
-            let clipped = ctx.clip_coverage(x, y);
-            if clipped <= 0.0 {
-                continue;
-            }
-            let distance =
-                rounded_box_distance(x as f32 + 0.5, y as f32 + 0.5, x0, y0, x1, y1, radius);
-            let t = ((distance + blur) / (2.0 * blur)).clamp(0.0, 1.0);
-            let smooth = 1.0 - t;
-            let falloff = smooth * smooth * (3.0 - 2.0 * smooth);
-            let coverage = falloff * falloff * ctx.opacity * clipped;
-            if coverage > 0.0 {
-                surface.blend_pixel(x, y, shadow.color, coverage);
-            }
+        let py = y as f32 + 0.5;
+        let deep_row =
+            band && py >= y0 + inset && py <= y1 - inset && crate::clip_row_safe(&ctx, py);
+        let (mut left_end, mut right_start) = (px0, px0);
+        if deep_row {
+            left_end = deep_x0.max(crate::clip_safe_x0(&ctx)).min(px1);
+            right_start = deep_x1.min(crate::clip_safe_x1(&ctx)).max(left_end);
         }
+        for x in px0..left_end {
+            shadow_pixel(surface, x, y, shadow, shape, ctx);
+        }
+        if right_start > left_end {
+            surface.blend_run(left_end, right_start, y, shadow.color, ctx.opacity);
+        }
+        for x in right_start..px1 {
+            shadow_pixel(surface, x, y, shadow, shape, ctx);
+        }
+    }
+}
+
+/// Geometry of one shadow's falloff band, shared by every pixel it touches.
+#[derive(Debug, Clone, Copy)]
+struct ShadowShape {
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    radius: f32,
+    blur: f32,
+}
+
+/// Covers one pixel of a shadow's falloff band.
+#[inline]
+fn shadow_pixel(
+    surface: &mut SurfaceBuffer,
+    x: u32,
+    y: u32,
+    shadow: BoxShadow,
+    shape: ShadowShape,
+    ctx: DrawContext,
+) {
+    let clipped = ctx.clip_coverage(x, y);
+    if clipped <= 0.0 {
+        return;
+    }
+    let distance = rounded_box_distance(
+        x as f32 + 0.5,
+        y as f32 + 0.5,
+        shape.x0,
+        shape.y0,
+        shape.x1,
+        shape.y1,
+        shape.radius,
+    );
+    let t = ((distance + shape.blur) / (2.0 * shape.blur)).clamp(0.0, 1.0);
+    let smooth = 1.0 - t;
+    let falloff = smooth * smooth * (3.0 - 2.0 * smooth);
+    let coverage = falloff * falloff * ctx.opacity * clipped;
+    if coverage > 0.0 {
+        surface.blend_pixel(x, y, shadow.color, coverage);
     }
 }
 

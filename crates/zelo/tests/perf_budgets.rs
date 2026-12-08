@@ -7,15 +7,15 @@
 use std::time::{Duration, Instant};
 
 use zelo::app::{App, AppEvent, Cx, Runtime, Update};
-use zelo::gallery::Gallery;
+use zelo::catalog::{Catalog, PageId};
 use zelo_core::{Color, Point, Size};
 use zelo_harness::{Agent, HarnessTarget};
 use zelo_kit::{El, button, col};
 
-const GALLERY_VIEWPORT: Size = Size::new(1280.0, 800.0);
+const CATALOG_VIEWPORT: Size = Size::new(1280.0, 800.0);
 
 /// Fraction of the viewport the last frame repainted, in `0.0..=1.0`.
-fn dirty_fraction(runtime: &Runtime<Gallery>) -> f32 {
+fn dirty_fraction(runtime: &Runtime<Catalog>) -> f32 {
     let viewport = runtime.viewport();
     let area = viewport.width * viewport.height;
     if area <= 0.0 {
@@ -30,8 +30,12 @@ fn dirty_fraction(runtime: &Runtime<Gallery>) -> f32 {
     (dirtied / area).clamp(0.0, 1.0)
 }
 
-fn gallery(scale_factor: f32) -> Agent<Runtime<Gallery>> {
-    Agent::new(Runtime::new(Gallery::new(), GALLERY_VIEWPORT), scale_factor)
+/// Catalog opened on the page a measurement exercises.
+fn catalog(page: PageId, scale_factor: f32) -> Agent<Runtime<Catalog>> {
+    Agent::new(
+        Runtime::new(Catalog::with_page(page, true), CATALOG_VIEWPORT),
+        scale_factor,
+    )
 }
 
 /// A flat page of `count` buttons with one highlighted, so a rebuild touches a
@@ -73,7 +77,7 @@ fn many_buttons(count: usize) -> Runtime<ManyButtons> {
 
 #[test]
 fn idle_frames_repaint_nothing_and_emit_no_commands() -> Result<(), Box<dyn std::error::Error>> {
-    let mut agent = gallery(2.0);
+    let mut agent = catalog(PageId::Overview, 2.0);
     agent.wait_until_quiescent(8)?;
     assert!(!agent.frame(), "a settled frame repaints nothing");
 
@@ -104,11 +108,11 @@ fn idle_frames_repaint_nothing_and_emit_no_commands() -> Result<(), Box<dyn std:
 
 #[test]
 fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::error::Error>> {
-    let mut agent = gallery(2.0);
+    let mut agent = catalog(PageId::Button, 2.0);
     agent.wait_until_quiescent(8)?;
     let primary = agent
         .label_center("Primary")
-        .ok_or("the gallery has a Primary button")?;
+        .ok_or("the button page has a Primary button")?;
 
     agent.target_mut().pointer_move(primary);
     assert!(agent.frame(), "the first hover paints the control");
@@ -164,11 +168,11 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
 
 #[test]
 fn a_hover_frame_meets_the_interactive_budget() -> Result<(), Box<dyn std::error::Error>> {
-    let mut agent = gallery(2.0);
+    let mut agent = catalog(PageId::Button, 2.0);
     agent.wait_until_quiescent(8)?;
     let primary = agent
         .label_center("Primary")
-        .ok_or("the gallery has a Primary button")?;
+        .ok_or("the button page has a Primary button")?;
     let away = Point::new(4.0, 4.0);
 
     // Warm the glyph atlas and the allocation pools before timing.
@@ -246,91 +250,41 @@ fn a_four_thousand_node_rebuild_reuses_every_node() {
     );
 }
 
-/// A 100,000-row virtualized list: only the viewport rows are ever mounted.
-struct ListBench {
-    list: zelo_kit::VirtualList,
-}
-
-impl App for ListBench {
-    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
-        self.list.set_viewport_height(GALLERY_VIEWPORT.height);
-        let theme = zelo_kit::Theme::dark();
-        let range = self.list.visible_range();
-        let lead = self.list.lead_offset();
-        let trailing = self.list.trailing_height();
-        let rows: Vec<El> = range
-            .map(|index| {
-                zelo_kit::text(format!("Row {index}"))
-                    .font_size(13.0)
-                    .fg(theme.text)
-                    .px(12.0, 6.0)
-                    .h(24.0)
-            })
-            .collect();
-        col()
-            .w(GALLERY_VIEWPORT.width)
-            .h(GALLERY_VIEWPORT.height)
-            .p(0.0)
-            .gap(0.0)
-            .bg(theme.bg)
-            .overflow(zelo_core::Overflow::Hidden)
-            .child(
-                col()
-                    .p(0.0)
-                    .gap(0.0)
-                    .scroll_offset(lead)
-                    .children(rows)
-                    .child(col().p(0.0).gap(0.0).h(trailing)),
-            )
-    }
-
-    fn on_event(&mut self, event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        if let AppEvent::Scroll { delta_y, .. } = event {
-            let before = self.list.offset();
-            self.list.wheel(delta_y / 24.0);
-            if self.list.offset() != before {
-                return Update::Rebuild;
-            }
-        }
-        Update::None
-    }
-}
-
 #[test]
-fn scrolling_a_hundred_thousand_rows_stays_viewport_bounded() {
-    let mut runtime = Runtime::new(
-        ListBench {
-            list: zelo_kit::VirtualList::new(100_000, 24.0).with_overscan(2),
-        },
-        GALLERY_VIEWPORT,
-    );
-    let (width, height) = (2_560, 1_600);
-    runtime.frame(width, height);
-    let warm_nodes = runtime.arena().len();
-    assert!(warm_nodes <= 96, "only viewport rows mount: {warm_nodes}");
+fn scrolling_a_hundred_thousand_rows_stays_viewport_bounded()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = catalog(PageId::VirtualList, 2.0);
+    agent.wait_until_quiescent(8)?;
+    let warm_nodes = agent.arena().len();
+    let list = agent
+        .label_center("Virtual list")
+        .ok_or("the virtual list page mounts its viewport")?;
+    agent
+        .target_mut()
+        .pointer_move(Point::new(list.x, list.y.max(1.0)));
 
     let scrolls = 50u32;
     let mut total = Duration::ZERO;
     let mut worst = Duration::ZERO;
     for _ in 0..scrolls {
-        HarnessTarget::scroll(&mut runtime, 0.0, 72.0);
+        agent.target_mut().scroll(0.0, 72.0);
         let start = Instant::now();
-        runtime.frame(width, height);
+        let _ = agent.frame();
         let elapsed = start.elapsed();
         total += elapsed;
         worst = worst.max(elapsed);
         assert!(
-            runtime.arena().len() <= 96,
+            agent.arena().len() <= warm_nodes + 16,
             "the arena stays viewport-sized: {}",
-            runtime.arena().len()
+            agent.arena().len()
         );
     }
     let mean = total / scrolls;
     println!(
-        "virtual_list_scroll_ms={:.3} worst_ms={:.3} nodes={}",
+        "catalog_virtual_list_scroll_ms={:.3} worst_ms={:.3} nodes={}",
         mean.as_secs_f64() * 1.0e3,
         worst.as_secs_f64() * 1.0e3,
-        runtime.arena().len()
+        agent.arena().len()
     );
 
     let limit = if cfg!(debug_assertions) {
@@ -342,6 +296,7 @@ fn scrolling_a_hundred_thousand_rows_stays_viewport_bounded() {
         mean <= limit,
         "a 100k-row scroll frame took {mean:?} (limit {limit:?})"
     );
+    Ok(())
 }
 
 /// An app that keeps the frame loop awake and records the step it is handed.

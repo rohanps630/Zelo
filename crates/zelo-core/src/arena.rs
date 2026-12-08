@@ -423,7 +423,10 @@ impl Arena {
             && let Some(parent) = self.nodes.get_mut(parent_id)
         {
             parent.children.retain(|c| *c != root);
+            // The removed subtree's pixels must be painted over, so the parent
+            // repaints as well as re-flowing.
             parent.dirty.insert(DirtyFlags::LAYOUT);
+            parent.dirty.insert(DirtyFlags::PAINT);
         }
 
         let mut stack = vec![root];

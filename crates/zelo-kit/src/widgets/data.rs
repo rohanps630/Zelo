@@ -111,10 +111,14 @@ impl SplitState {
 }
 
 /// Resizable two-pane container with a draggable divider handle.
+///
+/// `label` names the handle for assistive technology and for the app's
+/// `state_of(..)`, so nested splits keep distinct handles.
 #[must_use]
 pub fn split_pane(
     theme: &Theme,
     orientation: SplitOrientation,
+    label: &str,
     state: &SplitState,
     first: El,
     second: El,
@@ -149,7 +153,7 @@ pub fn split_pane(
         SplitOrientation::Horizontal => El::new()
             .role(SemanticRole::Slider)
             .focusable(true)
-            .label("Split handle")
+            .label(label)
             .numeric(f64::from(ratio), 0.0, 1.0)
             .w(HANDLE_THICKNESS)
             .flex_shrink(0.0)
@@ -157,7 +161,7 @@ pub fn split_pane(
         SplitOrientation::Vertical => El::new()
             .role(SemanticRole::Slider)
             .focusable(true)
-            .label("Split handle")
+            .label(label)
             .numeric(f64::from(ratio), 0.0, 1.0)
             .h(HANDLE_THICKNESS)
             .flex_shrink(0.0)
@@ -412,6 +416,7 @@ pub fn scrollbar_interactive(
 
     crate::col()
         .role(SemanticRole::Slider)
+        .focusable(true)
         .label(label)
         .numeric(f64::from(state.progress()), 0.0, 1.0)
         .w(12.0)
@@ -458,6 +463,7 @@ mod tests {
         let root = split_pane(
             &theme,
             SplitOrientation::Horizontal,
+            "Split handle",
             &split,
             crate::text("Left"),
             crate::text("Right"),

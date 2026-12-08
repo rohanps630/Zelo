@@ -177,6 +177,63 @@ fn a_moved_node_repaints_its_old_and_new_bounds() -> Result<(), zelo_core::Phase
     Ok(())
 }
 
+/// Hiding a node emits no paint, so the only pixels that can change are the
+/// ones the node painted last frame. They must still be dirtied.
+#[test]
+fn hiding_a_node_dirties_its_previous_bounds() -> Result<(), zelo_core::PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(200.0),
+            height: Some(120.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let child = arena.insert(Node {
+        layout: position_style(),
+        bg_color: Some(Color::rgb(200, 40, 40)),
+        ..Node::default()
+    })?;
+    arena.append_child(root, child)?;
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(200.0, 120.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut paint = PaintArena::new();
+    {
+        let mut list = paint.begin_frame(1.0);
+        let _ = emit_arena_regions(&arena, root, &mut list);
+    }
+
+    // Commit the painted baseline, then hide the node without a LAYOUT change.
+    arena.transition_phase(FramePhase::InputMutation)?;
+    arena.clear_all_dirty()?;
+    arena.commit_paint()?;
+    if let Some(node) = arena.get_mut(child)? {
+        node.visible = false;
+    }
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut list = paint.begin_frame(1.0);
+    let dirty = emit_arena_regions(&arena, root, &mut list);
+
+    assert!(
+        dirty.bounding_rect().contains(Point::new(10.0, 10.0)),
+        "the hidden node's old pixels are repainted: {:?}",
+        dirty.bounding_rect()
+    );
+    assert!(
+        !list
+            .commands()
+            .iter()
+            .any(|cmd| matches!(cmd, PaintCommand::RoundedRect { .. })),
+        "the hidden node paints nothing"
+    );
+    Ok(())
+}
+
 /// The absolute, far-edge placement used by the moved-node test.
 fn position_style() -> LayoutStyle {
     LayoutStyle {

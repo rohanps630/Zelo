@@ -29,7 +29,7 @@ pub trait HarnessTarget {
     /// Applies `scale_factor` so the surface matches the requested DPR.
     ///
     /// Without it a scripted `2.0x` run still rendered at `1.0x`, so the
-    /// `1.0 / 1.5 / 2.0` gallery sweep only ever checked one scale.
+    /// `1.0 / 1.5 / 2.0` catalog sweep only ever checked one scale.
     fn set_scale_factor(&mut self, scale_factor: f32);
     /// Renders one frame and reports whether anything was repainted.
     fn frame(&mut self) -> bool;

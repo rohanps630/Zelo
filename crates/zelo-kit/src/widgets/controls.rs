@@ -356,9 +356,10 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 /// Slider with a recessed 5px track, an accent fill, and a 16px thumb.
 ///
 /// While the thumb is held it grows a soft accent halo, and a focused slider
-/// draws its ring on the thumb instead of around the whole lane.
+/// draws its ring on the thumb instead of around the whole lane. `label` names
+/// the control for assistive technology and for the app's own `state_of(..)`.
 #[must_use]
-pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) -> El {
+pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: InteractionState) -> El {
     let value = value.clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);
     let thumb_left = (inner * value).clamp(0.0, inner);
@@ -385,7 +386,7 @@ pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) ->
         .focusable(state.is_enabled())
         .disabled(!state.is_enabled())
         .numeric(f64::from(value), 0.0, 1.0)
-        .label("Slider")
+        .label(label)
         .w(width)
         .h(CONTROL_ROW_HEIGHT)
         .bg(Color::TRANSPARENT);

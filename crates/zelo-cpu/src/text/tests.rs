@@ -20,9 +20,9 @@ fn draw(renderer: &mut CpuRenderer, paint: &mut PaintArena, weight: FontWeight) 
 #[test]
 fn heavier_weights_measure_at_least_as_wide_and_keep_the_line_height() {
     let mut engine = TextEngine::new();
-    let regular = engine.measure_text_styled("Zelo Gallery", 22.0, FontWeight::Regular, None, 2.0);
-    let medium = engine.measure_text_styled("Zelo Gallery", 22.0, FontWeight::Medium, None, 2.0);
-    let bold = engine.measure_text_styled("Zelo Gallery", 22.0, FontWeight::Bold, None, 2.0);
+    let regular = engine.measure_text_styled("Zelo Catalog", 22.0, FontWeight::Regular, None, 2.0);
+    let medium = engine.measure_text_styled("Zelo Catalog", 22.0, FontWeight::Medium, None, 2.0);
+    let bold = engine.measure_text_styled("Zelo Catalog", 22.0, FontWeight::Bold, None, 2.0);
 
     assert!(
         medium.width >= regular.width,
@@ -37,7 +37,7 @@ fn heavier_weights_measure_at_least_as_wide_and_keep_the_line_height() {
     );
 
     // The same text at the same weight measures identically (no drift).
-    let again = engine.measure_text_styled("Zelo Gallery", 22.0, FontWeight::Bold, None, 2.0);
+    let again = engine.measure_text_styled("Zelo Catalog", 22.0, FontWeight::Bold, None, 2.0);
     assert_eq!(again, bold);
 }
 

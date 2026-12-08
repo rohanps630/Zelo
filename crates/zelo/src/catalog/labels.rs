@@ -1,0 +1,89 @@
+//! Semantic labels of every catalog control, in one place.
+//!
+//! A label is the catalog's interaction identity: `Cx::state_of(label)` reads the
+//! runtime's hover/press/focus snapshot by label, and the headless harness clicks
+//! a control by the label it paints. Two controls may therefore never share one,
+//! so every label below is unique across the whole catalog — including the
+//! sidebar, which would otherwise collide with a page titled like its widget.
+
+/// Sidebar search field. Doubles as the field's semantic label.
+pub(super) const FILTER: &str = "Filter components…";
+/// Single-line demo input on the text-field page.
+pub(super) const INPUT: &str = "Type your name…";
+/// Multi-line demo textarea on the text-field page.
+pub(super) const AREA: &str = "Write something longer…";
+/// Label of the stage's scrollable content column, used to measure its height.
+pub(super) const PAGE_CONTENT: &str = "Page content";
+/// Draggable scrollbar of the component stage.
+pub(super) const PAGE_SCROLLBAR: &str = "Page scrollbar";
+/// Draggable scrollbar of the sidebar's page list.
+pub(super) const SIDEBAR_SCROLLBAR: &str = "Sidebar scrollbar";
+/// Divider handle between the sidebar and the stage.
+pub(super) const SIDEBAR_DIVIDER: &str = "Sidebar divider";
+/// Compact-viewport button that shows or hides the page list.
+pub(super) const COMPONENTS: &str = "Components";
+
+/// Theme toggle: the mode it switches to.
+pub(super) const THEME_DARK: &str = "Dark";
+/// Theme toggle: the mode it switches to.
+pub(super) const THEME_LIGHT: &str = "Light";
+
+/// The slider page's range control.
+pub(super) const SLIDER: &str = "Volume";
+/// The scroll-view page's draggable scrollbar.
+pub(super) const SCROLL_VIEW_BAR: &str = "Scroll view scrollbar";
+/// The scroll-view page's clipping viewport, used to route wheel scrolling.
+pub(super) const SCROLL_VIEW: &str = "Scroll view box";
+/// The split-pane page's outer horizontal handle.
+pub(super) const SPLIT_OUTER: &str = "Outer split";
+/// The split-pane page's nested vertical handle.
+pub(super) const SPLIT_INNER: &str = "Inner split";
+/// The virtualized list's viewport, used to route wheel scrolling.
+pub(super) const VIRTUAL_LIST: &str = "Virtual list";
+/// The data table, used to route wheel scrolling.
+pub(super) const TABLE: &str = "Data table";
+
+/// Options of the select page's dropdown.
+pub(super) const SELECT_OPTIONS: [&str; 3] = ["Alpha", "Beta", "Gamma"];
+/// Placeholder of the select field while nothing is chosen.
+pub(super) const SELECT_PLACEHOLDER: &str = "Choose an option";
+/// Options of the segmented tab strip on the card page.
+pub(super) const TABS: [&str; 3] = ["Preview", "Tokens", "Notes"];
+
+/// Radio options of the selection page.
+pub(super) const RADIOS: [&str; 3] = ["Radio A", "Radio B", "Radio C"];
+
+/// Dialog page trigger.
+pub(super) const OPEN_DIALOG: &str = "Open dialog";
+/// Dialog dismiss action.
+pub(super) const CANCEL: &str = "Cancel";
+/// Dialog confirm action.
+pub(super) const CONFIRM: &str = "Confirm";
+
+/// Toast page trigger.
+pub(super) const SHOW_TOAST: &str = "Show toast";
+/// Label the toast widget gives its own dismiss pill.
+pub(super) const DISMISS_TOAST: &str = "Dismiss toast";
+
+/// Menu page trigger.
+pub(super) const OPEN_MENU: &str = "Open menu";
+
+/// The tooltip page's hover target.
+pub(super) const TOOLTIP_TARGET: &str = "Tooltip target";
+/// The hint the tooltip paints once the pointer rests on its target.
+pub(super) const TOOLTIP_HINT: &str = "Wakes the loop; never polls";
+
+/// Worker page trigger.
+pub(super) const START_WORKER: &str = "Start worker";
+
+/// Prefix of the overview's page chips, so a chip never collides with a page's
+/// own trigger (a chip reads `Go to Table`, a dialog trigger reads `Open dialog`).
+pub(super) const OPEN_PREFIX: &str = "Go to ";
+
+/// Column titles of the data table; clicking one toggles its sort.
+pub(super) const COLUMNS: [&str; 3] = ["File", "Size", "Kind"];
+
+/// Row label prefix of the data table, indexed by row.
+pub(super) const TABLE_ROW_PREFIX: &str = "Table row ";
+/// Row label prefix of the virtualized list, indexed by row.
+pub(super) const LIST_ROW_PREFIX: &str = "List row ";

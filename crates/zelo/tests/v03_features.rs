@@ -107,6 +107,7 @@ impl App for WorkerApp {
             split_pane(
                 &theme,
                 SplitOrientation::Horizontal,
+                "Split handle",
                 &self.split,
                 left,
                 right,

@@ -68,7 +68,7 @@ pub struct Theme {
     pub space_md: f32,
     /// 16px — card padding and window gutters on a narrow window.
     pub space_lg: f32,
-    /// 20px — the window gutter of the gallery.
+    /// 20px — the window gutter of the catalog.
     pub space_xl: f32,
     /// 24px — the generous gutter of a full-size window.
     pub space_2xl: f32,

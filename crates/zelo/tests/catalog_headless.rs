@@ -1,0 +1,132 @@
+//! Headless verification of the catalog's shell: the layout matrix, the sidebar,
+//! filtering, theme switching, and resizing.
+//!
+//! Every test drives the shipped `zelo::Runtime` through the scripted
+//! `zelo_harness::Agent`, so it exercises the same runtime a window runs.
+
+#[path = "catalog_headless/harness.rs"]
+mod harness;
+#[path = "catalog_headless/overlays.rs"]
+mod overlays;
+#[path = "catalog_headless/widgets.rs"]
+mod widgets;
+
+use harness::*;
+
+use zelo::app::Runtime;
+use zelo::catalog::{Category, PageId};
+use zelo_core::{Key, Modifiers, Size};
+use zelo_harness::Agent;
+
+#[test]
+fn every_page_is_clean_in_every_theme_dpr_and_width() -> Result<(), Box<dyn std::error::Error>> {
+    for width in [320.0_f32, 800.0, 1280.0] {
+        for scale in [1.0_f32, 1.5, 2.0] {
+            for dark in [true, false] {
+                let size = Size::new(width, 800.0);
+                let mut agent = at_page(PageId::Overview, dark, size, scale);
+                agent.wait_until_quiescent(8)?;
+                assert_clean(&agent, &format!("{width}px {scale}x dark={dark} overview"));
+                for page in PageId::ALL {
+                    agent.target_mut().app_mut().open_page(page);
+                    agent.target_mut().rebuild();
+                    agent.wait_until_quiescent(8)?;
+                    assert_clean(
+                        &agent,
+                        &format!("{width}px {scale}x dark={dark} {}", page.title()),
+                    );
+                }
+                if width <= 320.0 {
+                    assert_narrow_overlays_clean(&mut agent)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_settled_catalog_repaints_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent: Agent<Runtime<zelo::catalog::Catalog>> = catalog(2.0);
+    agent.wait_until_quiescent(8)?;
+    assert!(!agent.frame(), "a settled frame repaints nothing");
+    assert!(agent.is_quiescent());
+    Ok(())
+}
+
+#[test]
+fn the_primary_k_shortcut_focuses_the_sidebar_filter() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = catalog(1.0);
+    agent.wait_until_quiescent(8)?;
+    agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
+    assert_eq!(
+        focused_label(&agent).as_deref(),
+        Some("Filter components…"),
+        "the shortcut moves focus into the search field"
+    );
+    agent.type_text("slid")?;
+    assert_eq!(agent.target().app().filter_query(), "slid");
+    assert!(has_control(&agent, "Slider"), "the match stays listed");
+    assert!(
+        !has_control(&agent, "Button"),
+        "every other page is filtered out"
+    );
+    assert_clean(&agent, "filtered sidebar");
+
+    // Selecting the whole query and deleting it restores the full index.
+    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
+    agent.press_key(Key::Backspace)?;
+    assert_eq!(agent.target().app().filter_query(), "");
+    assert!(has_control(&agent, "Button"), "the index comes back");
+    assert_clean(&agent, "restored sidebar");
+    Ok(())
+}
+
+#[test]
+fn every_category_is_reachable_from_the_sidebar() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Overview, true, Size::new(1280.0, 800.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    for category in Category::ALL {
+        let Some(page) = PageId::first_in(category) else {
+            return Err(missing(category.title()).into());
+        };
+        click_nav(&mut agent, page)?;
+        assert_eq!(opened_page(&agent), page);
+        assert_clean(&agent, category.title());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Overview, true, Size::new(1100.0, 760.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    for (chip, page) in [
+        ("Go to Table", PageId::Table),
+        ("Go to Dialog", PageId::Dialog),
+        ("Go to Worker Wakeup", PageId::Worker),
+        ("Go to Divider", PageId::Divider),
+    ] {
+        agent.click_label(chip)?;
+        assert_eq!(opened_page(&agent), page, "{chip} opens its page");
+        assert_clean(&agent, chip);
+        agent.target_mut().app_mut().open_page(PageId::Overview);
+        agent.target_mut().rebuild();
+        agent.wait_until_quiescent(8)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_theme_toggle_swaps_the_ramp_both_ways() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = catalog(1.0);
+    agent.wait_until_quiescent(8)?;
+    assert!(agent.target().app().is_dark());
+    toggle_theme(&mut agent)?;
+    assert!(!agent.target().app().is_dark(), "the light ramp is live");
+    assert_clean(&agent, "light theme");
+    toggle_theme(&mut agent)?;
+    assert!(agent.target().app().is_dark(), "and back to dark");
+    assert_clean(&agent, "dark theme");
+    Ok(())
+}

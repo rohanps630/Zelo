@@ -1,4 +1,4 @@
-//! Deterministic pixel baselines for the gallery.
+//! Deterministic pixel baselines for the component catalog.
 //!
 //! The geometry invariants cannot see a one-pixel text shift, a wrong border
 //! colour, or a dropped glyph, so this test hashes the presented surface and
@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use zelo::app::Runtime;
-use zelo::gallery::Gallery;
+use zelo::catalog::Catalog;
 use zelo_core::Size;
 use zelo_harness::{Agent, HarnessTarget};
 
@@ -33,10 +33,10 @@ fn golden_dir() -> PathBuf {
 
 /// One line per DPR: `<width>x<height> <checksum>`.
 fn render_line(scale_factor: f32) -> Result<(String, String), Box<dyn std::error::Error>> {
-    let mut agent = Agent::new(Runtime::new(Gallery::new(), VIEWPORT), scale_factor);
+    let mut agent = Agent::new(Runtime::new(Catalog::new(), VIEWPORT), scale_factor);
     agent.wait_until_quiescent(8)?;
     let surface = agent.target().surface();
-    let name = format!("gallery-{scale_factor:.1}x.txt");
+    let name = format!("catalog-{scale_factor:.1}x.txt");
     let line = format!(
         "{}x{} {:016x}",
         surface.width(),
@@ -47,7 +47,7 @@ fn render_line(scale_factor: f32) -> Result<(String, String), Box<dyn std::error
 }
 
 #[test]
-fn gallery_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error::Error>> {
+fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error::Error>> {
     let update = std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
     std::fs::create_dir_all(golden_dir())?;
 

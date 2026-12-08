@@ -1,0 +1,437 @@
+//! Catalog event handling: presses, drags, wheel scrolling, and keyboard control.
+//!
+//! Hover and press are owned by the runtime, so this module only resolves what a
+//! press *means*: it never keeps a hover snapshot of its own. A press focuses the
+//! control it landed on (the runtime then dispatches `Activate` on release), and a
+//! press on a `Slider`-role control — the split handles and the scrollbar thumbs —
+//! starts a drag, because those controls never take a pointer activation.
+
+use zelo_core::{Key, KeyChord, NodeId, Point, Rect, SemanticRole};
+use zelo_kit::{OverlayKind, ScrollState, SplitOrientation, SplitState};
+
+use super::page::PageId;
+use super::{Catalog, Drag, MENU_ITEMS, labels, rebuild_if, util::focus_label};
+use crate::app::{AppEvent, Cx, Update};
+
+impl Catalog {
+    pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        match event.clone() {
+            AppEvent::KeyDown { key } if key.key == Key::Escape => self.escape_overlay(),
+            AppEvent::Activate {
+                node,
+                label: Some(label),
+                ..
+            } => {
+                self.record_anchor(&label, cx.arena.get(node).map(|target| target.bounds));
+                self.activate_label(&label, cx)
+            }
+            AppEvent::PointerDown { position, .. } => self.press_at(position, cx),
+            AppEvent::PointerMoved(position) => self.move_to(position, cx),
+            AppEvent::PointerUp { .. } | AppEvent::FocusChanged(false) => self.end_drag(),
+            AppEvent::Resized { .. } => self.resized(),
+            AppEvent::Scroll { delta_y, .. } => self.wheel(delta_y, cx),
+            AppEvent::KeyDown { key } => self.key_down(key, cx),
+            AppEvent::Text(_) | AppEvent::ImePreedit { .. } => self.type_into_focus(&event, cx),
+            _ => Update::None,
+        }
+    }
+
+    /// Resolves a press: dismisses a transient layer, focuses a control, or starts a drag.
+    fn press_at(&mut self, position: Point, cx: &mut Cx<'_>) -> Update {
+        self.last_pointer = position;
+        if self.dialog_open {
+            return self.press_inside_modal(position, cx);
+        }
+        let Some((_, node)) = cx.hit_key(position) else {
+            let closed = self.select_open || self.menu_open;
+            self.close_transient();
+            let had_focus = cx.focused_label.is_some();
+            cx.focus_node(None);
+            return rebuild_if(closed || had_focus);
+        };
+        let Some(target) = cx.arena.get(node) else {
+            return Update::None;
+        };
+        let role = target.role;
+        let label = target.label.clone().unwrap_or_default();
+        let bounds = target.bounds;
+        let focusable = target.focusable && !target.disabled;
+        let parent_bounds = target
+            .parent
+            .and_then(|parent| cx.arena.get(parent))
+            .map(|parent| parent.bounds);
+        if !is_overlay_target(&label) {
+            self.close_transient();
+        }
+        self.record_anchor(&label, Some(bounds));
+        match role {
+            SemanticRole::TextInput => {
+                let index = cx.hit_test_text(node, position);
+                let clicks = cx.clicks;
+                if let Some(index) = index {
+                    match label.as_str() {
+                        labels::FILTER => self.filter.pointer_down(index, clicks),
+                        labels::INPUT => self.input.pointer_down(index, clicks),
+                        _ => self.area.pointer_down(index, clicks),
+                    }
+                }
+                cx.focus_node(Some(node));
+            }
+            SemanticRole::Slider => {
+                self.start_drag(&label, bounds, parent_bounds, position);
+                if focusable {
+                    cx.focus_node(Some(node));
+                }
+            }
+            _ => {
+                if focusable {
+                    cx.focus_node(Some(node));
+                }
+            }
+        }
+        Update::Rebuild
+    }
+
+    /// A press while a modal is open stays inside it; a press on the scrim dismisses it.
+    fn press_inside_modal(&mut self, position: Point, cx: &mut Cx<'_>) -> Update {
+        let hit = cx.hit_key(position).map(|(_, node)| node);
+        let on_scrim = hit.is_none_or(|node| {
+            cx.arena
+                .get(node)
+                .is_some_and(|target| target.role == SemanticRole::Dialog)
+        });
+        if on_scrim {
+            self.dialog_open = false;
+            if self.overlays.top_kind() == Some(OverlayKind::Dialog) {
+                self.overlays.close_top();
+            }
+            return Update::Rebuild;
+        }
+        let focusable = hit.is_some_and(|node| {
+            cx.arena
+                .get(node)
+                .is_some_and(|target| target.focusable && !target.disabled)
+        });
+        if focusable {
+            cx.focus_node(hit);
+        }
+        Update::Rebuild
+    }
+
+    /// Continues an active drag, a text selection, or the tooltip's hover test.
+    fn move_to(&mut self, position: Point, cx: &mut Cx<'_>) -> Update {
+        self.last_pointer = position;
+        match self.drag {
+            Drag::Slider => {
+                let ratio = slider_ratio(self.drag_rect, position);
+                if (ratio - self.slider).abs() > 0.002 {
+                    self.slider = ratio;
+                    return Update::Rebuild;
+                }
+                return Update::None;
+            }
+            Drag::SplitOuter => {
+                let moved = self.split_outer.pointer_move(
+                    SplitOrientation::Horizontal,
+                    self.drag_rect,
+                    position,
+                );
+                return rebuild_if(moved);
+            }
+            Drag::SplitInner => {
+                let moved = self.split_inner.pointer_move(
+                    SplitOrientation::Vertical,
+                    self.drag_rect,
+                    position,
+                );
+                return rebuild_if(moved);
+            }
+            Drag::SplitSidebar => {
+                let moved =
+                    self.split
+                        .pointer_move(SplitOrientation::Horizontal, self.drag_rect, position);
+                return rebuild_if(moved);
+            }
+            Drag::PageScrollbar => {
+                let moved = self.stage_scroll.pointer_move(self.drag_rect, position);
+                return rebuild_if(moved);
+            }
+            Drag::SidebarScrollbar => {
+                let moved = self.sidebar_scroll.pointer_move(self.drag_rect, position);
+                return rebuild_if(moved);
+            }
+            Drag::ScrollViewBar => {
+                let moved = self.scroll_view.pointer_move(self.drag_rect, position);
+                return rebuild_if(moved);
+            }
+            Drag::None => {}
+        }
+
+        // Only shape and hit-test text while a press is really extending a selection.
+        let dragging = if self.input.is_dragging() {
+            Some(labels::INPUT)
+        } else if self.area.is_dragging() {
+            Some(labels::AREA)
+        } else {
+            None
+        };
+        if let Some(label) = dragging
+            && let Some(node) = node_label(cx, label)
+            && let Some(index) = cx.hit_test_text(node, position)
+        {
+            let moved = match label {
+                labels::INPUT => self.input.pointer_drag(index),
+                _ => self.area.pointer_drag(index),
+            };
+            if moved {
+                return Update::Rebuild;
+            }
+        }
+
+        let over_target = cx
+            .hit_label(position)
+            .is_some_and(|(label, _)| label == labels::TOOLTIP_TARGET);
+        if over_target && let Some(anchor) = cx.bounds_of(labels::TOOLTIP_TARGET) {
+            self.tooltip_anchor = anchor;
+        }
+        if over_target != self.tooltip {
+            self.tooltip = over_target;
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+
+    /// Starts dragging the `Slider`-role control under the pointer.
+    fn start_drag(&mut self, label: &str, bounds: Rect, parent: Option<Rect>, position: Point) {
+        let container = parent.unwrap_or(bounds);
+        match label {
+            labels::SLIDER => {
+                self.drag = Drag::Slider;
+                self.drag_rect = bounds;
+                self.slider = slider_ratio(bounds, position);
+            }
+            labels::SPLIT_OUTER => {
+                self.drag = Drag::SplitOuter;
+                self.drag_rect = container;
+                self.split_outer.pointer_down();
+            }
+            labels::SPLIT_INNER => {
+                self.drag = Drag::SplitInner;
+                self.drag_rect = container;
+                self.split_inner.pointer_down();
+            }
+            labels::SIDEBAR_DIVIDER => {
+                self.drag = Drag::SplitSidebar;
+                self.drag_rect = container;
+                self.split.pointer_down();
+            }
+            labels::PAGE_SCROLLBAR => {
+                self.drag = Drag::PageScrollbar;
+                self.drag_rect = bounds;
+                self.stage_scroll.pointer_down(bounds, position);
+            }
+            labels::SIDEBAR_SCROLLBAR => {
+                self.drag = Drag::SidebarScrollbar;
+                self.drag_rect = bounds;
+                self.sidebar_scroll.pointer_down(bounds, position);
+            }
+            labels::SCROLL_VIEW_BAR => {
+                self.drag = Drag::ScrollViewBar;
+                self.drag_rect = bounds;
+                self.scroll_view.pointer_down(bounds, position);
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends every drag and text selection a release or a lost window implies.
+    fn end_drag(&mut self) -> Update {
+        self.input.pointer_up();
+        self.area.pointer_up();
+        self.filter.pointer_up();
+        let drag = std::mem::take(&mut self.drag);
+        let changed = match drag {
+            Drag::SplitOuter => self.split_outer.pointer_up(),
+            Drag::SplitInner => self.split_inner.pointer_up(),
+            Drag::SplitSidebar => self.split.pointer_up(),
+            Drag::PageScrollbar => self.stage_scroll.pointer_up(),
+            Drag::SidebarScrollbar => self.sidebar_scroll.pointer_up(),
+            Drag::ScrollViewBar => self.scroll_view.pointer_up(),
+            Drag::None | Drag::Slider => false,
+        };
+        rebuild_if(changed)
+    }
+
+    /// A resize drops transient layers so no anchor can outlive its trigger.
+    fn resized(&mut self) -> Update {
+        self.tooltip = false;
+        self.drag = Drag::None;
+        let closed = self.select_open || self.menu_open;
+        self.close_transient();
+        rebuild_if(closed)
+    }
+
+    /// Wheel routing: the sidebar, then a page's own scroller, then the stage.
+    fn wheel(&mut self, delta: f32, cx: &Cx<'_>) -> Update {
+        let metrics = self.metrics;
+        let over_sidebar = if metrics.compact {
+            self.sidebar_open
+        } else {
+            self.last_pointer.x <= metrics.sidebar_w
+        };
+        if over_sidebar {
+            return rebuild_if(self.sidebar_scroll.scroll_by(delta));
+        }
+        match self.page {
+            PageId::VirtualList if over_box(cx, labels::VIRTUAL_LIST, self.last_pointer) => {
+                let before = self.list.offset();
+                self.list.scroll_by(delta);
+                rebuild_if(self.list.offset() != before)
+            }
+            PageId::Table if over_box(cx, labels::TABLE, self.last_pointer) => {
+                rebuild_if(self.table.scroll.scroll_by(delta))
+            }
+            PageId::ScrollView if over_box(cx, labels::SCROLL_VIEW, self.last_pointer) => {
+                rebuild_if(self.scroll_view.scroll_by(delta))
+            }
+            _ => rebuild_if(self.stage_scroll.scroll_by(delta)),
+        }
+    }
+
+    /// Arrow, Home, End, and page keys on the focused range control.
+    fn key_down(&mut self, key: KeyChord, cx: &mut Cx<'_>) -> Update {
+        if self.focused_field(cx).is_some() {
+            return self.type_into_focus(&AppEvent::KeyDown { key }, cx);
+        }
+        let Some(label) = cx.focused_label.clone() else {
+            return Update::None;
+        };
+        match label.as_str() {
+            labels::SLIDER => return self.step_slider(key.key),
+            labels::SPLIT_OUTER => return step_split(&mut self.split_outer, key.key),
+            labels::SPLIT_INNER => return step_split(&mut self.split_inner, key.key),
+            labels::SIDEBAR_DIVIDER => return step_split(&mut self.split, key.key),
+            labels::PAGE_SCROLLBAR => return step_bar(&mut self.stage_scroll, key.key),
+            labels::SIDEBAR_SCROLLBAR => return step_bar(&mut self.sidebar_scroll, key.key),
+            labels::SCROLL_VIEW_BAR => return step_bar(&mut self.scroll_view, key.key),
+            _ => {}
+        }
+        let Some(index) = label
+            .strip_prefix(labels::TABLE_ROW_PREFIX)
+            .and_then(|rest| rest.parse::<usize>().ok())
+        else {
+            return Update::None;
+        };
+        self.step_row(index, key.key, cx)
+    }
+
+    /// Moves the slider by one step, or to either end.
+    fn step_slider(&mut self, key: Key) -> Update {
+        let next = match key {
+            Key::ArrowLeft | Key::ArrowDown => (self.slider - 0.05).clamp(0.0, 1.0),
+            Key::ArrowRight | Key::ArrowUp => (self.slider + 0.05).clamp(0.0, 1.0),
+            Key::Home => 0.0,
+            Key::End => 1.0,
+            _ => return Update::None,
+        };
+        if (next - self.slider).abs() <= f32::EPSILON {
+            return Update::None;
+        }
+        self.slider = next;
+        Update::Rebuild
+    }
+
+    /// Walks table selection with the arrow keys and keeps the ring on the row.
+    fn step_row(&mut self, index: usize, key: Key, cx: &mut Cx<'_>) -> Update {
+        let last = self.table_rows.len().saturating_sub(1);
+        let next = match key {
+            Key::ArrowDown => (index + 1).min(last),
+            Key::ArrowUp => index.saturating_sub(1),
+            Key::Home => 0,
+            Key::End => last,
+            _ => return Update::None,
+        };
+        self.table.select(Some(next));
+        let next_label = format!("{}{next}", labels::TABLE_ROW_PREFIX);
+        let _ = focus_label(cx, &next_label);
+        Update::Rebuild
+    }
+
+    /// Records the bounds an overlay anchors to, before it mounts.
+    fn record_anchor(&mut self, label: &str, bounds: Option<Rect>) {
+        let Some(bounds) = bounds else {
+            return;
+        };
+        if label == labels::OPEN_MENU {
+            self.menu_anchor = bounds;
+        } else if label == labels::SELECT_PLACEHOLDER || labels::SELECT_OPTIONS.contains(&label) {
+            self.select_anchor = bounds;
+        }
+    }
+
+    /// Closes an open dropdown or command menu and its stack entry.
+    fn close_transient(&mut self) {
+        if !(self.select_open || self.menu_open) {
+            return;
+        }
+        self.select_open = false;
+        self.menu_open = false;
+        if self.overlays.top_kind() == Some(OverlayKind::Menu) {
+            self.overlays.close_top();
+        }
+    }
+}
+
+/// True when `label` belongs to an open overlay panel rather than the page.
+fn is_overlay_target(label: &str) -> bool {
+    labels::SELECT_OPTIONS.contains(&label)
+        || MENU_ITEMS
+            .iter()
+            .any(|item| !item.is_divider() && item.label == label)
+}
+
+/// True when `point` lies inside the visible node carrying `label`.
+fn over_box(cx: &Cx<'_>, label: &str, point: Point) -> bool {
+    cx.bounds_of(label)
+        .is_some_and(|bounds| bounds.contains(point))
+}
+
+/// Node carrying `label`, if it is mounted.
+fn node_label(cx: &Cx<'_>, label: &str) -> Option<NodeId> {
+    cx.arena
+        .iter()
+        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+        .map(|(id, _)| id)
+}
+
+/// Slider value under `point`, using the same 8px thumb inset as the widget.
+fn slider_ratio(bounds: Rect, point: Point) -> f32 {
+    let inner = (bounds.width - 16.0).max(1.0);
+    ((point.x - bounds.x - 8.0) / inner).clamp(0.0, 1.0)
+}
+
+/// Nudges a split ratio from the keyboard, or pins it to an edge with Home/End.
+fn step_split(split: &mut SplitState, key: Key) -> Update {
+    let next = match key {
+        Key::ArrowLeft | Key::ArrowUp => split.ratio() - 0.02,
+        Key::ArrowRight | Key::ArrowDown => split.ratio() + 0.02,
+        Key::Home => 0.15,
+        Key::End => 0.85,
+        _ => return Update::None,
+    };
+    rebuild_if(split.set_ratio(next))
+}
+
+/// Scrolls a scrollable region from the keyboard.
+fn step_bar(state: &mut ScrollState, key: Key) -> Update {
+    let page = state.viewport_height() * 0.5;
+    match key {
+        Key::ArrowUp => rebuild_if(state.scroll_by(-40.0)),
+        Key::ArrowDown => rebuild_if(state.scroll_by(40.0)),
+        Key::PageUp => rebuild_if(state.scroll_by(-page)),
+        Key::PageDown => rebuild_if(state.scroll_by(page)),
+        Key::Home => rebuild_if(state.scroll_to_start()),
+        Key::End => rebuild_if(state.scroll_to_end()),
+        _ => Update::None,
+    }
+}

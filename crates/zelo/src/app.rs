@@ -127,7 +127,7 @@ pub trait App: Sized + 'static {
     }
 }
 
-/// Convenience helpers used by apps that want the same defaults as the gallery.
+/// Convenience helpers used by apps that want the same defaults as the catalog.
 #[must_use]
 pub fn centered_row() -> El {
     El::row().align(AlignItems::Center)

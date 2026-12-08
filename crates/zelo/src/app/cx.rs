@@ -97,7 +97,7 @@ impl Cx<'_> {
 
     /// Hover, press, and focus state of the control labelled `label`.
     ///
-    /// One call replaces the per-app `ControlStates` struct every gallery-style
+    /// One call replaces the per-app `ControlStates` struct every catalog-style
     /// app used to hand-write, and the returned state is exactly what widgets
     /// render from.
     #[must_use]

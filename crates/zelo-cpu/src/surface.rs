@@ -1,0 +1,195 @@
+//! Pooled RGBA8 pixel surface and the clip helpers shared by the rasterizers.
+
+use zelo_core::Color;
+
+/// Pooled RGBA8 pixel surface used for zero-allocation steady-state CPU rendering.
+#[derive(Debug, Clone)]
+pub struct SurfaceBuffer {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl SurfaceBuffer {
+    #[must_use]
+    pub fn new(width: u32, height: u32) -> Self {
+        let len = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        Self {
+            width,
+            height,
+            pixels: vec![0; len],
+        }
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if self.width == width && self.height == height {
+            return;
+        }
+        self.width = width;
+        self.height = height;
+        let len = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        self.pixels.resize(len, 0);
+    }
+
+    #[must_use]
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    #[must_use]
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    #[must_use]
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
+    #[must_use]
+    pub fn pixel_at(&self, x: u32, y: u32) -> Option<Color> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        Some(Color::rgba(
+            *self.pixels.get(idx)?,
+            *self.pixels.get(idx + 1)?,
+            *self.pixels.get(idx + 2)?,
+            *self.pixels.get(idx + 3)?,
+        ))
+    }
+
+    /// Fills one horizontal run of `y` with an opaque colour.
+    ///
+    /// A run is written as a slice of pixels instead of one `blend_pixel` call
+    /// per pixel, which is what keeps a large surface fill close to memory
+    /// bandwidth rather than to per-pixel float maths.
+    pub(crate) fn fill_run(&mut self, x0: u32, x1: u32, y: u32, src: Color) {
+        if y >= self.height || x0 >= x1 {
+            return;
+        }
+        let x1 = x1.min(self.width);
+        if x0 >= x1 {
+            return;
+        }
+        let row = y as usize * self.width as usize;
+        let start = (row + x0 as usize) * 4;
+        let end = (row + x1 as usize) * 4;
+        let Some(slice) = self.pixels.get_mut(start..end) else {
+            return;
+        };
+        let pixel = [src.r, src.g, src.b, 255];
+        for chunk in slice.as_chunks_mut::<4>().0 {
+            chunk.copy_from_slice(&pixel);
+        }
+    }
+
+    /// Blends one horizontal run at a constant coverage.
+    ///
+    /// Integer blends per pixel instead of float maths, which is what makes a
+    /// large shadow's fully covered interior cheap.
+    pub(crate) fn blend_run(&mut self, x0: u32, x1: u32, y: u32, src: Color, coverage: f32) {
+        if y >= self.height || x0 >= x1 {
+            return;
+        }
+        let x1 = x1.min(self.width);
+        if x0 >= x1 {
+            return;
+        }
+        let alpha = (f32::from(src.a) / 255.0) * coverage.clamp(0.0, 1.0);
+        if alpha <= 0.0 {
+            return;
+        }
+        let scale = (alpha * 255.0).round().clamp(0.0, 255.0) as u32;
+        if scale >= 255 {
+            self.fill_run(x0, x1, y, src);
+            return;
+        }
+        let inverse = 255 - scale;
+        let row = y as usize * self.width as usize;
+        let start = (row + x0 as usize) * 4;
+        let end = (row + x1 as usize) * 4;
+        let Some(slice) = self.pixels.get_mut(start..end) else {
+            return;
+        };
+        let (r, g, b, a) = (
+            u32::from(src.r) * scale,
+            u32::from(src.g) * scale,
+            u32::from(src.b) * scale,
+            u32::from(src.a) * scale,
+        );
+        for chunk in slice.as_chunks_mut::<4>().0 {
+            chunk[0] = ((r + u32::from(chunk[0]) * inverse) / 255) as u8;
+            chunk[1] = ((g + u32::from(chunk[1]) * inverse) / 255) as u8;
+            chunk[2] = ((b + u32::from(chunk[2]) * inverse) / 255) as u8;
+            chunk[3] = ((a + u32::from(chunk[3]) * inverse) / 255) as u8;
+        }
+    }
+
+    pub(crate) fn blend_pixel(&mut self, x: u32, y: u32, src: Color, coverage: f32) {
+        if x >= self.width || y >= self.height || coverage <= 0.0 {
+            return;
+        }
+        let alpha = (f32::from(src.a) / 255.0) * coverage.clamp(0.0, 1.0);
+        if alpha <= 0.0 {
+            return;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        let Some(dst) = self.pixels.get_mut(idx..idx + 4) else {
+            return;
+        };
+        if alpha >= 0.999 {
+            dst[0] = src.r;
+            dst[1] = src.g;
+            dst[2] = src.b;
+            dst[3] = 255;
+        } else {
+            let inv = 1.0 - alpha;
+            dst[0] = (f32::from(src.r) * alpha + f32::from(dst[0]) * inv).round() as u8;
+            dst[1] = (f32::from(src.g) * alpha + f32::from(dst[1]) * inv).round() as u8;
+            dst[2] = (f32::from(src.b) * alpha + f32::from(dst[2]) * inv).round() as u8;
+            dst[3] = (255.0 * alpha + f32::from(dst[3]) * inv).round() as u8;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DrawContext {
+    pub(crate) scale: f32,
+    pub(crate) opacity: f32,
+    pub(crate) clip: [u32; 4],
+    /// Un-intersected rounded clip rect in physical pixels (never shrunk by dirty rects).
+    pub(crate) clip_box: [f32; 4],
+    /// Corner radius of the active clip in physical pixels (0 = square clip).
+    pub(crate) clip_radius: f32,
+}
+
+/// True when `py` is at least one clip radius inside the clip box.
+pub(crate) fn clip_row_safe(ctx: &DrawContext, py: f32) -> bool {
+    ctx.clip_radius <= 0.0
+        || (py >= ctx.clip_box[1] + ctx.clip_radius && py <= ctx.clip_box[3] - ctx.clip_radius)
+}
+
+/// First pixel column that is at least one clip radius inside the clip box.
+pub(crate) fn clip_safe_x0(ctx: &DrawContext) -> u32 {
+    if ctx.clip_radius <= 0.0 {
+        0
+    } else {
+        (ctx.clip_box[0] + ctx.clip_radius).ceil().max(0.0) as u32
+    }
+}
+
+/// One past the last pixel column that is at least one clip radius inside the clip box.
+pub(crate) fn clip_safe_x1(ctx: &DrawContext) -> u32 {
+    if ctx.clip_radius <= 0.0 {
+        u32::MAX
+    } else {
+        let safe = ((ctx.clip_box[2] - ctx.clip_radius).floor() - 1.0).max(0.0);
+        safe as u32
+    }
+}
