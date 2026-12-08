@@ -74,7 +74,12 @@ impl LayoutEngine {
         viewport: Size,
         measure: &mut dyn TextMeasure,
     ) -> Result<(), PhaseError> {
-        let viewport = Size::new(viewport.width.max(0.0), viewport.height.max(0.0));
+        // A NaN or infinite viewport must never poison the layout: clamp it to a
+        // finite, non-negative size so bounds stay real and dirty rects stay sane.
+        let viewport = Size::new(
+            finite_length(viewport.width),
+            finite_length(viewport.height),
+        );
         let structure_epoch = arena.structure_epoch();
         let layout_epoch = arena.layout_epoch();
         let structure_changed =
@@ -232,10 +237,10 @@ impl LayoutEngine {
                 continue;
             };
             let bounds = Rect::new(
-                parent_x + layout.location.x,
-                parent_y + layout.location.y,
-                layout.size.width.max(0.0),
-                layout.size.height.max(0.0),
+                finite_coordinate(parent_x + layout.location.x),
+                finite_coordinate(parent_y + layout.location.y),
+                finite_length(layout.size.width),
+                finite_length(layout.size.height),
             );
             let measured = self.measured.get(&id).copied();
             let Some(node) = arena.get_mut(id)? else {
@@ -255,4 +260,18 @@ impl LayoutEngine {
         }
         Ok(())
     }
+}
+
+/// Sanitizes a length to a finite, non-negative value (never `NaN` or infinite).
+fn finite_length(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Sanitizes a coordinate to a finite value, keeping legitimate negative insets.
+fn finite_coordinate(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
 }

@@ -1,0 +1,189 @@
+//! Paint-IR tests: dirty-region coalescing, pixel snapping, and stale-pixel tracking.
+
+use zelo_core::{
+    Arena, BoxShadow, Color, FramePhase, Inset, LayoutStyle, Node, Point, Position, Rect, Size,
+};
+
+use super::*;
+
+#[test]
+fn physical_pixel_snapping_aligns_fractional_dpr() {
+    let logical = Rect::new(10.3, 20.4, 100.2, 50.1);
+    let snapped = snap_rect_to_physical(logical, 1.5);
+    assert!(((snapped.x * 1.5) - (snapped.x * 1.5).round()).abs() < 1e-4);
+    assert!(((snapped.right() * 1.5) - (snapped.right() * 1.5).round()).abs() < 1e-4);
+}
+
+/// The snapping must round to the nearest physical edge, never truncate it.
+///
+/// Flooring passes every "is on the physical grid" assertion, so a floor bug
+/// silently shifts every fractional edge left and up by up to one pixel.
+#[test]
+fn snapping_rounds_to_the_nearest_physical_edge() {
+    let snapped = snap_rect_to_physical(Rect::new(10.6, 20.4, 100.0, 50.0), 1.0);
+    assert_eq!(snapped.x, 11.0, "10.6 rounds up to 11");
+    assert_eq!(snapped.y, 20.0, "20.4 rounds down to 20");
+    assert_eq!(snapped.width, 100.0, "the right edge snaps independently");
+
+    let half = snap_rect_to_physical(Rect::new(0.25, 0.75, 10.0, 10.0), 2.0);
+    assert_eq!(half.x, 0.5, "0.25 lands on the 2x half-pixel grid");
+    assert_eq!(half.y, 1.0, "0.75 rounds up to a whole logical pixel");
+}
+
+#[test]
+fn elevation_extends_dirty_regions_past_its_surface() -> Result<(), zelo_core::PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(200.0),
+            height: Some(120.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let card = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(100.0),
+            height: Some(60.0),
+            ..LayoutStyle::default()
+        },
+        shadow: Some(BoxShadow::new(0.0, 4.0, 10.0, 0.0, Color::BLACK)),
+        ..Node::default()
+    })?;
+    arena.append_child(root, card)?;
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(200.0, 120.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    let dirty = emit_arena_regions(&arena, root, &mut list);
+    let region = dirty.bounding_rect();
+    assert!(
+        region.height >= 60.0 + 4.0 + 10.0,
+        "the shadow band repaints: {region:?}"
+    );
+    assert!(
+        list.commands()
+            .iter()
+            .any(|command| matches!(command, PaintCommand::BoxShadow { .. })),
+        "the shadow itself is painted"
+    );
+    Ok(())
+}
+
+#[test]
+fn bump_arena_reuses_memory_across_frames() {
+    let mut arena = PaintArena::new();
+    {
+        let mut list = arena.begin_frame(2.0);
+        list.push_rounded_rect(
+            Rect::new(0.0, 0.0, 100.0, 40.0),
+            8.0,
+            Color::WHITE,
+            1.0,
+            Color::BLACK,
+        );
+        list.push_text_run(
+            TextRunSpec::new(Point::new(10.0, 12.0), "Zelo", 16.0, Color::BLACK)
+                .frame(Size::new(80.0, 20.0))
+                .wrap(true),
+        );
+        assert_eq!(list.commands().len(), 2);
+    }
+    {
+        let list = arena.begin_frame(2.0);
+        assert!(list.commands().is_empty());
+    }
+}
+
+/// Disjoint rects survive coalescing; overlapping ones become their union.
+#[test]
+fn coalescing_merges_overlaps_and_keeps_disjoint_rects() {
+    let mut dirty = DirtyRegions::new();
+    dirty.push(Rect::new(0.0, 0.0, 10.0, 10.0));
+    dirty.push(Rect::new(100.0, 100.0, 10.0, 10.0));
+    dirty.coalesce();
+    assert_eq!(dirty.len(), 2, "disjoint rects are never dropped");
+    assert_eq!(
+        dirty.as_slice(),
+        &[
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            Rect::new(100.0, 100.0, 10.0, 10.0)
+        ]
+    );
+
+    let mut overlapping = DirtyRegions::new();
+    overlapping.push(Rect::new(0.0, 0.0, 10.0, 10.0));
+    overlapping.push(Rect::new(5.0, 5.0, 10.0, 10.0));
+    overlapping.coalesce();
+    assert_eq!(overlapping.len(), 1, "overlaps collapse into one region");
+    assert_eq!(overlapping.as_slice(), &[Rect::new(0.0, 0.0, 15.0, 15.0)]);
+}
+
+/// A node that moves must repaint where it *was*, not only where it is.
+///
+/// Ignoring `prev_bounds` leaves the old pixels on screen, so dragging a row
+/// smears a trail of stale copies behind it.
+#[test]
+fn a_moved_node_repaints_its_old_and_new_bounds() -> Result<(), zelo_core::PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(400.0),
+            height: Some(300.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let child = arena.insert(Node {
+        layout: position_style(),
+        ..Node::default()
+    })?;
+    arena.append_child(root, child)?;
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(400.0, 300.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut paint = PaintArena::new();
+    {
+        let mut list = paint.begin_frame(1.0);
+        let _ = emit_arena_regions(&arena, root, &mut list);
+    }
+
+    // Commit the painted baseline, then move the node without dirtying it.
+    arena.transition_phase(FramePhase::InputMutation)?;
+    arena.clear_all_dirty()?;
+    arena.commit_paint()?;
+    if let Some(node) = arena.get_mut(child)? {
+        node.bounds = Rect::new(260.0, 180.0, 120.0, 40.0);
+    }
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut list = paint.begin_frame(1.0);
+    let dirty = emit_arena_regions(&arena, root, &mut list);
+
+    let region = dirty.bounding_rect();
+    assert!(
+        region.contains(Point::new(10.0, 10.0)),
+        "the old position is repainted: {region:?}"
+    );
+    assert!(
+        region.contains(Point::new(300.0, 200.0)),
+        "the new position is repainted: {region:?}"
+    );
+    Ok(())
+}
+
+/// The absolute, far-edge placement used by the moved-node test.
+fn position_style() -> LayoutStyle {
+    LayoutStyle {
+        position: Position::Absolute,
+        inset: Inset::at(0.0, 0.0),
+        width: Some(120.0),
+        height: Some(40.0),
+        ..LayoutStyle::default()
+    }
+}

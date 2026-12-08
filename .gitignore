@@ -4,10 +4,16 @@
 *.png
 !tests/golden/**/*.png
 
-# Local-only workflow and agent files (kept out of public open-source repo)
+# Local-only workflow and agent files (kept out of the public open-source repo)
 /run
 /AGENTS.md
 /CLAUDE.md
 /GEMINI.md
 /.cursor/
 /.github/copilot-instructions.md
+/prompts/
+
+# Audit working notes: evidence for the maintainer, never part of the repository
+/AUDIT_NOTES.md
+/AUDIT_REPORT.md
+/AUDIT_CHANGELOG.md

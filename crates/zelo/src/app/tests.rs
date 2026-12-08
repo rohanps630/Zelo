@@ -220,3 +220,58 @@ fn hover_press_and_focus_are_tracked_by_the_runtime() -> Result<(), zelo_core::P
     );
     Ok(())
 }
+
+/// App that focuses the "Second" control, then rebuilds.
+struct Focuser;
+
+impl App for Focuser {
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        col().p(12.0).children([button("First"), button("Second")])
+    }
+
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        if event != AppEvent::Text("focus".to_owned()) {
+            return Update::None;
+        }
+        let Some(bounds) = cx.bounds_of("Second") else {
+            return Update::None;
+        };
+        let centre = Point::new(
+            bounds.x + bounds.width * 0.5,
+            bounds.y + bounds.height * 0.5,
+        );
+        if let Some((_, node)) = cx.hit_label(centre) {
+            cx.focus_node(Some(node));
+        }
+        Update::Rebuild
+    }
+}
+
+/// Focus must follow the same labelled control across a full rebuild.
+///
+/// Without the restore step, every state update drops the caret and a screen
+/// reader loses its place, so typing into a field stops working on the first
+/// keystroke that rebuilds the view.
+#[test]
+fn focus_survives_a_rebuild() {
+    let mut runtime = Runtime::new(Focuser, Size::new(320.0, 200.0));
+    runtime.frame(320, 200);
+    assert_eq!(runtime.focused_label(), None);
+
+    runtime.send(AppEvent::Text("focus".to_owned()));
+    runtime.frame(320, 200);
+    let focused = runtime.arena().focused();
+    assert!(focused.is_some(), "the control took focus");
+    assert_eq!(runtime.focused_label().as_deref(), Some("Second"));
+
+    // Every later rebuild remounts the tree and must put focus back.
+    for _ in 0..3 {
+        runtime.send(AppEvent::Text("focus".to_owned()));
+        runtime.frame(320, 200);
+        assert_eq!(
+            runtime.focused_label().as_deref(),
+            Some("Second"),
+            "focus follows the labelled control across a rebuild"
+        );
+    }
+}

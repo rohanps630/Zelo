@@ -1,19 +1,19 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
 use zelo_core::{
-    ActionId, Arena, EntityStore, FramePhase, KeyChord, Keymap, MotionRegistry, NodeId, Point,
-    SemanticRole, Size, hit_interactive, hit_test,
+    ActionId, Arena, EntityStore, FramePhase, KeyChord, Keymap, MotionRegistry, NodeId, Point, Size,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure};
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena_regions};
 use zelo_platform::{Clipboard, CursorIcon};
 
+use super::interaction::{click_count, cursor_at, hover_label};
 use super::{App, AppEvent, Cx, Update};
 
-/// Presses inside this distance of the previous one count as repeated clicks.
-const CLICK_SLOP: f32 = 4.0;
-/// Maximum time between consecutive presses to count as a double/triple click.
-const DOUBLE_CLICK_WINDOW: std::time::Duration = std::time::Duration::from_millis(450);
+/// Longest step the frame loop simulates, so a stall never teleports an animation.
+const MAX_DT: f32 = 1.0 / 30.0;
+/// Step used by the first frame after a dormant window, instead of the wall-clock gap.
+pub const RESUME_DT: f32 = 1.0 / 120.0;
 
 /// Owns the arena, entities, keymap, springs, layout, paint arena, and CPU renderer.
 ///
@@ -39,6 +39,7 @@ pub struct Runtime<A: App> {
     pressed_label: Option<String>,
     clicks: u32,
     last_press: Option<(Point, std::time::Instant, u32)>,
+    last_tick: Option<std::time::Instant>,
     needs_rebuild: bool,
     pub(super) needs_redraw: bool,
     pub(super) surface_valid: bool,
@@ -46,6 +47,7 @@ pub struct Runtime<A: App> {
     pub(super) applied_title: Option<String>,
     last_dirty: DirtyRegions,
     last_commands: usize,
+    pub(super) last_error: Option<String>,
 }
 
 impl<A: App> std::fmt::Debug for Runtime<A> {
@@ -56,6 +58,7 @@ impl<A: App> std::fmt::Debug for Runtime<A> {
             .field("scale_factor", &self.scale_factor)
             .field("hovered_label", &self.hovered_label)
             .field("pressed_label", &self.pressed_label)
+            .field("last_error", &self.last_error)
             .finish()
     }
 }
@@ -86,6 +89,7 @@ impl<A: App> Runtime<A> {
             pressed_label: None,
             clicks: 1,
             last_press: None,
+            last_tick: None,
             needs_rebuild: true,
             needs_redraw: true,
             surface_valid: false,
@@ -93,6 +97,7 @@ impl<A: App> Runtime<A> {
             applied_title: None,
             last_dirty: DirtyRegions::new(),
             last_commands: 0,
+            last_error: None,
         };
         runtime.rebuild();
         runtime
@@ -151,7 +156,8 @@ impl<A: App> Runtime<A> {
 
     /// Clears every dirty flag so the next frame is a true idle frame.
     pub fn clear_dirty(&mut self) {
-        let _ = self.arena.clear_all_dirty();
+        let cleared = self.arena.clear_all_dirty();
+        let _ = self.note("clear_dirty", cleared);
     }
 
     #[must_use]
@@ -176,6 +182,39 @@ impl<A: App> Runtime<A> {
         self.last_commands
     }
 
+    /// First pipeline error of the last frame, if any.
+    ///
+    /// Mount, layout, paint, and phase failures used to be discarded, so a failed
+    /// frame looked exactly like a blank window. They are recorded here instead.
+    #[must_use]
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    /// Records a swallowed pipeline error so a failed frame never looks blank.
+    fn note<T, E: std::fmt::Display>(
+        &mut self,
+        what: &'static str,
+        result: Result<T, E>,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.last_error = Some(format!("{what}: {error}"));
+                None
+            }
+        }
+    }
+
+    /// Moves to `next`, recording a phase-lock violation instead of ignoring it.
+    fn enter_phase(&mut self, next: FramePhase) {
+        let result = self.arena.transition_phase(next);
+        debug_assert!(result.is_ok(), "frame phase lock violated: {result:?}");
+        if let Err(error) = result {
+            self.last_error = Some(format!("transition_phase: {error}"));
+        }
+    }
+
     /// Rebuilds the retained tree in place, remapping springs onto the new node ids.
     pub fn rebuild(&mut self) {
         // Remap active springs by stable label rather than raw SlotMap order.
@@ -188,7 +227,8 @@ impl<A: App> Runtime<A> {
         // a focused field survives the app's state updates.
         let focused_label = self.focused_label();
         if let Some(previous) = self.root {
-            let _ = self.arena.remove_subtree(previous);
+            let removed = self.arena.remove_subtree(previous);
+            let _ = self.note("remove_subtree", removed);
         }
         self.root = None;
 
@@ -211,7 +251,8 @@ impl<A: App> Runtime<A> {
             scale_factor,
         };
         let el = self.app.view(&mut cx);
-        if let Ok(root) = el.mount(&mut self.arena) {
+        let mounted = el.mount(&mut self.arena);
+        if let Some(root) = self.note("mount", mounted) {
             self.root = Some(root);
         }
 
@@ -232,88 +273,115 @@ impl<A: App> Runtime<A> {
                 .iter()
                 .find(|(_, node)| node.visible && node.label.as_deref() == Some(label.as_str()))
                 .map(|(id, _)| id);
-            let _ = zelo_core::set_focus(&mut self.arena, target);
+            let focused = zelo_core::set_focus(&mut self.arena, target);
+            let _ = self.note("set_focus", focused);
         }
 
         self.needs_rebuild = false;
         self.needs_redraw = true;
     }
 
-    /// Runs one full three-phase frame and presents into the pooled CPU surface.
+    /// Runs one frame at the real elapsed time since the previous one.
+    ///
+    /// The step is clamped to `[0, 1/30]` s, so a stalled or sleeping window
+    /// resumes slowly instead of teleporting its springs, and the first frame
+    /// after an idle stretch uses a fixed step rather than the wall-clock gap.
     pub fn frame(&mut self, physical_width: u32, physical_height: u32) {
-        // Phase 1 — input mutations: springs advance and pending commits rebuild.
-        let was_animating = self
-            .motion
-            .tick(&mut self.arena, 1.0 / 120.0)
-            .unwrap_or(false);
-        let app_animating = {
-            let focused_label = self.focused_label();
-            let hovered_label = self.hovered_label.clone();
-            let pressed_label = self.pressed_label.clone();
-            let clicks = self.clicks;
-            let mut cx = Cx {
-                arena: &mut self.arena,
-                entities: &mut self.entities,
-                keymap: &mut self.keymap,
-                clipboard: &mut self.clipboard,
-                text: Some(self.renderer.text_engine_mut()),
-                focused_label,
-                hovered_label,
-                pressed_label,
-                clicks,
-                viewport: self.viewport,
-                scale_factor: self.scale_factor,
-            };
-            // App-owned springs animate here, at 120 Hz, and only rebuild while active.
-            self.app.on_tick(1.0 / 120.0, &mut cx) == Update::Rebuild
+        let now = std::time::Instant::now();
+        let dt = self.last_tick.map_or(RESUME_DT, |last| {
+            now.duration_since(last).as_secs_f32().clamp(0.0, MAX_DT)
+        });
+        self.last_tick = Some(now);
+        self.frame_with_dt(physical_width, physical_height, dt);
+        if !self.needs_redraw {
+            // Waking from idle starts a fresh step instead of a catch-up jump.
+            self.last_tick = None;
+        }
+    }
+
+    /// Runs one full three-phase frame with an explicit virtual time step.
+    ///
+    /// The headless harness calls this with a fixed `1.0 / 120.0` step so a
+    /// scripted run is deterministic, while a real window passes the measured
+    /// elapsed time through [`Runtime::frame`].
+    pub fn frame_with_dt(&mut self, physical_width: u32, physical_height: u32, dt_secs: f32) {
+        let dt = if dt_secs.is_finite() {
+            dt_secs.clamp(0.0, MAX_DT)
+        } else {
+            RESUME_DT
         };
-        let _ = self.apply(if app_animating {
+        self.last_error = None;
+
+        // Phase 1 — input mutations: springs advance and pending commits rebuild.
+        let ticked = self.motion.tick(&mut self.arena, dt);
+        let was_animating = self.note("motion.tick", ticked).unwrap_or(false);
+        let app_animating = {
+            // App-owned springs animate here with the same step, and only while active.
+            self.with_cx(|app, cx| app.on_tick(dt, cx)) == Update::Rebuild
+        };
+        let applied = self.apply(if app_animating {
             Update::Rebuild
         } else {
             Update::None
         });
+        let _ = applied;
         if self.needs_rebuild {
             self.rebuild();
         }
-        let _ = self.entities.flush(&mut self.arena);
+        let flushed = self.entities.flush(&mut self.arena);
+        let _ = self.note("entity flush", flushed);
 
         // Phase 2 — layout flush.
-        let _ = self.arena.transition_phase(FramePhase::LayoutFlush);
+        self.enter_phase(FramePhase::LayoutFlush);
         if let Some(root) = self.root {
             let mut measure =
                 EngineMeasure::new(self.renderer.text_engine_mut(), self.scale_factor);
-            let _ = self.layout.compute_with_measure(
+            let laid_out = self.layout.compute_with_measure(
                 &mut self.arena,
                 root,
                 self.viewport,
                 &mut measure,
             );
+            let _ = self.note("layout", laid_out);
         }
 
         // Phase 3 — strictly read-only paint emission.
-        let _ = self.arena.transition_phase(FramePhase::PaintReadOnly);
+        self.enter_phase(FramePhase::PaintReadOnly);
         if self.last_surface_size != (physical_width, physical_height) {
             self.surface_valid = false;
             self.last_surface_size = (physical_width, physical_height);
         }
         self.renderer.resize(physical_width, physical_height);
-        let mut list = self.paint.begin_frame(self.scale_factor);
-        let root = self.root;
-        let dirty = match root {
-            Some(root) => emit_arena_regions(&self.arena, root, &mut list),
-            None => DirtyRegions::new(),
+        // The paint list borrows the bump arena for its whole life, so everything
+        // that touches the rest of the runtime is collected and replayed after it.
+        let mut render_error = None;
+        let (dirty, commands) = {
+            let mut list = self.paint.begin_frame(self.scale_factor);
+            let root = self.root;
+            let dirty = match root {
+                Some(root) => emit_arena_regions(&self.arena, root, &mut list),
+                None => DirtyRegions::new(),
+            };
+            if !self.surface_valid || !dirty.is_empty() {
+                if let Err(error) = self.renderer.render(&list, &dirty, self.app.background()) {
+                    render_error = Some(format!("render: {error}"));
+                }
+                self.surface_valid = true;
+            }
+            (dirty, list.commands().len())
         };
-        if !self.surface_valid || !dirty.is_empty() {
-            let _ = self.renderer.render(&list, &dirty, self.app.background());
-            self.surface_valid = true;
-        }
-        self.last_commands = list.commands().len();
+        self.last_commands = commands;
         self.last_dirty = dirty;
+        if let Some(error) = render_error {
+            self.last_error = Some(error);
+        }
 
         // Back to the input phase before committing the painted frame.
-        let _ = self.arena.transition_phase(FramePhase::InputMutation);
-        let _ = self.arena.commit_paint();
-        let _ = self.arena.clear_all_dirty();
+        self.enter_phase(FramePhase::InputMutation);
+        let committed = self.arena.commit_paint();
+        let _ = self.note("commit_paint", committed);
+        let cleared = self.arena.clear_all_dirty();
+        let _ = self.note("clear_all_dirty", cleared);
         self.needs_redraw = was_animating || self.motion.is_active() || app_animating;
     }
 
@@ -335,15 +403,7 @@ impl<A: App> Runtime<A> {
             AppEvent::PointerDown { position, .. } => {
                 let hovered = hover_label(&self.arena, *position);
                 let now = std::time::Instant::now();
-                self.clicks = match self.last_press {
-                    Some((last, at, count))
-                        if within_slop(last, *position)
-                            && now.duration_since(at) <= DOUBLE_CLICK_WINDOW =>
-                    {
-                        (count + 1).min(3)
-                    }
-                    _ => 1,
-                };
+                self.clicks = click_count(self.last_press, *position, now);
                 self.last_press = Some((*position, now, self.clicks));
                 let changed = hovered != self.hovered_label || self.pressed_label != hovered;
                 self.hovered_label = hovered.clone();
@@ -362,24 +422,7 @@ impl<A: App> Runtime<A> {
 
     pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
         let changed = self.sync_interaction(&event);
-        let focused_label = self.focused_label();
-        let hovered_label = self.hovered_label.clone();
-        let pressed_label = self.pressed_label.clone();
-        let clicks = self.clicks;
-        let mut cx = Cx {
-            arena: &mut self.arena,
-            entities: &mut self.entities,
-            keymap: &mut self.keymap,
-            clipboard: &mut self.clipboard,
-            text: Some(self.renderer.text_engine_mut()),
-            focused_label,
-            hovered_label,
-            pressed_label,
-            clicks,
-            viewport: self.viewport,
-            scale_factor: self.scale_factor,
-        };
-        let update = self.app.on_event(event, &mut cx);
+        let update = self.with_cx(|app, cx| app.on_event(event, cx));
         if changed { Update::Rebuild } else { update }
     }
 
@@ -390,10 +433,12 @@ impl<A: App> Runtime<A> {
     }
 
     pub(crate) fn dispatch_action(&mut self, action: ActionId) -> Update {
+        self.with_cx(|app, cx| app.on_action(action, cx))
+    }
+
+    /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
+    fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
         let focused_label = self.focused_label();
-        let hovered_label = self.hovered_label.clone();
-        let pressed_label = self.pressed_label.clone();
-        let clicks = self.clicks;
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
@@ -401,37 +446,20 @@ impl<A: App> Runtime<A> {
             clipboard: &mut self.clipboard,
             text: Some(self.renderer.text_engine_mut()),
             focused_label,
-            hovered_label,
-            pressed_label,
-            clicks,
+            hovered_label: self.hovered_label.clone(),
+            pressed_label: self.pressed_label.clone(),
+            clicks: self.clicks,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };
-        self.app.on_action(action, &mut cx)
+        f(&mut self.app, &mut cx)
     }
 
     pub(super) fn update_cursor(&mut self, position: Point) {
-        let Some(root) = self.root else {
-            self.cursor_icon = CursorIcon::Default;
-            return;
+        self.cursor_icon = match self.root {
+            Some(root) => cursor_at(&self.arena, root, position),
+            None => CursorIcon::Default,
         };
-        let mut cursor = hit_test(&self.arena, root, position);
-        let mut icon = CursorIcon::Default;
-        while let Some(id) = cursor {
-            let Some(node) = self.arena.get(id) else {
-                break;
-            };
-            if node.role == SemanticRole::TextInput {
-                icon = CursorIcon::Text;
-                break;
-            }
-            if node.focusable {
-                icon = CursorIcon::Pointer;
-                break;
-            }
-            cursor = node.parent;
-        }
-        self.cursor_icon = icon;
     }
 
     pub(crate) fn apply(&mut self, update: Update) -> bool {
@@ -458,14 +486,4 @@ impl<A: App> Runtime<A> {
         let update = self.dispatch(AppEvent::KeyDown { key: chord });
         self.apply(update)
     }
-}
-
-/// Label of the interactive control under `point`, if any.
-fn hover_label(arena: &Arena, point: Point) -> Option<String> {
-    hit_interactive(arena, point).map(|(label, _)| label)
-}
-
-/// True when `current` is close enough to `previous` to be a repeated click.
-fn within_slop(previous: Point, current: Point) -> bool {
-    (previous.x - current.x).abs() <= CLICK_SLOP && (previous.y - current.y).abs() <= CLICK_SLOP
 }

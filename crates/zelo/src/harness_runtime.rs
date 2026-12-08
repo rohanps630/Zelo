@@ -5,7 +5,7 @@ use zelo_cpu::SurfaceBuffer;
 use zelo_harness::HarnessTarget;
 use zelo_platform::PointerButton;
 
-use crate::app::{App, AppEvent, Runtime};
+use crate::app::{App, AppEvent, RESUME_DT, Runtime};
 
 impl<A: App> HarnessTarget for Runtime<A> {
     fn pointer_move(&mut self, position: Point) {
@@ -45,12 +45,19 @@ impl<A: App> HarnessTarget for Runtime<A> {
         let _ = self.send(AppEvent::Resized { size, scale_factor });
     }
 
+    /// Applies the requested device-pixel ratio before the first headless frame.
+    fn set_scale_factor(&mut self, scale_factor: f32) {
+        self.set_viewport(self.viewport(), scale_factor);
+    }
+
     fn frame(&mut self) -> bool {
         let viewport = self.viewport();
         let scale = self.scale_factor();
         let width = (viewport.width * scale).round().max(1.0) as u32;
         let height = (viewport.height * scale).round().max(1.0) as u32;
-        Runtime::frame(self, width, height);
+        // Headless frames run on a fixed virtual clock, so a scripted run is
+        // byte-for-byte reproducible instead of depending on wall time.
+        Runtime::frame_with_dt(self, width, height, RESUME_DT);
         !self.last_dirty().is_empty()
     }
 

@@ -26,6 +26,11 @@ pub trait HarnessTarget {
     fn text(&mut self, text: &str);
     /// Resizes the viewport.
     fn resize(&mut self, size: Size, scale_factor: f32);
+    /// Applies `scale_factor` so the surface matches the requested DPR.
+    ///
+    /// Without it a scripted `2.0x` run still rendered at `1.0x`, so the
+    /// `1.0 / 1.5 / 2.0` gallery sweep only ever checked one scale.
+    fn set_scale_factor(&mut self, scale_factor: f32);
     /// Renders one frame and reports whether anything was repainted.
     fn frame(&mut self) -> bool;
     /// The live post-layout arena.
@@ -47,11 +52,14 @@ pub struct Agent<T: HarnessTarget> {
 }
 
 impl<T: HarnessTarget> Agent<T> {
+    /// Wraps `target` and applies `scale_factor` to it before the first frame.
     #[must_use]
-    pub fn new(target: T, scale_factor: f32) -> Self {
+    pub fn new(mut target: T, scale_factor: f32) -> Self {
+        let scale_factor = scale_factor.max(1.0);
+        target.set_scale_factor(scale_factor);
         Self {
             target,
-            scale_factor: scale_factor.max(1.0),
+            scale_factor,
             frames: 0,
             last_dirty: true,
             quiescent_frames: 0,

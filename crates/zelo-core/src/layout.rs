@@ -182,7 +182,7 @@ pub struct GridPlacement {
     pub span: Option<u16>,
 }
 
-/// CSS layout properties stored directly on each retained [`Node`].
+/// CSS layout properties stored directly on each retained [`Node`](crate::arena::Node).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutStyle {
     pub display: Display,

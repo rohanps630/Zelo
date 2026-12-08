@@ -1,5 +1,9 @@
 name: CI
 
+# Mirrors every gate in the local `./run check` script, which stays local-only
+# (it is git-ignored), so a pull request cannot pass CI while breaking the DAG,
+# the LOC ratchet, Clippy's perf lints, or the headless smoke checks.
+
 on:
   push:
     branches: [main]
@@ -10,6 +14,7 @@ env:
 
 jobs:
   check:
+    name: Gates (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -21,9 +26,75 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+
+      - name: Crate DAG and zero-fork policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rn '\[patch\.crates-io\]' Cargo.toml crates/; then
+            echo "::error::[patch.crates-io] is forbidden; Zelo stays clean on crates.io"
+            exit 1
+          fi
+          for manifest in crates/zelo-core/Cargo.toml crates/zelo-paint/Cargo.toml; do
+            if grep -En '(winit|softbuffer|wgpu|zelo-cpu|zelo-platform|zelo-kit|zelo-harness)' "$manifest"; then
+              echo "::error file=$manifest::$manifest references a forbidden dependency"
+              exit 1
+            fi
+          done
+          if grep -En '(winit|zelo-platform)' crates/zelo-harness/Cargo.toml; then
+            echo '::error::crates/zelo-harness/Cargo.toml must stay headless'
+            exit 1
+          fi
+
+      - name: Per-file LOC ratchet
+        shell: bash
+        run: |
+          set -euo pipefail
+          limit=550
+          failed=0
+          while IFS= read -r file; do
+            lines=$(wc -l < "$file" | tr -d ' ')
+            if [ "$lines" -gt "$limit" ]; then
+              echo "::error file=$file::$file has $lines lines (max $limit)"
+              failed=1
+            fi
+          done < <(find crates -type f -name '*.rs')
+          exit "$failed"
+
       - name: Check formatting
         run: cargo fmt --all -- --check
+
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf
+
       - name: Test
         run: cargo test --workspace
+
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps
+
+      - name: Headless smoke
+        run: |
+          cargo run -p zelo-cli -- check
+          cargo run -p zelo-cli -- doctor
+
+  msrv:
+    name: MSRV 1.88
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - name: Build on the MSRV
+        run: cargo check --workspace --all-targets
+
+  audit:
+    name: Advisory database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}

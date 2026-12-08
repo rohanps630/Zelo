@@ -1,6 +1,7 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
 mod cx;
+mod interaction;
 mod platform;
 mod runtime;
 
@@ -8,7 +9,7 @@ mod runtime;
 mod tests;
 
 pub use cx::Cx;
-pub use runtime::Runtime;
+pub use runtime::{RESUME_DT, Runtime};
 
 use zelo_core::{ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, Point, Size};
 use zelo_kit::El;

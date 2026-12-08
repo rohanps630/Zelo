@@ -437,3 +437,6 @@ impl Arena {
             .map(|(id, _)| id)
     }
 }
+
+#[cfg(test)]
+mod tests;

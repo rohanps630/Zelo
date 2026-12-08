@@ -12,6 +12,7 @@ workspace = true
 [[bin]]
 name = "zelo"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 clap.workspace = true

@@ -128,15 +128,20 @@ impl VirtualList {
     }
 
     /// Range of row indices mounted this frame (viewport plus overscan).
+    ///
+    /// The last row is measured from the viewport's *bottom* edge, so a
+    /// fractional offset still mounts the partially visible row instead of
+    /// leaving one row of content unpainted at the bottom of the list.
     #[must_use]
     pub fn visible_range(&self) -> Range<usize> {
         if self.item_count == 0 || self.item_height <= 0.0 {
             return 0..0;
         }
         let first = (self.offset / self.item_height).floor().max(0.0) as usize;
-        let visible = (self.viewport_height / self.item_height).ceil().max(1.0) as usize;
+        let bottom_edge = self.offset + self.viewport_height;
+        let last = (bottom_edge / self.item_height).ceil().max(0.0) as usize;
         let start = first.saturating_sub(self.overscan);
-        let end = (first + visible + self.overscan).min(self.item_count);
+        let end = last.saturating_add(self.overscan).min(self.item_count);
         start..end.max(start)
     }
 
@@ -230,6 +235,30 @@ mod tests {
 
         list.scroll_to_offset(f32::NAN);
         assert_eq!(list.offset(), list.max_scroll(), "NaN offsets are ignored");
+    }
+
+    #[test]
+    fn the_visible_range_starts_and_ends_on_the_exact_rows() {
+        let mut list = VirtualList::new(1_000, 20.0).with_overscan(0);
+        list.set_viewport_height(100.0);
+        assert_eq!(
+            list.visible_range(),
+            0..5,
+            "five whole rows fill the viewport"
+        );
+
+        // A fractional offset exposes a sixth, partially visible row at the bottom.
+        list.scroll_to_offset(10.0);
+        assert_eq!(
+            list.visible_range(),
+            0..6,
+            "the partially visible bottom row is mounted"
+        );
+
+        list.scroll_to_offset(list.max_scroll());
+        let range = list.visible_range();
+        assert_eq!(range, 995..1_000, "the last row is never dropped");
+        assert_eq!(list.trailing_height(), 0.0);
     }
 
     #[test]

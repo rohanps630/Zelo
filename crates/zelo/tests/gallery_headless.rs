@@ -267,6 +267,34 @@ fn idle_gallery_frames_repaint_nothing() -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
+/// The requested DPR must reach the presented surface, not just the agent field.
+///
+/// Without it, the `1.0 / 1.5 / 2.0` sweep only ever rendered at `1.0x`, so
+/// every HiDPI pixel bug in the gallery passed unnoticed.
+#[test]
+fn the_agent_dpr_sizes_the_presented_surface() -> Result<(), Box<dyn std::error::Error>> {
+    for scale_factor in [1.0_f32, 1.5, 2.0] {
+        let mut agent = gallery(scale_factor);
+        agent.wait_until_quiescent(8)?;
+        let surface = agent.target().surface();
+        let expected_width = (VIEWPORT.width * scale_factor).round() as u32;
+        let expected_height = (VIEWPORT.height * scale_factor).round() as u32;
+        assert_eq!(agent.scale_factor(), scale_factor);
+        assert_eq!(
+            surface.width(),
+            expected_width,
+            "surface width at {scale_factor}x"
+        );
+        assert_eq!(
+            surface.height(),
+            expected_height,
+            "surface height at {scale_factor}x"
+        );
+        assert_eq!(agent.target().scale_factor(), scale_factor);
+    }
+    Ok(())
+}
+
 #[test]
 fn gallery_survives_resizing_between_dprs() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = gallery(1.0);

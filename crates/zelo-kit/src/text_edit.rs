@@ -1,8 +1,9 @@
 //! Grapheme-safe text editing model behind single-line and multi-line inputs.
 //!
 //! Editing is pure model state: caret and selection maths live here, word and
-//! line navigation in [`words`], pointer placement in [`pointer`], and the
-//! painted input element plus IME caret geometry in [`view`].
+//! line navigation in the private `words` module, pointer placement in the
+//! private `pointer` module, and the painted input element plus IME caret
+//! geometry in the private `view` module.
 
 mod pointer;
 mod view;
