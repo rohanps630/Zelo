@@ -105,12 +105,14 @@ impl<A: App> PlatformApp for Runtime<A> {
     }
 
     fn on_access_action(&mut self, request: ActionRequest) -> bool {
-        if request.action != accesskit::Action::Click {
-            return false;
+        let target = NodeId::from_raw(request.target_node.0);
+        match request.action {
+            // Assistive technology runs the same activation path as `Enter`/`Space`,
+            // so a disabled control is ignored here exactly as it is there.
+            accesskit::Action::Click => self.activate_node(target),
+            accesskit::Action::Focus => self.focus_access_node(target),
+            _ => false,
         }
-        // Assistive technology runs the same activation path as `Enter`/`Space`,
-        // so a disabled control is ignored here exactly as it is there.
-        self.activate_node(NodeId::from_raw(request.target_node.0))
     }
 }
 

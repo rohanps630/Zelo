@@ -166,7 +166,13 @@ impl Gallery {
                     self.overlays.close_top();
                 }
             }
-            "Duplicate" | "Rename" | "Delete" => self.show_toast(label),
+            "Duplicate" | "Rename" | "Delete" => {
+                if self.menu_open {
+                    self.menu_open = false;
+                    self.overlays.close_top();
+                }
+                self.show_toast(label);
+            }
             "Primary" => self.show_toast("Primary clicked"),
             "Secondary" => self.show_toast("Secondary clicked"),
             "Ghost" => self.show_toast("Ghost clicked"),
@@ -299,23 +305,33 @@ impl App for Gallery {
 
         if self.select_open {
             let anchor = self.select_anchor;
+            let width = anchor
+                .width
+                .max(120.0)
+                .min((cx.viewport.width - theme.space_sm * 2.0).max(120.0));
+            let left = anchor
+                .x
+                .min((cx.viewport.width - width - theme.space_sm).max(theme.space_sm));
             root = root.child(
                 select_menu(
                     &theme,
                     &["Option A", "Option B", "Option C"],
                     selected,
-                    anchor.width,
+                    width,
                     |option| cx.state_of(option),
                 )
-                .at(anchor.y + anchor.height + OVERLAY_GAP, anchor.x),
+                .at(anchor.y + anchor.height + OVERLAY_GAP, left),
             );
         }
 
         if self.menu_open {
             let anchor = self.menu_anchor;
+            let left = anchor
+                .x
+                .min((cx.viewport.width - 200.0 - theme.space_sm).max(theme.space_sm));
             root = root.child(
                 menu(&theme, &MENU_ITEMS, |label| cx.state_of(label))
-                    .at(anchor.y + anchor.height + OVERLAY_GAP, anchor.x),
+                    .at(anchor.y + anchor.height + OVERLAY_GAP, left),
             );
         }
 

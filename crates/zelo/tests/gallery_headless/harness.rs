@@ -3,11 +3,6 @@
 //! Every helper drives the real `zelo::Runtime` through `zelo_harness::Agent`,
 //! so the tests exercise the shipped runtime instead of a test-only imitation.
 
-//! Shared helpers for the exhaustive headless gallery verification.
-//!
-//! Every helper drives the real `zelo::Runtime` through `zelo_harness::Agent`,
-//! so the tests exercise the shipped runtime instead of a test-only imitation.
-
 use zelo::app::Runtime;
 use zelo::gallery::Gallery;
 use zelo::platform::PlatformApp;
@@ -77,10 +72,6 @@ pub fn assert_clean(agent: &Agent<Runtime<Gallery>>, context: &str) {
     assert!(agent.arena().root().is_some(), "{context}: no root node");
 }
 
-/// The requested DPR must reach the presented surface, not just the agent field.
-///
-/// Without it, the `1.0 / 1.5 / 2.0` sweep only ever rendered at `1.0x`, so
-/// every HiDPI pixel bug in the gallery passed unnoticed.
 /// Bounds of the first visible node carrying `label`, in logical pixels.
 pub fn label_bounds(agent: &Agent<Runtime<Gallery>>, label: &str) -> Option<Rect> {
     agent
@@ -196,4 +187,30 @@ pub fn expanded_nodes(agent: &Agent<Runtime<Gallery>>) -> usize {
                 .count()
         })
         .unwrap_or(0)
+}
+
+/// Numeric value announced by the gallery's Slider control.
+pub fn slider_value(agent: &Agent<Runtime<Gallery>>) -> Option<f64> {
+    agent
+        .arena()
+        .iter()
+        .find(|(_, node)| node.label.as_deref() == Some("Slider"))
+        .and_then(|(_, node)| node.numeric.map(|n| n.value))
+}
+
+/// Verifies Dialog, Menu, and Select overlays fit inside a 320px viewport.
+pub fn assert_narrow_overlays_clean(
+    agent: &mut Agent<Runtime<Gallery>>,
+) -> Result<(), HarnessError> {
+    agent.click_label("Dialog")?;
+    assert_clean(agent, "320px dialog open");
+    agent.press_key(Key::Escape)?;
+    agent.click_label("Containers")?;
+    agent.click_label("Menu")?;
+    assert_clean(agent, "320px menu open");
+    agent.press_key(Key::Escape)?;
+    agent.click_label("Select")?;
+    assert_clean(agent, "320px select open");
+    agent.press_key(Key::Escape)?;
+    Ok(())
 }

@@ -49,6 +49,7 @@ impl Gallery {
                 1 => self.scroll_containers(delta_y, cx),
                 _ => Update::None,
             },
+            AppEvent::KeyDown { key } if self.slider_has_focus(cx) => self.step_slider(key.key),
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } | AppEvent::KeyDown { .. } => {
                 self.type_into_focus(&event, cx)
             }
@@ -98,20 +99,21 @@ impl Gallery {
 
     fn press_at(&mut self, position: zelo_core::Point, cx: &mut Cx<'_>) -> Update {
         self.last_pointer = position;
-        // Any press dismisses the command menu; a press on a command still runs it.
+        // A press outside the command menu dismisses it; a press on a command
+        // stays open until PointerUp fires AppEvent::Activate.
         if self.menu_open {
-            self.menu_open = false;
-            self.overlays.close_top();
             let on_command = cx
                 .hit_label(position)
                 .is_some_and(|(label, _)| Self::is_menu_command(&label));
             if !on_command {
+                self.menu_open = false;
+                self.overlays.close_top();
                 return Update::Rebuild;
             }
         }
 
         if self.dialog_open {
-            let Some((label, node)) = cx.hit_label(position) else {
+            let Some((_, node)) = cx.hit_label(position) else {
                 // A press on the scrim dismisses the dialog.
                 self.dialog_open = false;
                 self.overlays.close_top();
@@ -126,7 +128,8 @@ impl Gallery {
                 self.overlays.close_top();
                 return Update::Rebuild;
             }
-            return self.activate(&label);
+            cx.focus_node(Some(node));
+            return Update::Rebuild;
         }
 
         let Some((label, node)) = cx.hit_label(position) else {
@@ -184,11 +187,7 @@ impl Gallery {
         }
         self.anchor_for(&label, bounds);
         cx.focus_node(Some(node));
-        let update = self.activate(&label);
-        if update == Update::None {
-            return Update::Rebuild;
-        }
-        update
+        Update::Rebuild
     }
 
     fn move_to(&mut self, position: zelo_core::Point, cx: &mut Cx<'_>) -> Update {
@@ -243,6 +242,30 @@ impl Gallery {
             return Update::Rebuild;
         }
         Update::None
+    }
+
+    fn slider_has_focus(&self, cx: &Cx<'_>) -> bool {
+        cx.arena
+            .focused()
+            .and_then(|id| cx.arena.get(id))
+            .is_some_and(|node| node.role == SemanticRole::Slider)
+    }
+
+    /// Adjusts the focused slider from keyboard arrow, Home, and End keys.
+    fn step_slider(&mut self, key: Key) -> Update {
+        let next = match key {
+            Key::ArrowLeft | Key::ArrowDown => (self.slider - 0.05).clamp(0.0, 1.0),
+            Key::ArrowRight | Key::ArrowUp => (self.slider + 0.05).clamp(0.0, 1.0),
+            Key::Home => 0.0,
+            Key::End => 1.0,
+            _ => return Update::None,
+        };
+        if (next - self.slider).abs() <= f32::EPSILON {
+            return Update::None;
+        }
+        self.slider = next;
+        self.progress = next;
+        Update::Rebuild
     }
 
     fn scroll_containers(&mut self, delta: f32, cx: &Cx<'_>) -> Update {

@@ -452,6 +452,10 @@ fn every_window_width_theme_and_dpr_stays_layout_clean() -> Result<(), Box<dyn s
                     agent.click_label(tab)?;
                     assert_clean(&agent, &format!("{width}px {scale}x {dark:?} {tab}"));
                 }
+                // Overlays (Dialog, Menu, Select) must also fit cleanly at 320px.
+                if width <= 320.0 && dark && (scale - 1.0).abs() < 0.01 {
+                    assert_narrow_overlays_clean(&mut agent)?;
+                }
             }
         }
     }
@@ -480,11 +484,20 @@ fn tab_and_space_operate_controls_from_the_keyboard() -> Result<(), Box<dyn std:
     assert_clean(&agent, "space toggles the switch");
     assert_eq!(checked_of(&agent, "Switch"), Some(!on));
 
+    // Arrow keys move the focused Slider from the keyboard.
+    tab_to(&mut agent, "Slider")?;
+    let slider_before = slider_value(&agent);
+    agent.press_key(Key::ArrowRight)?;
+    assert!(
+        slider_value(&agent) > slider_before,
+        "ArrowRight steps the slider"
+    );
+
     // Shift+Tab walks back to the control the forward pass just left.
-    let after_space = focused_label(&agent);
+    let after_slider = focused_label(&agent);
     agent.press_key_with(Key::Tab, Modifiers::SHIFT)?;
     assert_clean(&agent, "shift tab");
-    assert_ne!(focused_label(&agent), after_space, "Shift+Tab walks back");
+    assert_ne!(focused_label(&agent), after_slider, "Shift+Tab walks back");
     Ok(())
 }
 
@@ -513,14 +526,19 @@ fn the_accesskit_tree_carries_the_gallery_state() -> Result<(), Box<dyn std::err
     agent.click_label("Containers")?;
     let containers = access_summary(&agent);
     assert_eq!(
-        containers.expanded, 1,
-        "the closed select announces collapsed"
+        containers.expanded, 2,
+        "both closed select and menu announce collapsed"
     );
     assert_eq!(expanded_nodes(&agent), 0);
 
     agent.click_label("Select")?;
-    assert_eq!(expanded_nodes(&agent), 1, "opening the menu expands it");
+    assert_eq!(expanded_nodes(&agent), 1, "opening Select expands it");
     agent.press_key(Key::Escape)?;
-    assert_eq!(expanded_nodes(&agent), 0, "Escape collapses it again");
+    assert_eq!(expanded_nodes(&agent), 0, "Escape collapses Select");
+
+    agent.click_label("Menu")?;
+    assert_eq!(expanded_nodes(&agent), 1, "opening Menu expands it");
+    agent.press_key(Key::Escape)?;
+    assert_eq!(expanded_nodes(&agent), 0, "Escape collapses Menu");
     Ok(())
 }

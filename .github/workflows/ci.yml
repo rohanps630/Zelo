@@ -67,6 +67,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf
 
+      - name: Default consumer build (no gallery/harness)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo check --lib -p zelo --no-default-features
+
       - name: Test
         run: cargo test --workspace
 

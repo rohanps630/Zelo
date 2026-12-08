@@ -9,6 +9,8 @@
 
 use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole, focus_next, focus_prev};
 
+use super::{App, AppEvent, Runtime};
+
 /// Scope that traps `Tab`: the first visible dialog, else the view root.
 ///
 /// While a modal is open the pointer cannot reach the page behind it, so the
@@ -51,6 +53,88 @@ pub(super) fn activation_target(arena: &Arena, chord: KeyChord) -> Option<NodeId
     let focused = arena.focused()?;
     let node = arena.get(focused)?;
     (node.visible && !node.disabled && node.role != SemanticRole::TextInput).then_some(focused)
+}
+
+impl<A: App> Runtime<A> {
+    /// Handles a key press or release, including keymap, focus traversal, and activation.
+    ///
+    /// App-bound keymap chords run first so shortcuts like `Ctrl+Tab` always
+    /// reach the app; plain `Tab`/`Shift+Tab` traverse focus, and `Enter`/`Space`
+    /// run the same activation path as pointer clicks and assistive technology.
+    pub(crate) fn handle_key(&mut self, chord: KeyChord, pressed: bool) -> bool {
+        if !pressed {
+            let update = self.dispatch(AppEvent::KeyUp { key: chord });
+            return self.apply(update);
+        }
+        let focus = self.arena.focused();
+        if !self.keymap.is_empty()
+            && let Some(action) = self.keymap.resolve(&self.arena, focus, chord)
+        {
+            let update = self.dispatch_action(action);
+            return self.apply(update);
+        }
+        if chord.key == Key::Tab
+            && !chord.modifiers.ctrl
+            && !chord.modifiers.alt
+            && !chord.modifiers.meta
+        {
+            return self.traverse_focus(chord.modifiers.shift);
+        }
+        if let Some(target) = activation_target(&self.arena, chord) {
+            return self.activate_node(target);
+        }
+        let update = self.dispatch(AppEvent::KeyDown { key: chord });
+        self.apply(update)
+    }
+
+    /// Moves focus by one Tab stop, trapping it inside an open dialog.
+    fn traverse_focus(&mut self, reverse: bool) -> bool {
+        let moved = traverse(&mut self.arena, reverse);
+        if moved {
+            self.needs_rebuild = true;
+            self.needs_redraw = true;
+        }
+        moved
+    }
+
+    /// Moves focus to `node` when assistive technology requests `Action::Focus`.
+    pub(crate) fn focus_access_node(&mut self, node: NodeId) -> bool {
+        let Some(target) = self.arena.get(node) else {
+            return false;
+        };
+        if !target.visible || !target.focusable || target.disabled {
+            return false;
+        }
+        if self.arena.focused() == Some(node) {
+            return false;
+        }
+        let focused = zelo_core::set_focus(&mut self.arena, Some(node));
+        if self.note("set_focus", focused).is_none() {
+            return false;
+        }
+        self.needs_rebuild = true;
+        self.needs_redraw = true;
+        true
+    }
+
+    /// Runs the one activation path shared by pointer clicks, `Enter`/`Space`, and AccessKit.
+    ///
+    /// A disabled, invisible, or unkeyed node is never activated, so a screen
+    /// reader and the keyboard both leave an inert control alone.
+    pub(crate) fn activate_node(&mut self, node: NodeId) -> bool {
+        let Some(target) = self.arena.get(node) else {
+            return false;
+        };
+        if target.disabled || !target.visible {
+            return false;
+        }
+        let Some(key) = target.key else {
+            return false;
+        };
+        let label = target.label.clone();
+        let update = self.dispatch(AppEvent::Activate { node, key, label });
+        self.apply(update)
+    }
 }
 
 #[cfg(test)]

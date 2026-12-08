@@ -343,28 +343,28 @@ impl App for Steppers {
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        let key = match event {
-            AppEvent::Activate { key, .. } => key,
+        match event {
             AppEvent::PointerDown { position, .. } => {
-                let Some((key, node)) = cx.hit_key(position) else {
-                    return Update::None;
-                };
-                cx.focus_node(Some(node));
-                key
+                if let Some((_, node)) = cx.hit_key(position) {
+                    cx.focus_node(Some(node));
+                }
+                Update::None
             }
-            _ => return Update::None,
-        };
-        for (index, value) in self.values.iter_mut().enumerate() {
-            if key == stepper_key(index, "plus") {
-                *value = value.saturating_add(1);
-                return Update::Rebuild;
+            AppEvent::Activate { key, .. } => {
+                for (index, value) in self.values.iter_mut().enumerate() {
+                    if key == stepper_key(index, "plus") {
+                        *value = value.saturating_add(1);
+                        return Update::Rebuild;
+                    }
+                    if key == stepper_key(index, "minus") {
+                        *value = value.saturating_sub(1);
+                        return Update::Rebuild;
+                    }
+                }
+                Update::None
             }
-            if key == stepper_key(index, "minus") {
-                *value = value.saturating_sub(1);
-                return Update::Rebuild;
-            }
+            _ => Update::None,
         }
-        Update::None
     }
 }
 

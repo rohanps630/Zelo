@@ -142,13 +142,13 @@ pub fn next_focusable(arena: &Arena, root: NodeId, current: Option<NodeId>) -> O
 
 /// Moves keyboard focus to `target`, clearing every other focused node.
 ///
-/// A disabled control never takes focus, so asking for one clears focus instead
-/// of leaving a ring on a control that refuses input.
+/// Only a visible, focusable, enabled control can take focus; asking for any
+/// other node clears focus instead of leaving a ring on an inert element.
 pub fn set_focus(arena: &mut Arena, target: Option<NodeId>) -> Result<(), PhaseError> {
     let ids: Vec<NodeId> = arena.iter().map(|(id, _)| id).collect();
     for id in ids {
         if let Some(node) = arena.get_mut(id)? {
-            node.focused = Some(id) == target && !node.disabled;
+            node.focused = Some(id) == target && node.visible && node.focusable && !node.disabled;
         }
     }
     Ok(())

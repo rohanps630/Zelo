@@ -115,6 +115,21 @@ impl Interaction {
             _ => false,
         }
     }
+
+    /// Drops stale hover or press targets that became disabled or unmounted.
+    pub(super) fn prune(&mut self, arena: &Arena) {
+        let is_live = |target: &Target| {
+            arena
+                .iter()
+                .any(|(_, node)| node.visible && !node.disabled && node.key == Some(target.key))
+        };
+        if self.hovered.as_ref().is_some_and(|target| !is_live(target)) {
+            self.hovered = None;
+        }
+        if self.pressed.as_ref().is_some_and(|target| !is_live(target)) {
+            self.pressed = None;
+        }
+    }
 }
 
 /// True when `current` is close enough to `previous` to be a repeated click.
@@ -151,11 +166,15 @@ pub(super) fn cursor_at(arena: &Arena, root: NodeId, point: Point) -> CursorIcon
         let Some(node) = arena.get(id) else {
             break;
         };
+        if node.disabled {
+            cursor = node.parent;
+            continue;
+        }
         if node.role == SemanticRole::TextInput {
             return CursorIcon::Text;
         }
-        let interactive = !node.disabled
-            && (node.focusable || node.role.is_control() || node.role == SemanticRole::Dialog);
+        let interactive =
+            node.focusable || node.role.is_control() || node.role == SemanticRole::Dialog;
         if interactive {
             return CursorIcon::Pointer;
         }

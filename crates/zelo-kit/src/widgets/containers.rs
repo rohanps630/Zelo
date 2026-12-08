@@ -336,7 +336,10 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
     let content = crate::col()
         .p(theme.space_2xl)
         .gap(theme.space_md)
-        .w(DIALOG_WIDTH)
+        .flex_grow(1.0)
+        .flex_shrink(1.0)
+        .min_w(0.0)
+        .max_w(DIALOG_WIDTH)
         .bg(theme.surface_elevated)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_lg)
@@ -355,9 +358,10 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
                 .child(actions),
         ]);
 
-    crate::col()
+    crate::row()
         .overlay()
         .center()
+        .p(theme.space_lg)
         .bg(scrim)
         .role(SemanticRole::Dialog)
         .label(title)

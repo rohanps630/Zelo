@@ -1,15 +1,14 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
 use zelo_core::{
-    ActionId, Arena, EntityStore, FramePhase, Key, KeyChord, Keymap, MotionRegistry, NodeId,
-    NodeKey, Point, Size,
+    ActionId, Arena, EntityStore, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point,
+    SemanticRole, Size, hit_interactive_key,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure};
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{Interaction, cursor_at};
-use super::keyboard;
 use super::reconcile::{ReconcileStats, reconcile};
 use super::{App, AppEvent, Cx, Update};
 
@@ -26,9 +25,9 @@ pub const RESUME_DT: f32 = 1.0 / 120.0;
 /// from [`Cx::state_of`] instead of per-app bookkeeping.
 pub struct Runtime<A: App> {
     app: A,
-    arena: Arena,
+    pub(super) arena: Arena,
     entities: EntityStore,
-    keymap: Keymap,
+    pub(super) keymap: Keymap,
     pub(super) motion: MotionRegistry,
     layout: zelo_core::LayoutEngine,
     paint: PaintArena,
@@ -42,7 +41,7 @@ pub struct Runtime<A: App> {
     last_stats: ReconcileStats,
     interaction: Interaction,
     last_tick: Option<std::time::Instant>,
-    needs_rebuild: bool,
+    pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
     pub(super) surface_valid: bool,
     last_surface_size: (u32, u32),
@@ -100,9 +99,10 @@ impl<A: App> Runtime<A> {
             last_commands: 0,
             last_error: None,
         };
-        runtime.rebuild();
-        // Startup work runs once, after the first view is mounted.
+        // Startup work runs once before the first view mounts so entities and
+        // keybindings initialized here are visible on frame 1.
         runtime.with_cx(|app, cx| app.init(cx));
+        runtime.rebuild();
         runtime
     }
 
@@ -229,7 +229,7 @@ impl<A: App> Runtime<A> {
     }
 
     /// Records a swallowed pipeline error so a failed frame never looks blank.
-    fn note<T, E: std::fmt::Display>(
+    pub(super) fn note<T, E: std::fmt::Display>(
         &mut self,
         what: &'static str,
         result: Result<T, E>,
@@ -288,11 +288,14 @@ impl<A: App> Runtime<A> {
             let target = self
                 .arena
                 .iter()
-                .find(|(_, node)| node.visible && node.key == Some(key))
+                .find(|(_, node)| {
+                    node.visible && node.focusable && !node.disabled && node.key == Some(key)
+                })
                 .map(|(id, _)| id);
             let focused = zelo_core::set_focus(&mut self.arena, target);
             let _ = self.note("set_focus", focused);
         }
+        self.interaction.prune(&self.arena);
 
         self.needs_rebuild = false;
         self.needs_redraw = true;
@@ -414,12 +417,36 @@ impl<A: App> Runtime<A> {
     }
 
     pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
+        let release_target = match event {
+            AppEvent::PointerUp { position, .. } => self
+                .interaction
+                .pressed()
+                .map(|target| (target.key, position)),
+            _ => None,
+        };
         let changed = self.sync_interaction(&event);
-        let update = self.with_cx(|app, cx| app.on_event(event, cx));
+        let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
+        if let Some((pressed_key, position)) = release_target
+            && let Some((key, node)) = hit_interactive_key(&self.arena, position)
+            && key == pressed_key
+            && let Some(target) = self.arena.get(node)
+            && !matches!(
+                target.role,
+                SemanticRole::TextInput | SemanticRole::Slider | SemanticRole::Dialog
+            )
+        {
+            let label = target.label.clone();
+            let act =
+                self.with_cx(|app, cx| app.on_event(AppEvent::Activate { node, key, label }, cx));
+            if act == Update::Rebuild {
+                update = Update::Rebuild;
+            }
+        }
         if changed { Update::Rebuild } else { update }
     }
 
     /// Dispatches an event and schedules the resulting rebuild.
+    #[cfg(any(test, feature = "harness"))]
     pub(crate) fn send(&mut self, event: AppEvent) -> bool {
         let update = self.dispatch(event);
         self.apply(update)
@@ -466,61 +493,5 @@ impl<A: App> Runtime<A> {
             return true;
         }
         false
-    }
-
-    /// Handles a key press or release, including focus traversal and activation.
-    ///
-    /// `Tab`/`Shift+Tab` traverse focus here, so an app never hand-wires focus
-    /// cycling, and `Enter`/`Space` run the same activation path as assistive
-    /// technology instead of reaching the app as a raw key event.
-    pub(crate) fn handle_key(&mut self, chord: KeyChord, pressed: bool) -> bool {
-        if !pressed {
-            let update = self.dispatch(AppEvent::KeyUp { key: chord });
-            return self.apply(update);
-        }
-        if chord.key == Key::Tab {
-            return self.traverse_focus(chord.modifiers.shift);
-        }
-        if let Some(target) = keyboard::activation_target(&self.arena, chord) {
-            return self.activate_node(target);
-        }
-        let focus = self.arena.focused();
-        if !self.keymap.is_empty()
-            && let Some(action) = self.keymap.resolve(&self.arena, focus, chord)
-        {
-            let update = self.dispatch_action(action);
-            return self.apply(update);
-        }
-        let update = self.dispatch(AppEvent::KeyDown { key: chord });
-        self.apply(update)
-    }
-
-    /// Moves focus by one Tab stop, trapping it inside an open dialog.
-    fn traverse_focus(&mut self, reverse: bool) -> bool {
-        let moved = keyboard::traverse(&mut self.arena, reverse);
-        if moved {
-            self.needs_rebuild = true;
-            self.needs_redraw = true;
-        }
-        moved
-    }
-
-    /// Runs the one activation path shared by `Enter`/`Space` and AccessKit.
-    ///
-    /// A disabled, invisible, or unkeyed node is never activated, so a screen
-    /// reader and the keyboard both leave an inert control alone.
-    pub(crate) fn activate_node(&mut self, node: NodeId) -> bool {
-        let Some(target) = self.arena.get(node) else {
-            return false;
-        };
-        if target.disabled || !target.visible {
-            return false;
-        }
-        let Some(key) = target.key else {
-            return false;
-        };
-        let label = target.label.clone();
-        let update = self.dispatch(AppEvent::Activate { node, key, label });
-        self.apply(update)
     }
 }

@@ -40,13 +40,16 @@ impl HelloApp {
         }
     }
 
-    /// The one activation reducer, shared by the pointer, the keyboard, and AT.
-    fn activate(&mut self, label: &str) -> Update {
-        match label {
-            "Click me" => self.clicks = self.clicks.saturating_add(1),
-            "Reset" => self.clicks = 0,
-            "Light theme" | "Dark theme" => self.dark = !self.dark,
-            _ => return Update::None,
+    /// The one activation reducer, shared by pointer clicks, keyboard, and AT.
+    fn activate_key(&mut self, key: NodeKey) -> Update {
+        if key == NodeKey::path(&["hello", "card", "actions", "click"]) {
+            self.clicks = self.clicks.saturating_add(1);
+        } else if key == NodeKey::path(&["hello", "card", "actions", "reset"]) {
+            self.clicks = 0;
+        } else if key == NodeKey::path(&["hello", "card", "actions", "theme"]) {
+            self.dark = !self.dark;
+        } else {
+            return Update::None;
         }
         Update::Rebuild
     }
@@ -62,14 +65,16 @@ impl App for HelloApp {
 
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = self.theme();
-        // The runtime tracks hover and focus, so each button paints itself from
-        // one state call instead of an app-owned `hovered` field.
-        let primary = if cx.state_of("Click me").is_hovered() {
+        let click_key = NodeKey::path(&["hello", "card", "actions", "click"]);
+        let reset_key = NodeKey::path(&["hello", "card", "actions", "reset"]);
+        // The runtime tracks hover and focus by NodeKey, so each button paints
+        // itself from one state call instead of an app-owned `hovered` field.
+        let primary = if cx.is_hovered(click_key) {
             Color::rgb(52, 118, 232)
         } else {
             Color::rgb(32, 92, 200)
         };
-        let secondary = if cx.state_of("Reset").is_hovered() {
+        let secondary = if cx.is_hovered(reset_key) {
             Color::rgb(62, 66, 78)
         } else {
             theme.surface
@@ -80,60 +85,58 @@ impl App for HelloApp {
             "Reactive layout, native text, and dirty-rect repaint all agree."
         };
 
-        col().p(32.0).gap(16.0).bg(theme.bg).children([col()
-            .p(28.0)
+        col()
+            .key("hello")
+            .p(32.0)
             .gap(16.0)
-            .bg(theme.surface)
-            .border(1.0, theme.border)
-            .radius(12.0)
-            .children([
-                text("Zelo \u{2014} Native CPU UI")
-                    .font_size(24.0)
-                    .fg(theme.text)
-                    .text_align(TextAlign::Start),
-                text(subtitle).font_size(14.0).fg(theme.text_muted),
-                row().gap(12.0).children([
-                    button("Click me")
-                        .w(120.0)
-                        .h(38.0)
-                        .bg(primary)
-                        .fg(Color::WHITE)
-                        .radius(8.0),
-                    button("Reset")
-                        .w(96.0)
-                        .h(38.0)
-                        .bg(secondary)
+            .bg(theme.bg)
+            .children([col()
+                .key("card")
+                .p(28.0)
+                .gap(16.0)
+                .bg(theme.surface)
+                .border(1.0, theme.border)
+                .radius(12.0)
+                .children([
+                    text("Zelo \u{2014} Native CPU UI")
+                        .font_size(24.0)
                         .fg(theme.text)
-                        .border(1.0, theme.border)
-                        .radius(8.0),
-                    button(self.theme_label())
-                        .w(132.0)
-                        .h(38.0)
-                        .bg(theme.accent)
-                        .fg(theme.accent_text)
-                        .radius(8.0),
-                ]),
-            ])])
+                        .text_align(TextAlign::Start),
+                    text(subtitle).font_size(14.0).fg(theme.text_muted),
+                    row().key("actions").gap(12.0).children([
+                        button("Click me")
+                            .key("click")
+                            .w(120.0)
+                            .h(38.0)
+                            .bg(primary)
+                            .fg(Color::WHITE)
+                            .radius(8.0),
+                        button("Reset")
+                            .key("reset")
+                            .w(96.0)
+                            .h(38.0)
+                            .bg(secondary)
+                            .fg(theme.text)
+                            .border(1.0, theme.border)
+                            .radius(8.0),
+                        button(self.theme_label())
+                            .key("theme")
+                            .w(132.0)
+                            .h(38.0)
+                            .bg(theme.accent)
+                            .fg(theme.accent_text)
+                            .radius(8.0),
+                    ]),
+                ])])
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
         match event {
             AppEvent::PointerDown { position, .. } => {
-                let Some((_, node)) = cx.hit_key(position) else {
-                    // A press on empty space drops focus, so no ring is left behind.
-                    cx.focus_node(None);
-                    return Update::None;
-                };
-                cx.focus_node(Some(node));
-                let label = cx.arena.get(node).and_then(|target| target.label.clone());
-                match label {
-                    Some(label) => self.activate(&label),
-                    None => Update::None,
-                }
+                cx.focus_node(cx.hit_key(position).map(|(_, node)| node));
+                Update::None
             }
-            AppEvent::Activate {
-                label: Some(label), ..
-            } => self.activate(&label),
+            AppEvent::Activate { key, .. } => self.activate_key(key),
             _ => Update::None,
         }
     }

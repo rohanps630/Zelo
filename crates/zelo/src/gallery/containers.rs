@@ -35,7 +35,8 @@ impl Gallery {
                         ButtonVariant::Secondary,
                         cx.state_of("Toast"),
                     ),
-                    button_styled(theme, "Menu", ButtonVariant::Secondary, cx.state_of("Menu")),
+                    button_styled(theme, "Menu", ButtonVariant::Secondary, cx.state_of("Menu"))
+                        .expanded(self.menu_open),
                 ]),
         )
         .flex_grow(1.0)
@@ -71,12 +72,12 @@ impl Gallery {
                         .label(label.as_str())
                         .align(AlignItems::Center)
                         .h(SCROLL_ROW_HEIGHT)
-                        .px(8.0, 0.0)
+                        .px(theme.space_sm, 0.0)
                         .bg(fill)
                         .radius(theme.radius_sm)
                         .child(
                             text(label.clone())
-                                .font_size(12.5)
+                                .font_size(theme.font_sm)
                                 .fg(theme.text)
                                 .text_align(TextAlign::Start),
                         )
