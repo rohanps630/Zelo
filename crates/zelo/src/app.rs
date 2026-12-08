@@ -152,6 +152,23 @@ pub fn run<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformError> 
     run_winit_app(options, runtime)
 }
 
+/// Runs `app` on the `wgpu` backend when an adapter is present, falling back
+/// to the CPU rasterizer otherwise. Requires the `gpu` feature.
+#[cfg(feature = "gpu")]
+pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformError> {
+    use zelo_gpu::GpuRenderer;
+
+    let width = (options.size.width).round().max(1.0) as u32;
+    let height = (options.size.height).round().max(1.0) as u32;
+    match GpuRenderer::try_new(width, height) {
+        Some(renderer) => {
+            let runtime = Runtime::with_backend(app, options.size, renderer);
+            run_winit_app(options, runtime)
+        }
+        None => run(options, app),
+    }
+}
+
 /// Marks `node` as needing layout on the next frame.
 pub fn invalidate_layout(arena: &mut Arena, node: NodeId) -> Result<(), zelo_core::PhaseError> {
     arena.mark_dirty(node, DirtyFlags::LAYOUT)

@@ -50,6 +50,11 @@ impl SurfaceBuffer {
         &self.pixels
     }
 
+    /// Mutable pixel access for backend readback compositing.
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        &mut self.pixels
+    }
+
     #[must_use]
     pub fn pixel_at(&self, x: u32, y: u32) -> Option<Color> {
         if x >= self.width || y >= self.height {

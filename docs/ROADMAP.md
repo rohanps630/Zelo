@@ -101,3 +101,9 @@
 - [x] Canvas 2D `putImageData` dirty-rect presenter, bundled SIL-OFL Inter font, DOM pointer/wheel/key bridge
 - [x] `requestAnimationFrame` only while the app wants frames; `www/index.html` catalog harness
 - [x] `cargo check --target wasm32-unknown-unknown -p zelo-web` clean with `-D warnings`
+
+## Phase 13 — v0.6.0 GPU Backend
+- [x] Opt-in `crates/zelo-gpu` (`wgpu`/`bytemuck`) behind the `gpu` feature; `default = []` unchanged
+- [x] `GpuRenderer` + `WgpuPresenter` with WGSL SDF shaders and cached-mask text/path/icon textures
+- [x] `zelo::run_gpu` with automatic CPU fallback when no adapter is present
+- [x] Headless offscreen readback parity test vs `CpuRenderer` within tolerance

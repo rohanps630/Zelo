@@ -1,0 +1,24 @@
+[package]
+name = "zelo-gpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Opt-in wgpu GPU backend for Zelo's PaintIR, with CPU fallback."
+
+[lib]
+doc = false
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+futures.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+zelo-core.workspace = true
+zelo-cpu.workspace = true
+zelo-paint.workspace = true
+zelo-platform.workspace = true

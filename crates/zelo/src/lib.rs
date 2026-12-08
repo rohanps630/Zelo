@@ -2,6 +2,8 @@
 
 pub use zelo_core as core;
 pub use zelo_cpu as cpu;
+#[cfg(feature = "gpu")]
+pub use zelo_gpu as gpu;
 #[cfg(feature = "harness")]
 pub use zelo_harness as harness;
 pub use zelo_kit as kit;
@@ -14,6 +16,8 @@ pub mod catalog;
 #[cfg(feature = "harness")]
 pub mod harness_runtime;
 
+#[cfg(feature = "gpu")]
+pub use app::run_gpu;
 pub use app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
 #[cfg(feature = "catalog")]
 pub use catalog::Catalog;

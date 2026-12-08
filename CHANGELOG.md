@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0
+
+The opt-in GPU backend: `crates/zelo-gpu` shades Zelo's `PaintIR` with
+`wgpu`. The workspace version moves from `0.5.0` to `0.6.0`.
+
+### Added
+
+- New workspace member `zelo-gpu`, gated behind the `gpu` feature on `zelo`
+  (`default = []` unchanged, so default builds link no GPU stack).
+- `GpuRenderer`: WGSL instanced-SDF shaders for `RoundedRect`,
+  `LinearGradient`, and analytic `BoxShadow`, with the same rounded-box
+  distance math as the CPU rasterizer; `TextRun`/`Path`/`Icon` paint from
+  CPU-rasterized cached masks and `Image` from uploaded textures, all under
+  `PushClip`/`PushTransform`. Frames mirror to a CPU surface via readback;
+  with no adapter the renderer degrades to the CPU rasterizer outright.
+- `WgpuPresenter` (`zelo_platform::Presenter`): presents RGBA frames on a
+  `wgpu` surface created from the native window.
+- `zelo::run_gpu(options, app)` (feature `gpu`): uses the GPU backend when
+  an adapter is present and falls back to `zelo::run` automatically.
+- Headless parity test renders a bordered rounded rect plus gradient through
+  both backends and asserts the worst channel delta stays within tolerance
+  (skips the GPU half cleanly when no adapter exists).
+
 ## 0.5.0
 
 The opt-in web target: `crates/zelo-web` presents the CPU rasterizer on a 2D

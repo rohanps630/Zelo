@@ -17,12 +17,14 @@ workspace = true
 default = []
 harness = ["dep:zelo-harness"]
 catalog = []
+gpu = ["dep:zelo-gpu"]
 
 [dependencies]
 accesskit.workspace = true
 zelo-core.workspace = true
 zelo-cpu.workspace = true
 zelo-harness = { workspace = true, optional = true }
+zelo-gpu = { workspace = true, optional = true }
 zelo-kit.workspace = true
 zelo-paint.workspace = true
 zelo-platform.workspace = true
