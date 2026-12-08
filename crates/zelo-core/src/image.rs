@@ -1,0 +1,155 @@
+//! Backend-agnostic image handles and RGBA8 texture storage.
+//!
+//! `Node` carries only a lightweight [`ImageId`] and [`ImageFit`] so rebuilding
+//! a view never copies pixel buffers. The renderer owns the backing
+//! [`ImageStore`] and blits pixels directly inside the active dirty/clip rect.
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+
+/// Opaque handle referencing an uploaded RGBA8 image inside [`ImageStore`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ImageId(u64);
+
+impl ImageId {
+    #[must_use]
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+
+    #[must_use]
+    pub const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+/// How an image fits inside its laid-out element bounds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ImageFit {
+    /// Scales uniformly so the whole image is visible (letterboxed if aspect differs).
+    #[default]
+    Contain,
+    /// Scales uniformly to fill the box completely, cropping overflow.
+    Cover,
+    /// Stretches independently on X and Y to fill the exact box.
+    Fill,
+}
+
+/// Validated RGBA8 pixel buffer shared cheaply via `Arc<[u8]>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageData {
+    width: u32,
+    height: u32,
+    pixels: Arc<[u8]>,
+}
+
+impl ImageData {
+    /// Creates an RGBA8 image when `width > 0`, `height > 0`, and
+    /// `pixels.len() == width * height * 4`.
+    #[must_use]
+    pub fn from_rgba(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+        let pixels: Arc<[u8]> = pixels.into();
+        let expected = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if width == 0 || height == 0 || pixels.len() != expected {
+            return None;
+        }
+        Some(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    #[must_use]
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    #[must_use]
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    #[must_use]
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+/// Retained store mapping [`ImageId`] handles to RGBA8 [`ImageData`].
+#[derive(Debug, Default)]
+pub struct ImageStore {
+    next_id: u64,
+    images: FxHashMap<ImageId, ImageData>,
+}
+
+impl ImageStore {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            images: FxHashMap::default(),
+        }
+    }
+
+    /// Inserts validated RGBA8 pixels and returns their handle, or [`None`] if
+    /// dimensions are zero or the byte length does not match `width * height * 4`.
+    pub fn insert_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: impl Into<Arc<[u8]>>,
+    ) -> Option<ImageId> {
+        let data = ImageData::from_rgba(width, height, pixels)?;
+        let id = ImageId(self.next_id);
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let _ = self.images.insert(id, data);
+        Some(id)
+    }
+
+    #[must_use]
+    pub fn get(&self, id: ImageId) -> Option<&ImageData> {
+        self.images.get(&id)
+    }
+
+    /// Releases an image handle, freeing its pixel buffer once no clones remain.
+    pub fn remove(&mut self, id: ImageId) -> bool {
+        self.images.remove(&id).is_some()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.images.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.images.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_validates_dimensions_and_manages_handles() {
+        let mut store = ImageStore::new();
+        assert!(store.is_empty());
+        assert_eq!(store.insert_rgba(0, 4, vec![]), None);
+        assert_eq!(store.insert_rgba(2, 2, vec![0; 12]), None);
+
+        let id = store.insert_rgba(2, 2, vec![255; 16]);
+        assert!(id.is_some());
+        let Some(id) = id else { return };
+        assert_eq!(store.len(), 1);
+        assert_eq!(store.get(id).map(ImageData::width), Some(2));
+        assert_eq!(store.get(id).map(ImageData::height), Some(2));
+        assert!(store.remove(id));
+        assert!(store.is_empty());
+    }
+}

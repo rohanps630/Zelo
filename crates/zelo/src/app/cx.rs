@@ -4,12 +4,17 @@
 //! tracking control states themselves, so a control's visuals stay
 //! `cx.state_of("Primary")` rather than a hand-written state struct.
 
+use std::sync::Arc;
+
 use zelo_core::{
-    Arena, EntityStore, Keymap, NodeId, NodeKey, Point, Rect, Size, TextHitRequest, TextHitTest,
-    focus_next, focus_prev, hit_interactive, hit_interactive_key, hit_label, set_focus,
+    Arena, EntityStore, ImageId, ImageStore, Keymap, NodeId, NodeKey, Point, Rect, Size,
+    TextHitRequest, TextHitTest, focus_next, focus_prev, hit_interactive, hit_interactive_key,
+    hit_label, set_focus,
 };
 use zelo_kit::InteractionState;
 use zelo_platform::Clipboard;
+
+use super::WakeupSender;
 
 /// Borrowed access to the retained state available while building a view.
 pub struct Cx<'a> {
@@ -17,6 +22,10 @@ pub struct Cx<'a> {
     pub entities: &'a mut EntityStore,
     pub keymap: &'a mut Keymap,
     pub clipboard: &'a mut Clipboard,
+    /// Renderer-owned texture store backing [`zelo_core::ImageId`] handles.
+    pub images: &'a mut ImageStore,
+    /// Thread-safe handle to push messages from background workers and wake the loop.
+    pub wakeup: WakeupSender,
     /// Renderer-owned text hit tester, or [`None`] when the runtime has none.
     pub text: Option<&'a mut dyn TextHitTest>,
     /// Label of the element that held keyboard focus when this frame started.
@@ -56,6 +65,30 @@ impl std::fmt::Debug for Cx<'_> {
 }
 
 impl Cx<'_> {
+    /// Cloneable, `Send + Sync` wakeup handle for background threads or async tasks.
+    #[must_use]
+    pub fn wakeup_sender(&self) -> WakeupSender {
+        self.wakeup.clone()
+    }
+
+    /// Uploads raw RGBA8 pixels into the renderer's texture store.
+    pub fn insert_image_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: impl Into<Arc<[u8]>>,
+    ) -> Option<ImageId> {
+        self.images.insert_rgba(width, height, pixels)
+    }
+
+    /// Decodes a PNG byte slice and uploads it into the renderer's texture store.
+    pub fn insert_image_png(&mut self, bytes: &[u8]) -> Result<ImageId, String> {
+        let (width, height, rgba) = zelo_cpu::image::decode_png(bytes)?;
+        self.images
+            .insert_rgba(width, height, rgba)
+            .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
+    }
+
     /// Pointer position in logical pixels is owned by the app; this reports the viewport size.
     #[must_use]
     pub fn viewport_rect(&self) -> Rect {

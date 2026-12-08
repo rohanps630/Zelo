@@ -5,7 +5,8 @@ pub mod access;
 use bumpalo::Bump;
 use serde::{Deserialize, Serialize};
 use zelo_core::{
-    Arena, BoxShadow, Color, FontWeight, IconKind, NodeId, Overflow, Point, Rect, Size, TextAlign,
+    Arena, BoxShadow, Color, FontWeight, IconKind, ImageFit, ImageId, NodeId, Overflow, Point,
+    Rect, Size, TextAlign,
 };
 
 /// GPU-ready flat paint command emitted during the read-only paint phase.
@@ -52,6 +53,13 @@ pub enum PaintCommand<'a> {
         rect: Rect,
         kind: IconKind,
         color: Color,
+    },
+    /// RGBA8 texture blitted inside `rect`, clipped to `radius` and active clips.
+    Image {
+        rect: Rect,
+        radius: f32,
+        image: ImageId,
+        fit: ImageFit,
     },
     ExternalSurface {
         rect: Rect,
@@ -358,6 +366,16 @@ impl<'a> PaintList<'a> {
         });
     }
 
+    pub fn push_image(&mut self, rect: Rect, radius: f32, image: ImageId, fit: ImageFit) {
+        let snapped = snap_rect_to_physical(rect, self.scale_factor);
+        self.commands.push(PaintCommand::Image {
+            rect: snapped,
+            radius,
+            image,
+            fit,
+        });
+    }
+
     #[must_use]
     pub fn commands(&self) -> &[PaintCommand<'a>] {
         &self.commands
@@ -428,6 +446,12 @@ pub fn emit_arena(
             node.border_width,
             node.border_color,
         );
+    }
+
+    if !node.bounds.is_empty()
+        && let Some(image) = node.image
+    {
+        paint.push_image(node.bounds, node.radius, image, node.image_fit);
     }
 
     if !node.bounds.is_empty()

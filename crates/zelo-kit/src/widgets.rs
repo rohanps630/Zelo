@@ -9,6 +9,7 @@
 
 pub mod containers;
 pub mod controls;
+pub mod data;
 pub mod menus;
 
 pub use containers::{
@@ -17,6 +18,10 @@ pub use containers::{
 };
 pub use controls::{
     ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
+};
+pub use data::{
+    SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,
+    split_pane, table,
 };
 pub use menus::{MenuItem, menu, tooltip};
 

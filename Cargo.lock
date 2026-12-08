@@ -3580,6 +3580,7 @@ name = "zelo"
 version = "0.2.0"
 dependencies = [
  "accesskit",
+ "png 0.17.16",
  "zelo",
  "zelo-core",
  "zelo-cpu",
@@ -3617,6 +3618,7 @@ name = "zelo-cpu"
 version = "0.2.0"
 dependencies = [
  "parley",
+ "png 0.17.16",
  "rustc-hash",
  "skrifa 0.49.0",
  "zelo-core",

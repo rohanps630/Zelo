@@ -5,6 +5,7 @@ pub mod arena;
 pub mod dirty;
 pub mod geometry;
 pub mod hit_test;
+pub mod image;
 pub mod input;
 pub mod key;
 pub mod layout;
@@ -23,6 +24,7 @@ pub use hit_test::{
     collect_focusable, focus_next, focus_prev, hit_interactive, hit_interactive_key,
     hit_interactive_node, hit_label, hit_test, next_focusable, set_focus,
 };
+pub use image::{ImageData, ImageFit, ImageId, ImageStore};
 pub use input::{Key, KeyChord, Modifiers};
 pub use key::NodeKey;
 pub use layout::{

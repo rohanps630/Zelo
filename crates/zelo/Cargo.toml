@@ -30,4 +30,5 @@ zelo-platform.workspace = true
 # This package's own tests and examples turn the opt-in features on for the
 # library they link against, without making them default for consumers.
 [dev-dependencies]
+png.workspace = true
 zelo = { path = ".", features = ["gallery", "harness"] }

@@ -6,6 +6,7 @@ use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
 use crate::geometry::{BoxShadow, Color, Rect, Size};
+use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
@@ -99,6 +100,10 @@ pub struct Node {
     /// Selected byte range of [`Node::text`], highlighted behind the glyphs.
     pub selection: Option<(usize, usize)>,
     pub icon: Option<IconKind>,
+    /// Optional RGBA8 texture handle painted inside this node's bounds.
+    pub image: Option<ImageId>,
+    /// Fit mode for [`Node::image`].
+    pub image_fit: ImageFit,
     pub bg_color: Option<Color>,
     pub fg_color: Option<Color>,
     pub border_width: f32,
@@ -138,6 +143,8 @@ impl Default for Node {
             text_size: Size::ZERO,
             selection: None,
             icon: None,
+            image: None,
+            image_fit: ImageFit::Contain,
             bg_color: None,
             fg_color: None,
             border_width: 0.0,
@@ -211,6 +218,8 @@ impl Node {
             || self.radius != next.radius
             || self.shadow != next.shadow
             || self.icon != next.icon
+            || self.image != next.image
+            || self.image_fit != next.image_fit
             || self.selection != next.selection
             || self.label != next.label
             || self.role != next.role

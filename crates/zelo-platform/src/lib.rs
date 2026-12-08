@@ -6,8 +6,13 @@ pub mod dialogs;
 pub mod input_map;
 pub mod winit_backend;
 
+use std::sync::Arc;
+
 use thiserror::Error;
 use zelo_core::{Point, Rect, Size};
+
+/// Thread-safe callback that wakes a sleeping platform event loop.
+pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 
 pub use access::AccessBridge;
 pub use clipboard::Clipboard;
@@ -61,6 +66,8 @@ pub enum CursorIcon {
     Default,
     Pointer,
     Text,
+    ResizeHorizontal,
+    ResizeVertical,
 }
 
 /// Platform-agnostic input and lifecycle events delivered to `zelo-core`.
@@ -101,11 +108,18 @@ pub enum PlatformEvent {
     /// Committed text after an IME composition or a plain key press.
     TextCommitted(String),
     FocusChanged(bool),
+    /// Dispatched when a background worker wakes the sleeping event loop.
+    Wakeup,
     CloseRequested,
 }
 
 /// Application callback interface driven by a [`PlatformWindow`] backend.
 pub trait PlatformApp {
+    /// Installs a thread-safe callback that wakes the platform event loop.
+    fn set_waker(&mut self, waker: WakeCallback) {
+        let _ = waker;
+    }
+
     /// Handles a platform event and returns `true` if a redraw is needed.
     fn on_event(&mut self, event: PlatformEvent) -> bool;
 

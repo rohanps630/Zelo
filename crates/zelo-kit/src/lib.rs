@@ -15,13 +15,13 @@ pub use el::{El, PlannedNode};
 pub use grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
 pub use interaction::InteractionState;
 pub use overlay::{OverlayHost, OverlayKind};
-pub use scroll::ScrollState;
+pub use scroll::{ScrollState, ScrollThumbMetrics};
 pub use style::Style;
 pub use text_edit::TextEdit;
 pub use theme::Theme;
 pub use virtual_list::VirtualList;
 pub use widgets::*;
-pub use zelo_core::GridTrack;
+pub use zelo_core::{GridTrack, ImageFit, ImageId};
 
 /// Convenience constructor for a column container.
 #[must_use]
@@ -51,6 +51,12 @@ pub fn text(content: impl Into<String>) -> El {
 #[must_use]
 pub fn button(label: impl Into<String>) -> El {
     El::button(label)
+}
+
+/// Convenience constructor for an image element backed by an uploaded [`ImageId`].
+#[must_use]
+pub fn image(id: ImageId) -> El {
+    El::new().image(id)
 }
 
 #[cfg(test)]

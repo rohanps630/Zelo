@@ -155,7 +155,20 @@ impl<A: PlatformApp> WinitRunner<A> {
     }
 }
 
-impl<A: PlatformApp> ApplicationHandler for WinitRunner<A> {
+impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
+        let redraw = self.app.on_event(PlatformEvent::Wakeup) | self.drain_access_actions();
+        let title = self.app.take_title_update();
+        if let Some(active) = self.active.as_mut() {
+            if let Some(title) = title {
+                active.set_title(&title);
+            }
+            if redraw || self.app.wants_animation() {
+                active.request_redraw();
+            }
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.active.is_some() {
             return;
@@ -419,10 +432,18 @@ impl<A: PlatformApp> ApplicationHandler for WinitRunner<A> {
 }
 
 /// Runs a native desktop window using `winit` + `softbuffer` with 0% idle CPU.
-pub fn run_winit_app<A: PlatformApp>(options: WindowOptions, app: A) -> Result<(), PlatformError> {
-    let event_loop =
-        EventLoop::new().map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
+pub fn run_winit_app<A: PlatformApp>(
+    options: WindowOptions,
+    mut app: A,
+) -> Result<(), PlatformError> {
+    let event_loop = EventLoop::<()>::with_user_event()
+        .build()
+        .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
     event_loop.set_control_flow(ControlFlow::Wait);
+    let proxy = event_loop.create_proxy();
+    app.set_waker(Arc::new(move || {
+        let _ = proxy.send_event(());
+    }));
 
     let mut runner = WinitRunner {
         options,

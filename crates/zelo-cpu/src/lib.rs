@@ -1,5 +1,6 @@
 //! Dirty-rect clipped CPU rasterizer backing both production windows and headless tests.
 
+pub mod image;
 mod shadow;
 pub mod text;
 
@@ -7,11 +8,13 @@ pub mod text;
 mod tests;
 
 use std::convert::Infallible;
+use std::sync::Arc;
 
-use zelo_core::{Color, IconKind, Point, Rect};
+use zelo_core::{Color, IconKind, ImageId, ImageStore, Point, Rect};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 use zeno::{Cap, Command, Format, Join, Mask, Origin, Stroke, Style, Vector};
 
+use crate::image::{decode_png, draw_image};
 use crate::shadow::draw_box_shadow;
 
 pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
@@ -121,6 +124,7 @@ pub(crate) struct DrawContext {
 pub struct CpuRenderer {
     surface: SurfaceBuffer,
     text: TextEngine,
+    images: ImageStore,
     /// Reused clip stack, so a frame never allocates one per render.
     clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
     /// Reused transform stack for the same reason.
@@ -133,9 +137,38 @@ impl CpuRenderer {
         Self {
             surface: SurfaceBuffer::new(physical_width, physical_height),
             text: TextEngine::new(),
+            images: ImageStore::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn images(&self) -> &ImageStore {
+        &self.images
+    }
+
+    #[must_use]
+    pub fn images_mut(&mut self) -> &mut ImageStore {
+        &mut self.images
+    }
+
+    /// Uploads raw RGBA8 pixels into the renderer's texture store.
+    pub fn insert_image_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: impl Into<Arc<[u8]>>,
+    ) -> Option<ImageId> {
+        self.images.insert_rgba(width, height, pixels)
+    }
+
+    /// Decodes a PNG byte slice and uploads it into the renderer's texture store.
+    pub fn insert_image_png(&mut self, bytes: &[u8]) -> Result<ImageId, String> {
+        let (width, height, rgba) = decode_png(bytes)?;
+        self.images
+            .insert_rgba(width, height, rgba)
+            .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
     }
 
     /// Capacities of the reused clip and transform stacks.
@@ -164,6 +197,12 @@ impl CpuRenderer {
     #[must_use]
     pub fn text_engine_mut(&mut self) -> &mut TextEngine {
         &mut self.text
+    }
+
+    /// Disjoint mutable access to both the text engine and image store.
+    #[must_use]
+    pub fn text_and_images_mut(&mut self) -> (&mut TextEngine, &mut ImageStore) {
+        (&mut self.text, &mut self.images)
     }
 
     fn clear_region(&mut self, clip: [u32; 4], color: Color) {
@@ -469,6 +508,22 @@ impl Renderer for CpuRenderer {
                         rect.height,
                     );
                     self.draw_icon(translated, kind, color, draw_ctx);
+                }
+                PaintCommand::Image {
+                    rect,
+                    radius,
+                    image,
+                    fit,
+                } => {
+                    if let Some(data) = self.images.get(image).cloned() {
+                        let translated = Rect::new(
+                            rect.x + offset.x,
+                            rect.y + offset.y,
+                            rect.width,
+                            rect.height,
+                        );
+                        draw_image(&mut self.surface, translated, radius, &data, fit, draw_ctx);
+                    }
                 }
                 PaintCommand::ExternalSurface { .. } => {}
             }

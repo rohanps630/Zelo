@@ -6,6 +6,7 @@ mod keyboard;
 mod platform;
 mod reconcile;
 mod runtime;
+mod wakeup;
 
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,7 @@ mod tests;
 pub use cx::Cx;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
+pub use wakeup::{WakeupSender, WorkerMessage};
 
 use zelo_core::{
     ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, NodeKey, Point, Size,
@@ -95,6 +97,12 @@ pub trait App: Sized + 'static {
     /// Handles an action resolved from the keymap or an assistive technology.
     fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
         let _ = (action, cx);
+        Update::None
+    }
+
+    /// Handles a typed message sent from a background worker via [`WakeupSender::send`].
+    fn on_message(&mut self, message: WorkerMessage, cx: &mut Cx<'_>) -> Update {
+        let _ = (message, cx);
         Update::None
     }
 

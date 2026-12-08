@@ -10,7 +10,8 @@ use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{Interaction, cursor_at};
 use super::reconcile::{ReconcileStats, reconcile};
-use super::{App, AppEvent, Cx, Update};
+use super::wakeup::WakeupQueue;
+use super::{App, AppEvent, Cx, Update, WakeupSender};
 
 /// Longest step the frame loop simulates, so a stall never teleports an animation.
 const MAX_DT: f32 = 1.0 / 30.0;
@@ -34,6 +35,7 @@ pub struct Runtime<A: App> {
     renderer: CpuRenderer,
     clipboard: Clipboard,
     pub(super) cursor_icon: CursorIcon,
+    pub(super) wakeups: WakeupQueue,
     viewport: Size,
     scale_factor: f32,
     root: Option<NodeId>,
@@ -83,6 +85,7 @@ impl<A: App> Runtime<A> {
             renderer,
             clipboard: Clipboard::new(),
             cursor_icon: CursorIcon::Default,
+            wakeups: WakeupQueue::new(),
             viewport,
             scale_factor,
             root: None,
@@ -167,6 +170,22 @@ impl<A: App> Runtime<A> {
     #[must_use]
     pub fn pressed_key(&self) -> Option<NodeKey> {
         self.interaction.pressed().map(|target| target.key)
+    }
+
+    /// Cloneable, `Send + Sync` wakeup handle for background threads or async tasks.
+    #[must_use]
+    pub fn wakeup_sender(&self) -> WakeupSender {
+        self.wakeups.sender()
+    }
+
+    /// Drains any queued worker messages and dispatches them to [`App::on_message`].
+    pub(crate) fn drain_wakeups(&mut self) -> bool {
+        let mut changed = false;
+        for message in self.wakeups.drain() {
+            let update = self.with_cx(|app, cx| app.on_message(message, cx));
+            changed |= self.apply(update);
+        }
+        changed
     }
 
     #[must_use]
@@ -332,7 +351,8 @@ impl<A: App> Runtime<A> {
         };
         self.last_error = None;
 
-        // Phase 1 — input mutations: springs advance and pending commits rebuild.
+        // Phase 1 — input mutations: worker wakeups, springs, and pending rebuilds.
+        let _ = self.drain_wakeups();
         let ticked = self.motion.tick(&mut self.arena, dt);
         let was_animating = self.note("motion.tick", ticked).unwrap_or(false);
         let app_animating = {
@@ -460,12 +480,16 @@ impl<A: App> Runtime<A> {
     fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
         let focused_label = self.focused_label();
         let focused_key = self.focused_key();
+        let wakeup = self.wakeups.sender();
+        let (text, images) = self.renderer.text_and_images_mut();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
-            text: Some(self.renderer.text_engine_mut()),
+            images,
+            wakeup,
+            text: Some(text),
             focused_label,
             focused_key,
             hovered_label: self.interaction.hovered_label().map(str::to_owned),

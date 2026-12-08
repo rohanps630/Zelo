@@ -4,9 +4,13 @@ use accesskit::ActionRequest;
 
 use super::{App, AppEvent, Runtime};
 use zelo_core::{Arena, KeyChord, NodeId, Rect, SemanticRole, caret_rect};
-use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent};
+use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent, WakeCallback};
 
 impl<A: App> PlatformApp for Runtime<A> {
+    fn set_waker(&mut self, waker: WakeCallback) {
+        self.wakeups.set_waker(waker);
+    }
+
     fn on_event(&mut self, event: PlatformEvent) -> bool {
         let handled = match event {
             PlatformEvent::Resized { size, scale_factor } => {
@@ -54,6 +58,7 @@ impl<A: App> PlatformApp for Runtime<A> {
                 let update = self.dispatch(AppEvent::FocusChanged(focused));
                 self.apply(update)
             }
+            PlatformEvent::Wakeup => self.drain_wakeups(),
             PlatformEvent::CloseRequested => false,
         };
         handled || self.needs_redraw || self.motion.is_active()

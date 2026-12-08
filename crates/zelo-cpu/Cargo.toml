@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 parley.workspace = true
+png.workspace = true
 rustc-hash.workspace = true
 skrifa.workspace = true
 zelo-core.workspace = true

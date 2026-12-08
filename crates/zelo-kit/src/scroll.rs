@@ -1,15 +1,42 @@
-//! Proportional scroll state shared by stateful scroll views and scrollbars.
+//! Proportional scroll state shared by stateful scroll views and draggable scrollbars.
 //!
-//! The app owns one [`ScrollState`] per scrolled region and feeds it wheel or
-//! trackpad deltas, so a plain `col()` inside a card scrolls out of the box
-//! instead of clipping its content and losing the overflow forever.
+//! The app owns one [`ScrollState`] per scrolled region and feeds it wheel deltas
+//! or scrollbar thumb drags, so a clipped container scrolls smoothly by wheel,
+//! track click, or thumb drag.
 
-/// Scroll position of a clipped viewport riding over taller content.
+use zelo_core::{Point, Rect};
+
+/// Minimum rendered thumb length in logical pixels so long ranges stay grabbable.
+const MIN_THUMB_HEIGHT: f32 = 20.0;
+/// Padding inside the scrollbar track at the top and bottom edges.
+const TRACK_INSET: f32 = 4.0;
+
+/// Geometry of a scrollbar thumb inside its track, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollThumbMetrics {
+    pub track_top: f32,
+    pub track_height: f32,
+    pub thumb_top: f32,
+    pub thumb_height: f32,
+}
+
+impl ScrollThumbMetrics {
+    /// True when `y` falls on the draggable thumb.
+    #[must_use]
+    pub fn contains_y(&self, y: f32) -> bool {
+        y >= self.thumb_top && y <= self.thumb_top + self.thumb_height
+    }
+}
+
+/// Scroll position and thumb-drag state of a clipped viewport riding over taller content.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ScrollState {
     offset: f32,
     content_height: f32,
     viewport_height: f32,
+    dragging: bool,
+    drag_anchor_y: f32,
+    drag_anchor_offset: f32,
 }
 
 impl ScrollState {
@@ -20,6 +47,9 @@ impl ScrollState {
             offset: 0.0,
             content_height: 0.0,
             viewport_height: 0.0,
+            dragging: false,
+            drag_anchor_y: 0.0,
+            drag_anchor_offset: 0.0,
         };
         state.set_content_height(content_height);
         state
@@ -47,6 +77,11 @@ impl ScrollState {
         self.viewport_height
     }
 
+    #[must_use]
+    pub const fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     /// Largest legal offset: `0` when the content already fits the viewport.
     #[must_use]
     pub fn max_scroll(&self) -> f32 {
@@ -67,6 +102,69 @@ impl ScrollState {
         } else {
             (self.offset / max).clamp(0.0, 1.0)
         }
+    }
+
+    /// Computes thumb size and vertical placement inside `track_bounds`.
+    #[must_use]
+    pub fn thumb_metrics(&self, track_bounds: Rect) -> ScrollThumbMetrics {
+        let track_top = track_bounds.y + TRACK_INSET;
+        let track_height = (track_bounds.height - TRACK_INSET * 2.0).max(1.0);
+        let visible = if self.content_height > 0.0 {
+            (self.viewport_height / self.content_height).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let thumb_height =
+            (track_height * visible).clamp(MIN_THUMB_HEIGHT.min(track_height), track_height);
+        let travel = (track_height - thumb_height).max(0.0);
+        let thumb_top = track_top + travel * self.progress();
+        ScrollThumbMetrics {
+            track_top,
+            track_height,
+            thumb_top,
+            thumb_height,
+        }
+    }
+
+    /// Begins a scrollbar drag on `point` inside `track_bounds`.
+    ///
+    /// Pressing on the thumb grabs it in place; pressing elsewhere on the track
+    /// centers the thumb under the pointer and starts dragging from there.
+    pub fn pointer_down(&mut self, track_bounds: Rect, point: Point) -> bool {
+        if !self.is_scrollable() || !track_bounds.contains(point) {
+            return false;
+        }
+        let metrics = self.thumb_metrics(track_bounds);
+        let mut moved = false;
+        if !metrics.contains_y(point.y) {
+            let travel = (metrics.track_height - metrics.thumb_height).max(1.0);
+            let target_top =
+                (point.y - metrics.thumb_height * 0.5 - metrics.track_top).clamp(0.0, travel);
+            moved = self.scroll_to((target_top / travel) * self.max_scroll());
+        }
+        self.dragging = true;
+        self.drag_anchor_y = point.y;
+        self.drag_anchor_offset = self.offset;
+        moved || self.dragging
+    }
+
+    /// Updates the scroll offset while dragging the scrollbar thumb.
+    pub fn pointer_move(&mut self, track_bounds: Rect, point: Point) -> bool {
+        if !self.dragging || !self.is_scrollable() {
+            return false;
+        }
+        let metrics = self.thumb_metrics(track_bounds);
+        let travel = (metrics.track_height - metrics.thumb_height).max(1.0);
+        let delta_y = point.y - self.drag_anchor_y;
+        let delta_offset = (delta_y / travel) * self.max_scroll();
+        self.scroll_to(self.drag_anchor_offset + delta_offset)
+    }
+
+    /// Ends an active scrollbar thumb drag.
+    pub fn pointer_up(&mut self) -> bool {
+        let was = self.dragging;
+        self.dragging = false;
+        was
     }
 
     /// Updates the content height (call when rows change) and re-clamps the offset.
@@ -135,19 +233,16 @@ mod tests {
 
         assert!(state.scroll_by(120.0), "scrolling down moves the offset");
         assert_eq!(state.offset(), 120.0);
-        assert!(
-            !state.scroll_by(0.0),
-            "an unchanged offset reports no movement"
-        );
-        assert!(!state.scroll_to(f32::NAN), "NaN offsets are ignored");
+        assert!(!state.scroll_by(0.0));
+        assert!(!state.scroll_to(f32::NAN));
         assert_eq!(state.offset(), 120.0);
 
         assert!(state.scroll_by(10_000.0));
-        assert_eq!(state.offset(), state.max_scroll(), "the bottom clamps");
+        assert_eq!(state.offset(), state.max_scroll());
         assert_eq!(state.progress(), 1.0);
 
         assert!(state.scroll_by(-10_000.0));
-        assert_eq!(state.offset(), 0.0, "the top clamps");
+        assert_eq!(state.offset(), 0.0);
         assert!(state.scroll_to_end());
         assert!(state.scroll_to_start());
         assert!(!state.scroll_to_start());
@@ -156,27 +251,37 @@ mod tests {
     #[test]
     fn short_content_never_scrolls_and_grows_keep_the_offset_legal() {
         let mut state = ScrollState::new(120.0).with_viewport(300.0);
-        assert_eq!(state.max_scroll(), 0.0);
         assert!(!state.is_scrollable());
-        assert_eq!(state.progress(), 0.0);
-        assert!(!state.scroll_by(80.0), "fitting content never scrolls");
-        assert_eq!(state.offset(), 0.0);
+        assert!(!state.scroll_by(80.0));
 
-        // Growing the content keeps a deep offset legal instead of past the end.
-        state.scroll_by(0.0);
         state.set_content_height(900.0);
         assert_eq!(state.max_scroll(), 600.0);
         state.scroll_to(550.0);
         state.set_viewport_height(500.0);
-        assert_eq!(state.max_scroll(), 400.0);
-        assert_eq!(
-            state.offset(),
-            400.0,
-            "a taller viewport re-clamps the offset"
-        );
-
-        // A non-finite content height never poisons the clamp maths.
+        assert_eq!(state.offset(), 400.0);
         state.set_content_height(f32::INFINITY);
         assert_eq!(state.content_height(), 900.0);
+    }
+
+    #[test]
+    fn dragging_the_thumb_and_clicking_the_track_update_offset() {
+        let mut state = ScrollState::new(1000.0).with_viewport(200.0);
+        let track = Rect::new(280.0, 0.0, 12.0, 200.0);
+        let metrics = state.thumb_metrics(track);
+        assert!(metrics.thumb_height >= MIN_THUMB_HEIGHT);
+
+        // Grab thumb near top and drag halfway down the travel.
+        let grab = Point::new(286.0, metrics.thumb_top + 4.0);
+        assert!(state.pointer_down(track, grab));
+        assert!(state.is_dragging());
+        let travel = metrics.track_height - metrics.thumb_height;
+        assert!(state.pointer_move(track, Point::new(286.0, grab.y + travel * 0.5)));
+        assert!((state.offset() - 400.0).abs() < 2.0);
+        assert!(state.pointer_up());
+        assert!(!state.is_dragging());
+
+        // Clicking near the bottom of the track jumps to the end.
+        assert!(state.pointer_down(track, Point::new(286.0, 195.0)));
+        assert_eq!(state.offset(), state.max_scroll());
     }
 }

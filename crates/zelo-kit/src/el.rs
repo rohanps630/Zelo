@@ -4,8 +4,8 @@ use std::hash::Hash;
 
 use zelo_core::{
     AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection, FlexWrap,
-    FontWeight, GridTemplate, GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, NodeKey,
-    NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
+    FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node,
+    NodeId, NodeKey, NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
 pub use crate::style::Style;
@@ -402,6 +402,20 @@ impl El {
     #[must_use]
     pub fn icon(mut self, kind: IconKind) -> Self {
         self.node.icon = Some(kind);
+        self
+    }
+
+    /// Attaches an uploaded RGBA8 texture handle to paint inside this element.
+    #[must_use]
+    pub fn image(mut self, id: ImageId) -> Self {
+        self.node.image = Some(id);
+        self
+    }
+
+    /// Controls how [`El::image`] scales inside this element's laid-out bounds.
+    #[must_use]
+    pub fn image_fit(mut self, fit: ImageFit) -> Self {
+        self.node.image_fit = fit;
         self
     }
 
