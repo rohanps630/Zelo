@@ -17,8 +17,10 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`). |
 | `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 16-widget suite. |
-| `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog and the harness bridge are **opt-in features**. |
+| `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
 | `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
+| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge. Never compiled into desktop builds. |
+| `zelo-gpu` | Opt-in `wgpu` backend (feature `gpu`): WGSL SDF paint shaders with CPU-rasterized mask textures for text/paths/icons, mirrored readback, surface presenter, and `zelo::run_gpu` CPU fallback. |
 
 `Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering
 crate, `zelo-paint` never depends on a backend, `zelo-harness` never depends on a window,
@@ -162,9 +164,9 @@ Measured on this machine (Apple silicon, `--release`) with
 | Frame | Result |
 |---|---|
 | Cold catalog frame (mount + layout + glyph atlas + paint) | 16.6 ms |
-| Hover frame | 0.42 ms, 0.25% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 0.39 ms, 41 mounted nodes |
-| Idle frame | 2.0 µs, 0 dirty regions, 0 paint commands |
+| Hover frame | 0.05 ms, 0.25% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 0.40 ms, 41 mounted nodes |
+| Idle frame | 2.4 µs, 0 dirty regions, 0 paint commands |
 
 `zelo check` sweeps all 22 catalog pages at 320, 800, and 1280 px wide, in both themes, at
 1.0/1.5/2.0 DPR (1188 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
@@ -172,15 +174,16 @@ reports geometry violations and the AccessKit state each page builds.
 
 ### What is *not* claimed
 
-- No GPU backend is implemented yet: the `PaintIR` is ready for one, and only the CPU
-  rasterizer ships.
+- The GPU backend (`zelo-gpu`, behind the `gpu` feature) mirrors every frame to a
+  CPU surface for readback, and text/path/icon commands still rasterize on the CPU
+  into cached masks — it is a correct, parity-tested backend, not yet the fast path.
 - Per-frame allocation counts are **not** measured: a counting global allocator needs
   `unsafe impl GlobalAlloc`, which this workspace denies. The steady state is asserted
   instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).
 - The glyph atlas and clip stacks are bounded, but the crate is not `no_std` and the CPU
   renderer allocates its framebuffer per window (`width × height × dpr² × 4` bytes).
-- `deny.toml` is a policy file: `cargo-deny` is not installed in this checkout, so it has
-  not been executed here. `cargo audit` and `cargo deny` belong in CI.
+- `deny.toml` is enforced locally with `cargo deny` 0.22.3 (advisories, bans,
+  licenses, and sources all pass); running it in CI is still recommended.
 - `parley` 0.9 pins `skrifa` 0.42 while `zelo-cpu` rasterizes outlines through `skrifa`
   0.49, so the two versions are both resolved. The split is upstream; `deny.toml` records
   it as an accepted duplicate.

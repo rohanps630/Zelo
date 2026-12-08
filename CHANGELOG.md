@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Post-release brutal-audit fixes across the 0.3.x–0.6.0 work:
+
+- Activation now runs exactly one reducer (`on_action` for `.action(..)`
+  nodes, `Activate` otherwise) instead of double-dispatching; the runtime's
+  Tab scroll hack (silently overwritten by rebuilds) was replaced by
+  `Cx::scroll_focused_into_view` over app-owned `ScrollState`.
+- Timers keep a single clock (`remaining`), fixing divergence between
+  virtual `advance_timers` and wall-clock deadlines; the queue partitions in
+  place and caps at 1024 entries. `SpringTrack` rejects NaN steps.
+- `RenderBackend` no longer keeps a second empty resource store alive in the
+  GPU fallback (resources are swapped between faces); the GPU renderer reuses
+  one scratch renderer, caches fallback mask textures, pools uniform and
+  readback buffers, shades rect-sized quads instead of fullscreen triangles,
+  and blends premultiplied masks correctly. `WgpuPresenter` pools its staging
+  buffer and validates frame lengths; `run_gpu` presents through it via a new
+  presenter-injection seam in `zelo-platform`.
+- `zelo-web` presents only cropped dirty rows, clamps canvas dimensions,
+  handles window resize, logs present/schedule failures, and no longer forces
+  the catalog on consumers (`catalog` is now its own default feature).
+- The `menu-bar` feature is forwarded by the facade; the Windows `unsafe`
+  menu init was removed (workspace denies `unsafe_code`); overlay closing
+  restores focus on every catalog path.
+- Hardening: capped gradient stops (sorted/clamped at emission), saturated
+  placement arithmetic, NaN-safe numeric widget bounds, parent-cycle
+  rejection in `Arena::append_child`, WASM-safe clock aliases in interaction
+  and runtime frame timing, and hit-testing that honors paint offsets.
+- Tests: icon/path/text-span asserts can now fail (dark-ink geometry, exact
+  scroll amounts, easing exact values, edge-masked GPU parity), the golden
+  hash is macOS-gated, and CI now checks the `gpu`/`menu-bar`/WASM targets.
+
 ## 0.6.0
 
 The opt-in GPU backend: `crates/zelo-gpu` shades Zelo's `PaintIR` with

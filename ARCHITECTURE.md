@@ -39,6 +39,16 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
   keyboard interaction, so apps read `Cx::state_of`, `Cx::state_of_key`, `Cx::hit_key`,
   and `AppEvent::Activate` instead of hand-writing control state. The component catalog and
   the harness bridge are opt-in features (`catalog`, `harness`), never default.
+- `zelo-web` — opt-in `wasm32-unknown-unknown` leaf crate: Canvas 2D
+  `putImageData` dirty-rect presenter over `CpuRenderer::surface()`, bundled
+  SIL-OFL font, DOM pointer/wheel/key bridge, and a `requestAnimationFrame`
+  loop gated on `Runtime::wants_frame()`. Desktop deps are target-gated off
+  WASM in `zelo-platform` (in-memory clipboard, unsupported dialogs/windows).
+- `zelo-gpu` — opt-in `wgpu` backend behind the facade's `gpu` feature:
+  WGSL instanced-SDF shaders (rounded rects, gradients, analytic shadows),
+  CPU-rasterized cached masks for text/paths/icons, image textures, a
+  mirrored CPU readback surface behind the `RenderBackend` seam, a
+  `WgpuPresenter` surface presenter, and `zelo::run_gpu` with CPU fallback.
 - `zelo-cli` — `zelo check` (every catalog page at 320/800/1280 px × both themes ×
   1.0/1.5/2.0 DPR, plus 320px overlay probes, with optional PNG export), `zelo doctor`,
   and `zelo bench`.
