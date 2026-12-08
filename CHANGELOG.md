@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.3.0
+
+The window-wide demo gallery becomes a CPUI-style component catalog: a resizable
+sidebar, a scrollable stage, one dedicated interactive page per widget, and a
+`⌘K` / `Ctrl+K` filter over the whole set. The catalog is still opt-in, so a default
+`zelo` build links no demo code. This release also hardens the CPU fast paths and
+the dirty-rect bookkeeping they depend on.
+
+### Added
+
+- `zelo::catalog::Catalog` behind the opt-in `catalog` feature: 22 component pages,
+  a sidebar filter, per-page live state, and 320px overlay handling. The example
+  moved to `crates/zelo/examples/catalog.rs`; the gallery examples and tests are gone.
+- `crates/zelo/tests/golden/`: deterministic RGBA checksums of the catalog surface at
+  1.0/1.5/2.0 DPR, so a one-pixel text shift or a dropped glyph is caught.
+- `zelo check` sweeps every catalog page at 320/800/1280 px × dark/light × 1.0/1.5/2.0
+  DPR, audits the AccessKit tree it builds, and probes the Dialog, Menu, and Select
+  overlays in a 320px window. `zelo doctor` probes the catalog, and `zelo bench`
+  reports `catalog_*` JSON keys.
+
+### Changed
+
+- `zelo-cpu` is split into focused modules (`surface`, `shapes`, `shadow`, `image`,
+  `text`) so every source file stays under the 550-line ratchet.
+- `zelo-paint` shares one dirty-bounds path between visible and hidden nodes, and
+  `TextRunSpec` moved to its own module.
+- The workspace version moves from `0.2.0` to `0.3.0`; the MSRV stays Rust 1.88.
+
+### Fixed
+
+- Opaque rounded-rect fills no longer overwrite the corner arcs of pills, switches,
+  thumbs, and cards with square runs.
+- A rounded clip that inverts the safe horizontal span no longer shades the same
+  pixels twice.
+- Analytic shadows clamp their fast interior run to the clip's right edge.
+- Hiding a node (`visible: true -> false`) now dirties its previous bounds, so no
+  ghost pixels remain when a `LAYOUT`-only ancestor skips repainting.
+- Run blending now blends the alpha channel instead of forcing it opaque, and the
+  fill/blend loops use `as_chunks_mut::<4>()` as Clippy's perf lint requires.
+
+### Measured
+
+- Release `zelo bench --json` at 1280×800 @2.0 DPR: cold 16.6 ms, hover 0.42 ms at
+  0.25% dirty, 100k-row scroll 0.39 ms (41 mounted nodes), idle 2.0 µs.
+- `zelo check`: 22 pages × 3 widths × 2 themes × 3 DPRs = 1188 frames, 0 violations.
+
 ## 0.2.0
 
 The first release that stands on its own: the frame loop measures real time, rebuilds

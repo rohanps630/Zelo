@@ -1,6 +1,6 @@
 {
   "project": "zelo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "msrv": "1.88",
   "edition": "2024",
   "architecture": "ARCHITECTURE.md",
@@ -74,10 +74,10 @@
     },
     "zelo": {
       "path": "crates/zelo",
-      "role": "Public facade, App/Runtime loop owning key-based hover/press/focus and keyboard navigation, prelude, opt-in gallery and harness features",
+      "role": "Public facade, App/Runtime loop owning key-based hover/press/focus and keyboard navigation, prelude, opt-in catalog and harness features",
       "features": {
         "default": [],
-        "gallery": [],
+        "catalog": [],
         "harness": [
           "dep:zelo-harness"
         ]
@@ -86,7 +86,7 @@
     },
     "zelo-cli": {
       "path": "crates/zelo-cli",
-      "role": "Real-gallery sweep check with PNG export and AccessKit audit, doctor diagnostics, bench report",
+      "role": "Real-catalog sweep check with PNG export and AccessKit audit, doctor diagnostics, bench report",
       "forbidden_deps": []
     }
   }

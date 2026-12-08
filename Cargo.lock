@@ -3577,7 +3577,7 @@ dependencies = [
 
 [[package]]
 name = "zelo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "png 0.17.16",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "serde_json",
@@ -3604,7 +3604,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -3615,7 +3615,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-cpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "parley",
  "png 0.17.16",
@@ -3628,7 +3628,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-harness"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -3642,7 +3642,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-kit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "unicode-segmentation",
  "zelo-core",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-paint"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "bumpalo",
@@ -3660,7 +3660,7 @@ dependencies = [
 
 [[package]]
 name = "zelo-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",

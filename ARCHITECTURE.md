@@ -34,10 +34,11 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
   `ScrollState` + stateful scroll views, pointer-aware text editing, and the widget suite.
 - `zelo` — public facade plus the `App`/`Runtime` loop (`zelo::run`) that owns pointer and
   keyboard interaction, so apps read `Cx::state_of`, `Cx::state_of_key`, `Cx::hit_key`,
-  and `AppEvent::Activate` instead of hand-writing control state. The demo gallery and the
-  harness bridge are opt-in features (`gallery`, `harness`), never default.
-- `zelo-cli` — `zelo check` (real gallery sweep at 320/800/1280 px × both themes ×
-  1.0/1.5/2.0 DPR, with optional PNG export), `zelo doctor`, and `zelo bench`.
+  and `AppEvent::Activate` instead of hand-writing control state. The component catalog and
+  the harness bridge are opt-in features (`catalog`, `harness`), never default.
+- `zelo-cli` — `zelo check` (every catalog page at 320/800/1280 px × both themes ×
+  1.0/1.5/2.0 DPR, plus 320px overlay probes, with optional PNG export), `zelo doctor`,
+  and `zelo bench`.
 
 ## Interaction and keyboard model
 

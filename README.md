@@ -17,8 +17,8 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`). |
 | `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 16-widget suite. |
-| `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The demo gallery and the harness bridge are **opt-in features**. |
-| `zelo-cli` | `zelo check` (real gallery sweep), `zelo doctor`, and `zelo bench`. |
+| `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog and the harness bridge are **opt-in features**. |
+| `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
 
 `Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering
 crate, `zelo-paint` never depends on a backend, `zelo-harness` never depends on a window,
@@ -29,7 +29,7 @@ and nothing is forked through `[patch.crates-io]`.
 ```bash
 ./run check          # boundaries, 550-LOC ratchet, fmt, clippy, tests, zelo check + doctor
 ./run fmt            # format the workspace
-./run bench          # perf report (see `zelo bench --json` for machine-readable numbers)
+cargo run -p zelo-cli -- bench   # perf report (`--json` for machine-readable numbers)
 ```
 
 Individually:
@@ -43,11 +43,11 @@ cargo run -p zelo-cli -- check --png-dir /tmp/zelo-png
 
 ## Features
 
-`zelo` builds the framework alone by default; the demo gallery and the headless bridge are
-opt-in, so a consumer never links demo or verification code:
+`zelo` builds the framework alone by default; the component catalog and the headless bridge
+are opt-in, so a consumer never links demo or verification code:
 
 ```toml
-zelo = { version = "0.2.0", features = ["gallery", "harness"] }
+zelo = { version = "0.3.0", features = ["catalog", "harness"] }
 ```
 
 ## A minimal app
@@ -152,22 +152,23 @@ fn main() -> ExitCode {
 `Theme` carries semantic colors, a spacing scale (`space_xs` 4 → `space_2xl` 24), a type
 scale (`font_xs` 11.5 → `font_heading` 22), radii (`radius_sm/md/lg/full`), control
 borders (`border_hairline` 1px, `border_thick` 2px), and elevation shadows. Widgets and the
-gallery style from those tokens instead of ad-hoc literals.
+catalog style from those tokens instead of ad-hoc literals.
 
 ## Measured performance
 
 Measured on this machine (Apple silicon, `--release`) with
-`cargo run --release -p zelo-cli -- bench --json`, gallery at 1280×800 logical, 2.0 DPR:
+`cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR:
 
 | Frame | Result |
 |---|---|
-| Cold gallery frame (mount + layout + glyph atlas + paint) | 18–20 ms |
-| Hover frame | 0.50 ms, 0.25% of the viewport dirtied, one node rebuilt |
-| 100k-row virtual list scroll frame | 3.9 ms, 41 mounted nodes |
-| Idle frame | 0.68 µs, 0 dirty regions, 0 paint commands |
+| Cold catalog frame (mount + layout + glyph atlas + paint) | 16.6 ms |
+| Hover frame | 0.42 ms, 0.25% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 0.39 ms, 41 mounted nodes |
+| Idle frame | 2.0 µs, 0 dirty regions, 0 paint commands |
 
-`zelo check` sweeps the real gallery at 320, 800, and 1280 px wide, in both themes, at
-1.0/1.5/2.0 DPR, and reports geometry violations plus the AccessKit state it builds.
+`zelo check` sweeps all 22 catalog pages at 320, 800, and 1280 px wide, in both themes, at
+1.0/1.5/2.0 DPR (1188 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
+reports geometry violations and the AccessKit state each page builds.
 
 ### What is *not* claimed
 

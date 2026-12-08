@@ -67,3 +67,12 @@
 - [x] Crate hygiene: `gallery`/`harness` are opt-in features, `deny.toml` records the dependency policy, and the `skrifa` split is documented as upstream
 - [x] `v0.2.0` release: workspace version bumped, `README.md`/`CHANGELOG.md`/`ARCHITECTURE.md`/`docs` synced to the code
 - [x] Exit gate: `./run check` green, `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings` clean, and `zelo bench --json` within every perf budget
+
+## Phase 9 — v0.3.0 Component Catalog, CPU fast paths & pixel goldens
+- [x] Replace the window-wide gallery with the opt-in `catalog` feature: 22 component pages, a filterable sidebar, a scrollable stage, and 320px overlay handling
+- [x] `zelo check` sweeps every catalog page at 320/800/1280 px × dark/light × 1.0/1.5/2.0 DPR plus 320px Dialog/Menu/Select probes; `zelo doctor` and `zelo bench` probe the catalog
+- [x] Checked-in pixel goldens for the catalog surface at 1.0/1.5/2.0 DPR
+- [x] Fix opaque rounded-rect corner overwrite, inverted-span double shading, shadow right-edge clamp, `blend_run` alpha, and ghost pixels when a node is hidden
+- [x] Split `zelo-cpu` and `zelo-paint` into focused modules so every source file stays under the 550-line ratchet; Clippy perf lint clean
+- [x] `v0.3.0` release: workspace version bumped, `README.md`/`CHANGELOG.md`/`ARCHITECTURE.md`/`docs` synced to the code
+- [x] Exit gate: `./run check` green, lean `--no-default-features` build clean, and `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings` clean
