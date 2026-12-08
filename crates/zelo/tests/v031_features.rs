@@ -1,0 +1,126 @@
+//! End-to-end tests for v0.3.1 features: declarative `El::action` routing,
+//! the deterministic timer queue, and OS theme/drop/context-menu events.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use zelo::app::{App, AppEvent, Cx, Runtime, Update, WorkerMessage};
+use zelo::platform::{PlatformApp, PlatformEvent, PointerButton};
+use zelo::prelude::*;
+use zelo_harness::Agent;
+
+const SAVE: ActionId = ActionId::new("v031.save");
+
+#[derive(Default)]
+struct ErgonomicsApp {
+    actions: u32,
+    fired: u32,
+    dark: Option<bool>,
+    dropped: Option<PathBuf>,
+    context_menus: u32,
+}
+
+impl App for ErgonomicsApp {
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        cx.after(Duration::from_millis(50), "tick".to_owned());
+    }
+
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        col()
+            .w(320.0)
+            .h(160.0)
+            .children([button("Save").action(SAVE).w(120.0).h(36.0)])
+    }
+
+    fn on_event(&mut self, event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        match event {
+            AppEvent::ThemeChanged(dark) => {
+                self.dark = Some(dark);
+                Update::Rebuild
+            }
+            AppEvent::FileDropped(path) => {
+                self.dropped = Some(path);
+                Update::Rebuild
+            }
+            AppEvent::ContextMenu { .. } => {
+                self.context_menus = self.context_menus.saturating_add(1);
+                Update::Rebuild
+            }
+            _ => Update::None,
+        }
+    }
+
+    fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
+        if action == SAVE {
+            self.actions = self.actions.saturating_add(1);
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+
+    fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
+        if let Ok(text) = message.downcast::<String>()
+            && text.as_str() == "tick"
+        {
+            self.fired = self.fired.saturating_add(1);
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+}
+
+fn app() -> Runtime<ErgonomicsApp> {
+    Runtime::new(ErgonomicsApp::default(), Size::new(320.0, 160.0))
+}
+
+#[test]
+fn declarative_action_routes_activation_to_on_action() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = Agent::new(app(), 1.0);
+    agent.wait_until_quiescent(8)?;
+    agent.click_label("Save")?;
+    assert_eq!(agent.target().app().actions, 1);
+    Ok(())
+}
+
+#[test]
+fn timers_fire_deterministically_and_expose_a_deadline() {
+    let mut runtime = app();
+    assert!(runtime.next_timer_deadline().is_some());
+
+    // 49ms is too early; the next millisecond reaches the deadline.
+    let _ = runtime.advance_timers(Duration::from_millis(49));
+    assert_eq!(runtime.app().fired, 0);
+    assert!(runtime.advance_timers(Duration::from_millis(1)));
+    assert_eq!(runtime.app().fired, 1);
+    assert!(runtime.next_timer_deadline().is_none());
+}
+
+#[test]
+fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = app();
+    runtime.frame(320, 160);
+
+    assert!(runtime.on_event(PlatformEvent::ThemeChanged(true)));
+    assert_eq!(runtime.app().dark, Some(true));
+
+    assert!(runtime.on_event(PlatformEvent::FileDropped(PathBuf::from("/tmp/note.txt"))));
+    assert_eq!(runtime.app().dropped, Some(PathBuf::from("/tmp/note.txt")));
+
+    let center = runtime
+        .arena()
+        .iter()
+        .find(|(_, node)| node.label.as_deref() == Some("Save"))
+        .map(|(_, node)| {
+            Point::new(
+                node.bounds.x + node.bounds.width * 0.5,
+                node.bounds.y + node.bounds.height * 0.5,
+            )
+        })
+        .ok_or("the Save button is mounted")?;
+    let _ = runtime.on_event(PlatformEvent::PointerDown {
+        button: PointerButton::Secondary,
+        position: center,
+    });
+    assert_eq!(runtime.app().context_menus, 1);
+    Ok(())
+}

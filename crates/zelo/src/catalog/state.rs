@@ -5,7 +5,7 @@
 //! overlay helpers keep the `OverlayHost` stack and the catalog's own open flags
 //! in step, which is what makes `Escape` and click-outside agree.
 
-use zelo_core::ImageFit;
+use zelo_core::{Arena, ImageFit, NodeKey};
 use zelo_kit::{OverlayKind, SortOrder};
 
 use super::page::PageId;
@@ -44,7 +44,7 @@ impl Catalog {
                 .position(|option| *option == label);
             self.select_open = false;
             if self.overlays.top_kind() == Some(OverlayKind::Menu) {
-                self.overlays.close_top();
+                let _ = self.overlays.close_top_restoring(&mut *cx.arena);
             }
             return Update::Rebuild;
         }
@@ -56,6 +56,8 @@ impl Catalog {
             return rebuild_if(self.toggle_menu_overlay(
                 self.select_open,
                 (!self.select_open).then_some(OverlayKind::Menu),
+                cx.focused_key,
+                &mut *cx.arena,
             ));
         }
         match label {
@@ -86,12 +88,16 @@ impl Catalog {
             labels::SLIDER => self.slider = 0.5,
             labels::OPEN_DIALOG => {
                 self.dialog_open = true;
-                self.overlays.open_dialog();
+                if let Some(trigger) = cx.focused_key {
+                    self.overlays.open_dialog_for(trigger);
+                } else {
+                    self.overlays.open_dialog();
+                }
             }
             labels::CANCEL | labels::CONFIRM => {
                 if self.dialog_open {
                     self.dialog_open = false;
-                    self.overlays.close_top();
+                    let _ = self.overlays.close_top_restoring(&mut *cx.arena);
                 }
                 if label == labels::CONFIRM {
                     self.show_toast("Confirmed");
@@ -100,7 +106,7 @@ impl Catalog {
             labels::SHOW_TOAST => self.show_toast("Saved to library"),
             labels::DISMISS_TOAST => {
                 if self.toast.take().is_some() {
-                    self.overlays.close_top();
+                    let _ = self.overlays.close_top_restoring(&mut *cx.arena);
                 }
             }
             labels::OPEN_MENU => {
@@ -108,12 +114,14 @@ impl Catalog {
                 return rebuild_if(self.toggle_menu_overlay(
                     self.menu_open,
                     (!self.menu_open).then_some(OverlayKind::Menu),
+                    cx.focused_key,
+                    &mut *cx.arena,
                 ));
             }
             "Rename" | "Duplicate" | "Delete" => {
                 if self.menu_open {
                     self.menu_open = false;
-                    self.overlays.close_top();
+                    let _ = self.overlays.close_top_restoring(&mut *cx.arena);
                 }
                 self.show_toast(label);
             }
@@ -164,24 +172,34 @@ impl Catalog {
     }
 
     /// Opens or closes the menu overlay while keeping the stack in step.
-    fn toggle_menu_overlay(&mut self, open: bool, close: Option<OverlayKind>) -> bool {
+    fn toggle_menu_overlay(
+        &mut self,
+        open: bool,
+        close: Option<OverlayKind>,
+        trigger: Option<NodeKey>,
+        arena: &mut Arena,
+    ) -> bool {
         if let Some(kind) = close
             && self.overlays.top_kind() == Some(kind)
         {
-            self.overlays.close_top();
+            let _ = self.overlays.close_top_restoring(arena);
         }
         if open {
-            self.overlays.open_menu();
+            if let Some(trigger) = trigger {
+                self.overlays.open_menu_for(trigger);
+            } else {
+                self.overlays.open_menu();
+            }
         }
         true
     }
 
     /// Dismisses the top overlay on `Escape`, which a toast deliberately ignores.
-    pub(super) fn escape_overlay(&mut self) -> Update {
+    pub(super) fn escape_overlay(&mut self, arena: &mut Arena) -> Update {
         let Some(kind) = self.overlays.top_kind() else {
             return Update::None;
         };
-        if !self.overlays.handle_escape() {
+        if !self.overlays.handle_escape_restoring(arena) {
             return Update::None;
         }
         match kind {

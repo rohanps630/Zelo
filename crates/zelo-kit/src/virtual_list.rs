@@ -120,6 +120,29 @@ impl VirtualList {
         self.clamp();
     }
 
+    /// Scrolls the minimum amount needed to make row `index` visible.
+    ///
+    /// Unlike [`VirtualList::scroll_to_index`], a row already on screen keeps
+    /// the current offset, so keyboard traversal does not jump between rows.
+    pub fn scroll_into_view(&mut self, index: usize) -> bool {
+        if index >= self.item_count {
+            return false;
+        }
+        let top = self.item_height * index as f32;
+        let bottom = top + self.item_height;
+        let viewport_bottom = self.offset + self.viewport_height;
+        let target = if top < self.offset {
+            top
+        } else if bottom > viewport_bottom {
+            bottom - self.viewport_height
+        } else {
+            return false;
+        };
+        let before = self.offset;
+        self.scroll_to_offset(target);
+        self.offset != before
+    }
+
     fn clamp(&mut self) {
         self.offset = self.offset.clamp(0.0, self.max_scroll());
         if !self.offset.is_finite() {
@@ -273,6 +296,26 @@ mod tests {
         assert!(list.mounted_count() <= 32);
         assert_eq!(list.lead_offset(), -40.0);
         assert!(list.trailing_height() > 0.0);
+    }
+
+    #[test]
+    fn scroll_into_view_keeps_visible_rows_and_moves_hidden_ones() {
+        let mut list = VirtualList::new(1_000, 30.0);
+        list.set_viewport_height(300.0);
+
+        // Rows 2..8 fit the 300px viewport; nothing should move.
+        assert!(!list.scroll_into_view(4));
+        assert_eq!(list.offset(), 0.0);
+
+        // Row 20 starts at 600px, below the fold: scroll by one row height.
+        assert!(list.scroll_into_view(20));
+        assert_eq!(list.offset(), 330.0);
+        assert!(!list.scroll_into_view(20));
+
+        // A row above the viewport scrolls back up.
+        assert!(list.scroll_into_view(2));
+        assert_eq!(list.offset(), 60.0);
+        assert!(!list.scroll_into_view(1_000));
     }
 
     #[test]

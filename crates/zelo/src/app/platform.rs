@@ -1,8 +1,10 @@
 //! Platform adapters: winit events, frames, titles, IME anchors, and AccessKit.
 
+use std::time::Instant;
+
 use accesskit::ActionRequest;
 
-use super::{App, AppEvent, Runtime};
+use super::{App, AppEvent, Runtime, Update};
 use zelo_core::{Arena, KeyChord, NodeId, Rect, SemanticRole, caret_rect};
 use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent, WakeCallback};
 
@@ -27,7 +29,23 @@ impl<A: App> PlatformApp for Runtime<A> {
                 self.apply(update)
             }
             PlatformEvent::PointerDown { button, position } => {
-                let update = self.dispatch(AppEvent::PointerDown { button, position });
+                let context = if button == zelo_platform::PointerButton::Secondary {
+                    zelo_core::hit_interactive_key(self.arena(), position).map(|(key, node)| {
+                        AppEvent::ContextMenu {
+                            position,
+                            key,
+                            node,
+                        }
+                    })
+                } else {
+                    None
+                };
+                let mut update = self.dispatch(AppEvent::PointerDown { button, position });
+                if let Some(event) = context
+                    && self.dispatch(event) == Update::Rebuild
+                {
+                    update = Update::Rebuild;
+                }
                 self.apply(update)
             }
             PlatformEvent::PointerUp { button, position } => {
@@ -59,6 +77,15 @@ impl<A: App> PlatformApp for Runtime<A> {
                 self.apply(update)
             }
             PlatformEvent::Wakeup => self.drain_wakeups(),
+            PlatformEvent::TimerFired => self.fire_due_timers(),
+            PlatformEvent::ThemeChanged(dark) => {
+                let update = self.dispatch(AppEvent::ThemeChanged(dark));
+                self.apply(update)
+            }
+            PlatformEvent::FileDropped(path) => {
+                let update = self.dispatch(AppEvent::FileDropped(path));
+                self.apply(update)
+            }
             PlatformEvent::CloseRequested => false,
         };
         handled || self.needs_redraw || self.motion.is_active()
@@ -97,6 +124,10 @@ impl<A: App> PlatformApp for Runtime<A> {
         self.needs_redraw
             || self.motion.is_active()
             || !self.arena().iter().all(|(_, node)| node.dirty.is_empty())
+    }
+
+    fn next_timer_deadline(&self) -> Option<Instant> {
+        Runtime::next_timer_deadline(self)
     }
 
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {

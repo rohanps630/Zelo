@@ -1,7 +1,7 @@
 //! Top-layer overlay stack with click-outside dismissal and keyboard focus trapping.
 
 use zelo_core::{
-    Arena, NodeId, PhaseError, Point, focus_next, hit_test, next_focusable, set_focus,
+    Arena, NodeId, NodeKey, PhaseError, Point, focus_next, hit_test, next_focusable, set_focus,
 };
 
 use crate::El;
@@ -21,6 +21,8 @@ struct OverlayState {
     trap_focus: bool,
     dismiss_on_escape: bool,
     node: Option<NodeId>,
+    /// Control that opened this layer; focus returns here when it closes.
+    trigger: Option<NodeKey>,
 }
 
 /// Stack of top-layer overlays (dialogs, menus, toasts) painted above the base tree.
@@ -30,6 +32,8 @@ struct OverlayState {
 #[derive(Debug, Default)]
 pub struct OverlayHost {
     stack: Vec<OverlayState>,
+    /// Trigger of the most recently closed overlay, for focus restoration.
+    last_closed: Option<NodeKey>,
 }
 
 impl OverlayHost {
@@ -40,37 +44,75 @@ impl OverlayHost {
 
     /// Pushes a modal dialog that traps focus and closes on click-outside/Escape.
     pub fn open_dialog(&mut self) {
-        self.push(OverlayKind::Dialog, true, true, true);
+        self.push(OverlayKind::Dialog, true, true, true, None);
+    }
+
+    /// Pushes a dialog that returns focus to `trigger` when it closes.
+    pub fn open_dialog_for(&mut self, trigger: NodeKey) {
+        self.push(OverlayKind::Dialog, true, true, true, Some(trigger));
     }
 
     /// Pushes a menu/dropdown that dismisses on click-outside and Escape.
     pub fn open_menu(&mut self) {
-        self.push(OverlayKind::Menu, true, false, true);
+        self.push(OverlayKind::Menu, true, false, true, None);
+    }
+
+    /// Pushes a menu that returns focus to `trigger` when it closes.
+    pub fn open_menu_for(&mut self, trigger: NodeKey) {
+        self.push(OverlayKind::Menu, true, false, true, Some(trigger));
     }
 
     /// Pushes a non-interactive toast that stays until dismissed by the app.
     pub fn open_toast(&mut self) {
-        self.push(OverlayKind::Toast, false, false, false);
+        self.push(OverlayKind::Toast, false, false, false, None);
     }
 
-    fn push(&mut self, kind: OverlayKind, outside: bool, trap: bool, escape: bool) {
+    fn push(
+        &mut self,
+        kind: OverlayKind,
+        outside: bool,
+        trap: bool,
+        escape: bool,
+        trigger: Option<NodeKey>,
+    ) {
         self.stack.push(OverlayState {
             kind,
             dismiss_on_click_outside: outside,
             trap_focus: trap,
             dismiss_on_escape: escape,
             node: None,
+            trigger,
         });
     }
 
     /// Closes the top overlay, returning `true` if one was open.
     pub fn close_top(&mut self) -> bool {
-        self.stack.pop().is_some()
+        let closed = self.stack.pop();
+        self.last_closed = closed.as_ref().and_then(|state| state.trigger);
+        closed.is_some()
+    }
+
+    /// Closes the top overlay and restores focus to the control that opened it.
+    pub fn close_top_restoring(&mut self, arena: &mut Arena) -> bool {
+        let closed = self.close_top();
+        if closed {
+            let _ = restore_trigger_focus(arena, self.last_closed);
+            self.last_closed = None;
+        }
+        closed
     }
 
     /// Closes every overlay.
     pub fn close_all(&mut self) {
         self.stack.clear();
+    }
+
+    /// Restores focus to the trigger of the top overlay, if it has one.
+    pub fn restore_focus(&self, arena: &mut Arena) -> bool {
+        self.stack
+            .last()
+            .and_then(|state| state.trigger)
+            .is_some_and(|key| restore_trigger_focus(arena, Some(key)))
     }
 
     #[must_use]
@@ -106,9 +148,21 @@ impl OverlayHost {
             .last()
             .is_some_and(|state| state.dismiss_on_escape)
         {
-            return self.stack.pop().is_some();
+            let closed = self.stack.pop();
+            self.last_closed = closed.as_ref().and_then(|state| state.trigger);
+            return closed.is_some();
         }
         false
+    }
+
+    /// Escape that also returns focus to the overlay's trigger.
+    pub fn handle_escape_restoring(&mut self, arena: &mut Arena) -> bool {
+        let closed = self.handle_escape();
+        if closed {
+            let _ = restore_trigger_focus(arena, self.last_closed);
+            self.last_closed = None;
+        }
+        closed
     }
 
     /// Node id of the top overlay after mounting.
@@ -185,6 +239,18 @@ impl OverlayHost {
     }
 }
 
+/// Focuses the still-mounted control carrying `key`, if any.
+fn restore_trigger_focus(arena: &mut Arena, key: Option<NodeKey>) -> bool {
+    let Some(key) = key else {
+        return false;
+    };
+    let target = arena
+        .iter()
+        .find(|(_, node)| node.key == Some(key) && node.visible && node.focusable && !node.disabled)
+        .map(|(id, _)| id);
+    target.is_some() && set_focus(arena, target).is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +317,32 @@ mod tests {
 
         assert!(overlays.handle_escape());
         assert!(!overlays.is_open());
+        Ok(())
+    }
+
+    #[test]
+    fn closing_an_overlay_restores_focus_to_its_trigger() -> Result<(), PhaseError> {
+        use zelo_core::NodeKey;
+
+        let (mut arena, root, button) = page()?;
+        let key = NodeKey::of("open-overlay");
+        if let Some(node) = arena.get_mut(button)? {
+            node.key = Some(key);
+        }
+        set_focus(&mut arena, Some(button))?;
+
+        let mut overlays = OverlayHost::new();
+        overlays.open_dialog_for(key);
+        let mounted = overlays.mount_into(&mut arena, root, |_| {
+            Some(col().overlay().child(crate::button("OK")))
+        })?;
+        assert_eq!(mounted, 1);
+
+        // Focus moves into the modal and is lost when it closes; the host puts
+        // it back on the exact control that opened the layer.
+        set_focus(&mut arena, None)?;
+        assert!(overlays.close_top_restoring(&mut arena));
+        assert_eq!(arena.focused(), Some(button));
         Ok(())
     }
 

@@ -6,6 +6,7 @@ mod keyboard;
 mod platform;
 mod reconcile;
 mod runtime;
+mod timers;
 mod wakeup;
 
 #[cfg(test)]
@@ -15,6 +16,8 @@ pub use cx::Cx;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
 pub use wakeup::{WakeupSender, WorkerMessage};
+
+use std::path::PathBuf;
 
 use zelo_core::{
     ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, NodeKey, Point, Size,
@@ -75,6 +78,16 @@ pub enum AppEvent {
         node: NodeId,
         key: NodeKey,
         label: Option<String>,
+    },
+    /// The OS switched between light and dark appearance.
+    ThemeChanged(bool),
+    /// A file was dropped onto the window; the path is the first dropped file.
+    FileDropped(PathBuf),
+    /// A secondary pointer press on an interactive control.
+    ContextMenu {
+        position: Point,
+        key: NodeKey,
+        node: NodeId,
     },
 }
 

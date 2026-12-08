@@ -76,3 +76,13 @@
 - [x] Split `zelo-cpu` and `zelo-paint` into focused modules so every source file stays under the 550-line ratchet; Clippy perf lint clean
 - [x] `v0.3.0` release: workspace version bumped, `README.md`/`CHANGELOG.md`/`ARCHITECTURE.md`/`docs` synced to the code
 - [x] Exit gate: `./run check` green, lean `--no-default-features` build clean, and `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings` clean
+
+## Phase 10 — v0.3.1 Ergonomics, Timers & Animation
+- [x] `El::action(ActionId)` declarative typed routing to `App::on_action`
+- [x] Overlay focus restoration to the trigger `NodeKey` on close (Dialog/Menu/Select)
+- [x] `ScrollState::scroll_into_view` + `VirtualList::scroll_into_view`, applied on keyboard `Tab`
+- [x] Zero-idle-CPU timers: `Cx::after`, `PlatformApp::next_timer_deadline` → `WaitUntil`, deterministic `Runtime::advance_timers`
+- [x] OS events: `ThemeChanged`, `FileDropped`, right-click `ContextMenu`
+- [x] Single-line `TextEdit` horizontal scrolling keeps the caret visible
+- [ ] Transform-only `Node::offset`/`opacity` + `El::offset`/`El::opacity` (Batch 2)
+- [ ] Timed `Easing` + `TweenTrack` + reduced-motion registry (Batch 2)

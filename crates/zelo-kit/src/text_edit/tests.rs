@@ -2,6 +2,28 @@ use super::*;
 use zelo_core::Rect;
 
 #[test]
+fn single_line_scrolling_keeps_the_caret_inside_the_well() {
+    let mut edit = TextEdit::single_line().with_font_size(20.0);
+    edit.insert("a long value that will not fit");
+
+    // The caret is far past the 100px content box, so the field shifts.
+    edit.scroll_caret_into_view(100.0);
+    assert!(edit.scroll_x() > 0.0);
+    assert_eq!(edit.caret_offset_x(), 30.0 * 20.0 * 0.55);
+    assert!(edit.scroll_x() <= edit.caret_offset_x());
+
+    // Moving back to the start scrolls the well back to zero.
+    edit.move_line_start(false);
+    edit.scroll_caret_into_view(100.0);
+    assert_eq!(edit.scroll_x(), 0.0);
+
+    // Multiline text wraps and never scrolls horizontally.
+    let mut area = TextEdit::multiline().with_text("line one\nline two");
+    area.scroll_caret_into_view(10.0);
+    assert_eq!(area.scroll_x(), 0.0);
+}
+
+#[test]
 fn multibyte_editing_never_splits_a_boundary() {
     let mut edit = TextEdit::single_line().with_text("héllo wörld 🎉");
     assert_eq!(edit.cursor(), "héllo wörld 🎉".len());

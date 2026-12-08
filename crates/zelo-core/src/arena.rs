@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
+use crate::action::ActionId;
 use crate::geometry::{BoxShadow, Color, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
@@ -84,6 +85,8 @@ pub struct Node {
     pub numeric: Option<NumericValue>,
     /// Expanded state of a disclosure or menu trigger.
     pub expanded: Option<bool>,
+    /// Declarative action dispatched to `App::on_action` when this node activates.
+    pub action: Option<ActionId>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -133,6 +136,7 @@ impl Default for Node {
             checked: None,
             numeric: None,
             expanded: None,
+            action: None,
             label: None,
             text: None,
             font_size: 14.0,

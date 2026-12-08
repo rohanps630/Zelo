@@ -202,6 +202,25 @@ impl ScrollState {
         self.offset != before
     }
 
+    /// Scrolls just enough to make the band `[top, bottom)` fully visible.
+    ///
+    /// Returns `true` when the offset changed. A band already inside the
+    /// viewport is left alone, so repeated Tab presses do not jitter scrolling.
+    pub fn scroll_into_view(&mut self, top: f32, bottom: f32) -> bool {
+        if !bottom.is_finite() || !top.is_finite() || bottom <= top {
+            return false;
+        }
+        let viewport_bottom = self.offset + self.viewport_height;
+        let target = if top < self.offset {
+            top
+        } else if bottom > viewport_bottom {
+            bottom - self.viewport_height
+        } else {
+            return false;
+        };
+        self.scroll_to(target)
+    }
+
     /// Pins the top of the content to the top of the viewport.
     pub fn scroll_to_start(&mut self) -> bool {
         self.scroll_to(0.0)
@@ -261,6 +280,25 @@ mod tests {
         assert_eq!(state.offset(), 400.0);
         state.set_content_height(f32::INFINITY);
         assert_eq!(state.content_height(), 900.0);
+    }
+
+    #[test]
+    fn scroll_into_view_moves_only_when_a_band_is_outside() {
+        let mut state = ScrollState::new(1000.0).with_viewport(200.0);
+
+        // A fully visible band is left where it is.
+        assert!(!state.scroll_into_view(50.0, 150.0));
+        assert_eq!(state.offset(), 0.0);
+
+        // A band below the fold scrolls by the minimum amount.
+        assert!(state.scroll_into_view(240.0, 280.0));
+        assert_eq!(state.offset(), 80.0);
+        assert!(!state.scroll_into_view(100.0, 200.0));
+
+        // A band above the current viewport scrolls back up.
+        assert!(state.scroll_into_view(10.0, 40.0));
+        assert_eq!(state.offset(), 10.0);
+        assert!(!state.scroll_into_view(10.0, 40.0));
     }
 
     #[test]

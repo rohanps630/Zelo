@@ -37,6 +37,8 @@ pub struct TextEdit {
     preedit: Option<String>,
     preedit_cursor: Option<(usize, usize)>,
     font_size: f32,
+    /// Horizontal shift applied so the caret of a single-line field stays visible.
+    scroll_x: f32,
     /// A press started a selection that pointer movement keeps extending.
     dragging: bool,
 }
@@ -56,6 +58,7 @@ impl TextEdit {
             preedit: None,
             preedit_cursor: None,
             font_size: 14.0,
+            scroll_x: 0.0,
             dragging: false,
         }
     }
@@ -104,6 +107,43 @@ impl TextEdit {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
+    }
+
+    /// Approximate horizontal caret position in logical pixels.
+    ///
+    /// The exact advance needs a shaping engine, which views do not own; the
+    /// 0.55em approximation is only used to decide whether to shift the well.
+    #[must_use]
+    pub fn caret_offset_x(&self) -> f32 {
+        let caret = self.cursor.min(self.text.len());
+        let chars = self
+            .text
+            .char_indices()
+            .take_while(|(index, _)| *index < caret)
+            .count();
+        chars as f32 * self.font_size * 0.55
+    }
+
+    /// Current horizontal shift of a single-line field, in logical pixels.
+    #[must_use]
+    pub fn scroll_x(&self) -> f32 {
+        self.scroll_x
+    }
+
+    /// Shifts a single-line field just enough to keep the caret visible.
+    ///
+    /// Multiline fields wrap, so they never scroll horizontally.
+    pub fn scroll_caret_into_view(&mut self, content_width: f32) {
+        if self.multiline || !content_width.is_finite() || content_width <= 0.0 {
+            return;
+        }
+        let caret = self.caret_offset_x();
+        if caret > self.scroll_x + content_width {
+            self.scroll_x = caret - content_width;
+        } else if caret < self.scroll_x {
+            self.scroll_x = caret;
+        }
+        self.scroll_x = self.scroll_x.max(0.0);
     }
 
     #[must_use]

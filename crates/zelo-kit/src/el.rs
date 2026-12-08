@@ -3,9 +3,10 @@
 use std::hash::Hash;
 
 use zelo_core::{
-    AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection, FlexWrap,
-    FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node,
-    NodeId, NodeKey, NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
+    ActionId, AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection,
+    FlexWrap, FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset,
+    JustifyContent, Node, NodeId, NodeKey, NumericValue, Overflow, PhaseError, Position,
+    SemanticRole, TextAlign,
 };
 
 pub use crate::style::Style;
@@ -101,6 +102,13 @@ impl El {
     #[must_use]
     pub fn px(mut self, horizontal: f32, vertical: f32) -> Self {
         self.node.layout.padding = Edges::xy(horizontal, vertical);
+        self
+    }
+
+    /// Sets each padding edge independently (used for text-field scrolling).
+    #[must_use]
+    pub fn padding(mut self, padding: Edges) -> Self {
+        self.node.layout.padding = padding;
         self
     }
 
@@ -433,6 +441,16 @@ impl El {
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.node.label = Some(label.into());
+        self
+    }
+
+    /// Routes activation of this control to `App::on_action(action, cx)`.
+    ///
+    /// A view declares its intent next to the widget; the app owns the reducer,
+    /// so no `match label.as_str()` is needed for typed commands.
+    #[must_use]
+    pub fn action(mut self, action: ActionId) -> Self {
+        self.node.action = Some(action);
         self
     }
 

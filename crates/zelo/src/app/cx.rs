@@ -5,6 +5,7 @@
 //! `cx.state_of("Primary")` rather than a hand-written state struct.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use zelo_core::{
     Arena, EntityStore, ImageId, ImageStore, Keymap, NodeId, NodeKey, Point, Rect, Size,
@@ -15,6 +16,7 @@ use zelo_kit::InteractionState;
 use zelo_platform::Clipboard;
 
 use super::WakeupSender;
+use super::timers::TimerQueue;
 
 /// Borrowed access to the retained state available while building a view.
 pub struct Cx<'a> {
@@ -44,6 +46,8 @@ pub struct Cx<'a> {
     pub pressed_key: Option<NodeKey>,
     /// Click count of the current press: `2` is a double click.
     pub clicks: u32,
+    /// Deferred message queue; apps schedule through [`Cx::after`].
+    pub(super) timers: &'a mut TimerQueue,
     pub viewport: Size,
     pub scale_factor: f32,
 }
@@ -65,6 +69,14 @@ impl std::fmt::Debug for Cx<'_> {
 }
 
 impl Cx<'_> {
+    /// Delivers a typed message to `App::on_message` after `delay`.
+    ///
+    /// The native loop sleeps until the earliest deadline instead of polling;
+    /// a headless run advances timers explicitly with `Runtime::advance_timers`.
+    pub fn after<T: Send + 'static>(&mut self, delay: Duration, message: T) {
+        self.timers.after(delay, Box::new(message));
+    }
+
     /// Cloneable, `Send + Sync` wakeup handle for background threads or async tasks.
     #[must_use]
     pub fn wakeup_sender(&self) -> WakeupSender {

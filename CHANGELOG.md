@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.1
+
+Desktop ergonomics: declarative typed actions, deterministic timers, overlay
+focus restoration, scroll-into-view on Tab, and OS theme/drop/context events.
+The workspace version moves from `0.3.0` to `0.3.1`; the MSRV stays Rust 1.88.
+
+### Added
+
+- `El::action(ActionId)`: activating a control also routes its typed action to
+  `App::on_action(action, cx)` — the same reducer the keymap uses — so a view
+  declares commands next to the widget instead of matching on label strings.
+- `Cx::after(duration, message)`: a zero-idle-CPU timer queue. The native loop
+  sleeps until `PlatformApp::next_timer_deadline()` (`ControlFlow::WaitUntil`)
+  and delivers fired messages through `App::on_message`; headless runs advance
+  time deterministically with `Runtime::advance_timers(Duration)`.
+- `PlatformEvent::ThemeChanged(bool)` → `AppEvent::ThemeChanged(bool)` and
+  `PlatformEvent::FileDropped(PathBuf)` → `AppEvent::FileDropped(PathBuf)` from
+  the `winit` adapter, plus right-click `AppEvent::ContextMenu { position, key, node }`.
+- `ScrollState::scroll_into_view(top, bottom)` and
+  `VirtualList::scroll_into_view(index)`: minimal scroll adjustments, applied
+  automatically on keyboard `Tab` so the focused control stays visible.
+- Overlay focus restoration: `OverlayHost::open_dialog_for` / `open_menu_for`
+  record the trigger `NodeKey`; closing on Escape, click-outside, or a command
+  returns focus to it. The catalog wires every trigger through.
+- Single-line `TextEdit` horizontal scrolling (`scroll_caret_into_view`): a long
+  value shifts the well so the caret never leaves the visible box.
+
 ## 0.3.0
 
 The window-wide demo gallery becomes a CPUI-style component catalog: a resizable

@@ -142,5 +142,8 @@ impl Catalog {
         if field == Field::Filter {
             self.sidebar_scroll.scroll_to_start();
         }
+        // A long single-line value shifts its well so the caret stays visible.
+        let width = if field == Field::Filter { 220.0 } else { 260.0 };
+        self.field(field).scroll_caret_into_view(width);
     }
 }

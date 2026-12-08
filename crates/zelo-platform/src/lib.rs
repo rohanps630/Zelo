@@ -6,7 +6,9 @@ pub mod dialogs;
 pub mod input_map;
 pub mod winit_backend;
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use thiserror::Error;
 use zelo_core::{Point, Rect, Size};
@@ -110,6 +112,12 @@ pub enum PlatformEvent {
     FocusChanged(bool),
     /// Dispatched when a background worker wakes the sleeping event loop.
     Wakeup,
+    /// A scheduled timer reached its deadline; the app advances its timer queue.
+    TimerFired,
+    /// The OS switched between light (`false`) and dark (`true`) appearance.
+    ThemeChanged(bool),
+    /// A file was dropped onto the window.
+    FileDropped(PathBuf),
     CloseRequested,
 }
 
@@ -147,6 +155,13 @@ pub trait PlatformApp {
     /// True while springs or transitions still need paced animation frames.
     fn wants_animation(&self) -> bool {
         false
+    }
+
+    /// Earliest timer deadline the loop should wake for, if any.
+    ///
+    /// Returning [`None`] lets the loop block on input with zero idle CPU.
+    fn next_timer_deadline(&self) -> Option<Instant> {
+        None
     }
 
     /// Full AccessKit tree, requested only once assistive technology activates.

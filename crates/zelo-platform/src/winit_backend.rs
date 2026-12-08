@@ -358,6 +358,13 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                 WindowEvent::Focused(focused) => {
                     events.push(PlatformEvent::FocusChanged(*focused));
                 }
+                WindowEvent::ThemeChanged(theme) => {
+                    use winit::window::Theme;
+                    events.push(PlatformEvent::ThemeChanged(matches!(theme, Theme::Dark)));
+                }
+                WindowEvent::DroppedFile(path) => {
+                    events.push(PlatformEvent::FileDropped(path.clone()));
+                }
                 _ => {}
             }
         }
@@ -412,16 +419,32 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // Idle costs 0% CPU: block on input and only pace frames while animating.
+        // Idle costs 0% CPU: block on input, pace frames only while animating,
+        // and wake at the earliest timer deadline instead of polling.
+        let now = std::time::Instant::now();
+        if self
+            .app
+            .next_timer_deadline()
+            .is_some_and(|deadline| deadline <= now)
+            && self.app.on_event(PlatformEvent::TimerFired)
+            && let Some(active) = self.active.as_mut()
+        {
+            active.request_redraw();
+        }
+
+        let mut wake: Option<std::time::Instant> = None;
         if self.app.wants_animation() {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(
-                std::time::Instant::now() + ANIMATION_FRAME,
-            ));
+            wake = Some(now + ANIMATION_FRAME);
             if let Some(active) = self.active.as_mut() {
                 active.request_redraw();
             }
-        } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+        if let Some(deadline) = self.app.next_timer_deadline() {
+            wake = Some(wake.map_or(deadline, |current| current.min(deadline)));
+        }
+        match wake {
+            Some(when) => event_loop.set_control_flow(ControlFlow::WaitUntil(when)),
+            None => event_loop.set_control_flow(ControlFlow::Wait),
         }
         if self.drain_access_actions()
             && let Some(active) = self.active.as_mut()

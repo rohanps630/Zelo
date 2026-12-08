@@ -16,7 +16,9 @@ use crate::app::{AppEvent, Cx, Update};
 impl Catalog {
     pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
         match event.clone() {
-            AppEvent::KeyDown { key } if key.key == Key::Escape => self.escape_overlay(),
+            AppEvent::KeyDown { key } if key.key == Key::Escape => {
+                self.escape_overlay(&mut *cx.arena)
+            }
             AppEvent::Activate {
                 node,
                 label: Some(label),
@@ -103,7 +105,7 @@ impl Catalog {
         if on_scrim {
             self.dialog_open = false;
             if self.overlays.top_kind() == Some(OverlayKind::Dialog) {
-                self.overlays.close_top();
+                let _ = self.overlays.close_top_restoring(&mut *cx.arena);
             }
             return Update::Rebuild;
         }

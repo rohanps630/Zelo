@@ -10,6 +10,7 @@ use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{Interaction, cursor_at};
 use super::reconcile::{ReconcileStats, reconcile};
+use super::timers::TimerQueue;
 use super::wakeup::WakeupQueue;
 use super::{App, AppEvent, Cx, Update, WakeupSender};
 
@@ -36,13 +37,14 @@ pub struct Runtime<A: App> {
     clipboard: Clipboard,
     pub(super) cursor_icon: CursorIcon,
     pub(super) wakeups: WakeupQueue,
+    pub(super) timers: TimerQueue,
     viewport: Size,
     scale_factor: f32,
     root: Option<NodeId>,
     root_key: Option<NodeKey>,
     last_stats: ReconcileStats,
     interaction: Interaction,
-    last_tick: Option<std::time::Instant>,
+    pub(super) last_tick: Option<std::time::Instant>,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
     pub(super) surface_valid: bool,
@@ -86,6 +88,7 @@ impl<A: App> Runtime<A> {
             clipboard: Clipboard::new(),
             cursor_icon: CursorIcon::Default,
             wakeups: WakeupQueue::new(),
+            timers: TimerQueue::new(),
             viewport,
             scale_factor,
             root: None,
@@ -456,9 +459,8 @@ impl<A: App> Runtime<A> {
             )
         {
             let label = target.label.clone();
-            let act =
-                self.with_cx(|app, cx| app.on_event(AppEvent::Activate { node, key, label }, cx));
-            if act == Update::Rebuild {
+            let act = self.activate_with_action(node, key, label);
+            if act {
                 update = Update::Rebuild;
             }
         }
@@ -477,7 +479,7 @@ impl<A: App> Runtime<A> {
     }
 
     /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
-    fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
+    pub(super) fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
         let focused_label = self.focused_label();
         let focused_key = self.focused_key();
         let wakeup = self.wakeups.sender();
@@ -497,6 +499,7 @@ impl<A: App> Runtime<A> {
             pressed_label: self.interaction.pressed_label().map(str::to_owned),
             pressed_key: self.interaction.pressed().map(|target| target.key),
             clicks: self.interaction.clicks(),
+            timers: &mut self.timers,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };

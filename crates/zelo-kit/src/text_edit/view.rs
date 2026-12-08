@@ -82,7 +82,12 @@ impl TextEdit {
             .border(border_w, border_color)
             .radius(theme.radius_sm)
             .overflow(Overflow::Hidden)
-            .px(PADDING.left, PADDING.top)
+            .padding(Edges {
+                left: PADDING.left - self.scroll_x,
+                right: PADDING.right + self.scroll_x,
+                top: PADDING.top,
+                bottom: PADDING.bottom,
+            })
             .h(height)
             .selection(selection_or_caret)
             .text_display(self.display_text())

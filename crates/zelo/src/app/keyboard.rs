@@ -7,9 +7,12 @@
 //!
 //! [`SemanticRole::Dialog`]: zelo_core::SemanticRole::Dialog
 
-use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole, focus_next, focus_prev};
+use zelo_core::{
+    Arena, DirtyFlags, Key, KeyChord, NodeId, Overflow, Position, SemanticRole, focus_next,
+    focus_prev,
+};
 
-use super::{App, AppEvent, Runtime};
+use super::{App, AppEvent, Runtime, Update};
 
 /// Scope that traps `Tab`: the first visible dialog, else the view root.
 ///
@@ -93,8 +96,69 @@ impl<A: App> Runtime<A> {
         if moved {
             self.needs_rebuild = true;
             self.needs_redraw = true;
+            self.scroll_focused_into_view();
         }
         moved
+    }
+
+    /// Keeps the newly focused control inside every clipping ancestor.
+    ///
+    /// Focus traversal owns this adjustment so a view never hand-computes how
+    /// far a scroll layer must shift to reveal the focused row.
+    fn scroll_focused_into_view(&mut self) {
+        let Some(focused) = self.arena.focused() else {
+            return;
+        };
+        let Some(bounds) = self.arena.get(focused).map(|node| node.bounds) else {
+            return;
+        };
+        let mut ancestors = Vec::new();
+        let mut cursor = self.arena.get(focused).and_then(|node| node.parent);
+        while let Some(id) = cursor {
+            ancestors.push(id);
+            cursor = self.arena.get(id).and_then(|node| node.parent);
+        }
+        for id in ancestors {
+            let Some(node) = self.arena.get(id) else {
+                continue;
+            };
+            if node.bounds.is_empty()
+                || !matches!(
+                    node.layout.overflow,
+                    Overflow::Hidden | Overflow::Clip | Overflow::Scroll
+                )
+            {
+                continue;
+            }
+            let clip = node.bounds;
+            let shift = if bounds.y < clip.y {
+                clip.y - bounds.y
+            } else if bounds.bottom() > clip.bottom() {
+                clip.bottom() - bounds.bottom()
+            } else {
+                0.0
+            };
+            if shift == 0.0 {
+                continue;
+            }
+            let children = node.children.clone();
+            for child in children {
+                let Some(layer) = self.arena.get(child) else {
+                    continue;
+                };
+                if layer.layout.position != Position::Absolute {
+                    continue;
+                }
+                let top = layer.layout.inset.top.unwrap_or(0.0) + shift;
+                if let Ok(Some(layer)) = self.arena.get_mut(child) {
+                    layer.layout.inset.top = Some(top);
+                }
+                let _ = self
+                    .arena
+                    .mark_dirty(child, DirtyFlags::LAYOUT.union(DirtyFlags::PAINT));
+                break;
+            }
+        }
     }
 
     /// Moves focus to `node` when assistive technology requests `Action::Focus`.
@@ -131,8 +195,27 @@ impl<A: App> Runtime<A> {
         let Some(key) = target.key else {
             return false;
         };
-        let label = target.label.clone();
-        let update = self.dispatch(AppEvent::Activate { node, key, label });
+        self.activate_with_action(node, key, target.label.clone())
+    }
+
+    /// Runs the activation path, then routes a declarative [`ActionId`] if set.
+    ///
+    /// Both paths stay available: `AppEvent::Activate` carries the identity of
+    /// what was pressed, while `.action(id)` delivers the typed command to the
+    /// same `App::on_action` the keymap uses.
+    pub(crate) fn activate_with_action(
+        &mut self,
+        node: NodeId,
+        key: zelo_core::NodeKey,
+        label: Option<String>,
+    ) -> bool {
+        let action = self.arena.get(node).and_then(|target| target.action);
+        let mut update = self.dispatch(AppEvent::Activate { node, key, label });
+        if let Some(action) = action
+            && self.dispatch_action(action) == Update::Rebuild
+        {
+            update = Update::Rebuild;
+        }
         self.apply(update)
     }
 }
