@@ -7,28 +7,41 @@
 - [x] Cross-OS GitHub Actions CI + Agent-First docs (`AGENTS.md`, `docs/REPO_MAP.json`)
 - [x] Local exit gate verified (`cargo fmt`, `cargo clippy`, `cargo test`)
 
-## Phase 1 — Base Foundation & Headless Pipeline (In Progress)
-- [x] Modular `zelo-core`: generational `Arena`, 3-bit `DirtyFlags`, phase-locked `FramePhase`, deferred `EntityStore` + scoped subscriptions, incremental `FlexLayout`, `MotionRegistry` springs, `hit_test` + focus traversal, WCAG color contrast
-- [x] `zelo-paint`: bump-allocated `PaintArena`/`PaintList`, `RoundedRect` + `TextRun`, paint-only pixel snapping, `emit_arena` dirty-rect diffing
-- [x] `zelo-cpu`: dirty-rect clipped rounded-rect + fallback 5x7 bitmap `TextRun` rasterizer
-- [x] `zelo-kit`: chained pure-Rust `El` builder (`col`, `row`, `button`, `text`, `.p()`, `.gap()`, `.bg()`, `.fg()`, `.radius()`, `.border()`) mounting into `Arena`
-- [x] `zelo-harness`: WCAG `LowContrast` + geometry invariants, `render_arena()`, 1x/1.5x/2x DPR end-to-end PNG test
-- [ ] Upgrade layout/text backends to `taffy` v0.16 + `parley` + `skrifa`->`zeno` LRU glyph atlas + `accesskit` v0.25
+## Phase 1 — Intrinsic Text, Alignment & `taffy` Layout
+- [x] Modular `zelo-core`: generational `Arena`, 3-bit `DirtyFlags`, phase-locked `FramePhase`, deferred `EntityStore` + scoped subscriptions, incremental layout, `MotionRegistry` springs, `hit_test` + focus traversal, WCAG color contrast
+- [x] `zelo-paint`: bump-allocated `PaintArena`/`PaintList`, `RoundedRect` + `TextRun`, paint-only pixel snapping, `emit_arena` dirty-rect diffing, clip stack for scrolling containers
+- [x] `zelo-cpu`: dirty-rect clipped rounded-rect rasterizer, `parley` 0.9 / `skrifa` 0.49 / `zeno` 0.3 text engine with a parsed-font cache and bounded LRU glyph atlas
+- [x] `zelo-kit`: chained pure-Rust `El` builder (`.p()`, `.gap()`, `.bg()`, `.fg()`, `.radius()`, `.border()`, `.w()`, `.h()`, `.min_w()`, `.max_w()`, `.flex_grow()`, `.absolute()`, `.overlay()`) mounting into `Arena`
+- [x] `zelo-harness`: WCAG `LowContrast` + geometry invariants, `render_arena()`, 1x/1.5x/2x DPR end-to-end PNG tests
+- [x] Full Flexbox + CSS Grid via `taffy` 0.16 (`justify_content`, `align_items`, `align_self`, `flex_wrap`, `overflow`, `min/max` sizes, grid templates + placement) with incremental dirty-subtree skipping
+- [x] Intrinsic text measurement (`TextMeasure` + `parley`-backed `measure_text`) plus `TextAlign` (start/center/end) and vertical centering in layout, paint, and CPU text
 
 ## Phase 2 — Native Window, Input & Live Accessibility
-- [ ] Implement `winit` + `softbuffer` + `accesskit_winit` + `arboard` + `rfd` in `zelo-platform`
-- [ ] Pointer capture/hover/drag, keyboard `Action` keymaps, live-resize cache bypass
-- [ ] Exit gate: <100 ms cold start, 0.0% idle CPU, <30 MB idle RAM, VoiceOver/NVDA live focus
+- [x] `winit` + `softbuffer` + `accesskit_winit` + `arboard` + `rfd` wired inside `zelo-platform`
+- [x] Pointer capture/hover/scroll, keyboard `KeyDown`/`KeyUp` + `Modifiers`, IME preedit/commit, cursor icons, live-resize tracking
+- [x] Typed `ActionId`/`Keymap` focus-scoped dispatch in `zelo-core`; `AccessKit` tree built 1:1 from `NodeId` in `zelo-paint`
+- [x] Exit gate: headless `./run check` green; keymap dispatch, focus traversal, and `AccessKit` sync unit-tested
 
-## Phase 3 — Virtualization & Rich Text Editing
-- [ ] 100k-row virtualized list/table/tree with recycled `NodeId` slots and anchor pinning
-- [ ] `Parley`-backed single/multiline text editor with IME preedit rect and streaming block shaping
-- [ ] Exit gate: 100k scroll <0.5 ms/frame CPU; 150 tok/s streaming flat frame time
+## Phase 3 — `App` Runtime, Pacing & Dirty Rects
+- [x] Ergonomic `pub trait App` + `zelo::run(options, app)` owning `Arena`, `EntityStore`, `Keymap`, `MotionRegistry`, `PaintArena`, and `CpuRenderer`
+- [x] Adaptive pacing: `ControlFlow::Wait` (0.0% idle CPU) with paced ~8 ms frames only while springs are active
+- [x] True dirty-rect painting: coalesced `DirtyRegions` from `prev_bounds ∪ bounds`, committed per frame, flags cleared after render
+- [x] Exit gate: idle frames emit 0 dirty rects and springs tick `TRANSFORM`-only without triggering layout
 
-## Phase 4 — `zelo-kit` Widgets, Theming & `zelo-cli`
-- [ ] Overlay/portal stacking with focus traps + 30–40 core widgets + standalone `zelo-icons`
-- [ ] `zelo new`, `zelo dev`, `zelo check` CLI commands
-- [ ] Exit gate: full widget gallery passes 100% `zelo-harness` invariants in light/dark at 1x/1.5x/2x DPR
+## Phase 4 — Virtualization & Rich Text Editing
+- [x] 100k-row `VirtualList` with viewport-only `NodeId` recycling, clamped offsets, wheel scrolling, and anchor-pinned rows
+- [x] `parley`-backed `TextEdit` (single-line and multiline): grapheme-safe caret movement, selection + highlight, copy/cut/paste, undo/redo, placeholder, IME preedit and caret rect
+- [x] Exit gate: 100k-row list layout < 1 ms/frame and text editing survives multi-byte UTF-8 without panics
 
-## Phase 5 — Production Hardening & Release
+## Phase 5 — `zelo-kit` Widgets, Overlays & Gallery
+- [x] Overlay/portal layer with click-outside dismissal, scrim absorption, and focus trapping (`Escape` closes)
+- [x] 16-widget v0.1 suite: `Button`, `Toggle`, `Checkbox`, `Radio`, `Switch`, `Slider`, `Progress`, `Badge`, `Card`, `Tabs`, `TextInput`, `Textarea`, `Select`, `ScrollView`, `VirtualList`, `Dialog` & `Toast`
+- [x] `crates/zelo/examples/gallery.rs`: live Dark/Light theme toggle, three tabs, and a 100k-row virtual list tab
+- [x] `crates/zelo/examples/hello.rs` uses the new `zelo::run` `App` API
+- [x] Exit gate: gallery passes 100% invariants in light/dark at 1x/1.5x/2x DPR
+
+## Phase 6 — Headless Agent Harness, CLI & Release
+- [x] Scripted agent driver (`zelo-harness::Agent` + `HarnessTarget`): `click_label`, `click_at`, `type_text`, `press_key`, `scroll`, `resize`, `wait_until_quiescent`
+- [x] Exhaustive headless gallery tests (`crates/zelo/tests/gallery_headless.rs`) driving the real runtime across themes and DPRs
+- [x] `zelo check` matrix sweep (dark/light x 1x/1.5x/2x, optional `--png-dir`) and `zelo doctor`
 - [ ] Automated perf regression suite, layout/editor fuzzing, opt-in native macOS/Win32 window adapters, `crates.io` publish

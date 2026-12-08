@@ -17,3 +17,6 @@ thiserror.workspace = true
 zelo-core.workspace = true
 zelo-cpu.workspace = true
 zelo-paint.workspace = true
+
+[dev-dependencies]
+zelo-kit.workspace = true

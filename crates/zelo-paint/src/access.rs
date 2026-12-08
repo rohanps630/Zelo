@@ -1,0 +1,201 @@
+//! Direct `NodeId` -> `AccessKit` tree sync built from the retained post-layout arena.
+
+use accesskit::{
+    Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, TreeId, TreeInfo,
+    TreeUpdate,
+};
+use zelo_core::{Arena, NodeId, Rect, SemanticRole};
+
+/// Maps an arena [`NodeId`] one-to-one onto its AccessKit identity.
+#[must_use]
+pub fn access_node_id(id: NodeId) -> AccessNodeId {
+    AccessNodeId(id.raw())
+}
+
+/// Maps a Zelo semantic role onto its AccessKit counterpart.
+#[must_use]
+pub fn access_role(role: SemanticRole) -> Role {
+    match role {
+        SemanticRole::Container => Role::GenericContainer,
+        SemanticRole::Text => Role::Label,
+        SemanticRole::Button => Role::Button,
+        SemanticRole::TextInput => Role::TextInput,
+        SemanticRole::ScrollView => Role::ScrollView,
+        SemanticRole::Dialog => Role::Dialog,
+    }
+}
+
+/// Scales a logical rect into physical pixels, which is what AccessKit expects.
+#[must_use]
+pub fn access_bounds(bounds: Rect, scale_factor: f32) -> AccessRect {
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    AccessRect {
+        x0: f64::from(bounds.x * scale),
+        y0: f64::from(bounds.y * scale),
+        x1: f64::from(bounds.right() * scale),
+        y1: f64::from(bounds.bottom() * scale),
+    }
+}
+
+/// Builds a full `AccessKit` tree update from the post-layout arena.
+///
+/// Every visible arena node maps one-to-one onto an AccessKit node, so assistive
+/// technologies, hit-testing, and the harness all read the same node identity.
+#[must_use]
+pub fn build_tree_update(
+    arena: &Arena,
+    root: NodeId,
+    scale_factor: f32,
+    focus: Option<NodeId>,
+) -> TreeUpdate {
+    let root_id = access_node_id(root);
+    let mut nodes: Vec<(AccessNodeId, AccessNode)> = Vec::new();
+    let mut stack = vec![root];
+
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible {
+            continue;
+        }
+
+        let mut access = AccessNode::new(access_role(node.role));
+        if let Some(ref label) = node.label {
+            access.set_label(label.clone());
+        }
+        if let Some(ref text) = node.text {
+            access.set_value(text.clone());
+        }
+        access.set_bounds(access_bounds(node.bounds, scale_factor));
+
+        let children: Vec<AccessNodeId> = node
+            .children
+            .iter()
+            .filter(|child| arena.get(**child).is_some_and(|child| child.visible))
+            .map(|child| access_node_id(*child))
+            .collect();
+        if !children.is_empty() {
+            access.set_children(children);
+        }
+
+        if node.focusable {
+            access.add_action(Action::Focus);
+        }
+        if node.role == SemanticRole::Button {
+            access.add_action(Action::Click);
+        }
+
+        nodes.push((access_node_id(id), access));
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+
+    let mut tree = TreeInfo::new(root_id);
+    tree.toolkit_name = Some("Zelo".to_owned());
+    tree.toolkit_version = Some(env!("CARGO_PKG_VERSION").to_owned());
+
+    TreeUpdate {
+        nodes,
+        tree: Some(tree),
+        tree_id: TreeId::ROOT,
+        focus: access_node_id(focus.unwrap_or(root)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zelo_core::{
+        Edges, FlexDirection, FramePhase, LayoutStyle, Node, SemanticRole, Size, compute_layout,
+    };
+
+    #[test]
+    fn accesskit_tree_mirrors_arena_ids_roles_and_bounds() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                direction: FlexDirection::Column,
+                padding: Edges::all(10.0),
+                gap: 8.0,
+                ..LayoutStyle::default()
+            },
+            role: SemanticRole::Container,
+            label: Some("Root".to_owned()),
+            ..Node::default()
+        })?;
+        let button = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            focused: true,
+            label: Some("Save".to_owned()),
+            text: Some("Save".to_owned()),
+            layout: LayoutStyle {
+                height: Some(32.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let hidden = arena.insert(Node {
+            visible: false,
+            label: Some("Hidden".to_owned()),
+            ..Node::default()
+        })?;
+        arena.append_child(root, button)?;
+        arena.append_child(root, hidden)?;
+
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(200.0, 100.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        let update = build_tree_update(&arena, root, 2.0, Some(button));
+        assert_eq!(update.nodes.len(), 2, "hidden nodes stay out of the tree");
+        assert_eq!(update.focus, access_node_id(button));
+
+        let tree = update.tree.as_ref();
+        assert_eq!(tree.map(|tree| tree.root), Some(access_node_id(root)));
+        assert_eq!(
+            tree.and_then(|tree| tree.toolkit_name.clone()),
+            Some("Zelo".to_owned())
+        );
+
+        let root_access = update
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == access_node_id(root))
+            .map(|(_, node)| node);
+        assert_eq!(
+            root_access.map(|node| node.role()),
+            Some(Role::GenericContainer)
+        );
+        assert_eq!(
+            root_access.map(|node| node.children()),
+            Some(&[access_node_id(button)][..])
+        );
+
+        let button_access = update
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == access_node_id(button))
+            .map(|(_, node)| node)
+            .ok_or("button missing from tree")?;
+        assert_eq!(button_access.role(), Role::Button);
+        assert_eq!(button_access.label(), Some("Save"));
+        assert_eq!(
+            button_access.bounds(),
+            Some(access_bounds(
+                arena.get(button).map(|n| n.bounds).unwrap_or(Rect::ZERO),
+                2.0
+            ))
+        );
+        assert!(button_access.supports_action(Action::Click));
+        assert!(button_access.supports_action(Action::Focus));
+        Ok(())
+    }
+}

@@ -1,9 +1,14 @@
 //! Dirty-rect clipped CPU rasterizer backing both production windows and headless tests.
 
+pub mod text;
+
 use std::convert::Infallible;
 
-use zelo_core::{Color, Point, Rect};
+use zelo_core::{Color, IconKind, Point, Rect};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
+use zeno::{Cap, Command, Format, Join, Mask, Origin, Stroke, Style, Vector};
+
+pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
 
 /// Pooled RGBA8 pixel surface used for zero-allocation steady-state CPU rendering.
 #[derive(Debug, Clone)]
@@ -67,7 +72,7 @@ impl SurfaceBuffer {
         ))
     }
 
-    fn blend_pixel(&mut self, x: u32, y: u32, src: Color, coverage: f32) {
+    pub(crate) fn blend_pixel(&mut self, x: u32, y: u32, src: Color, coverage: f32) {
         if x >= self.width || y >= self.height || coverage <= 0.0 {
             return;
         }
@@ -95,16 +100,17 @@ impl SurfaceBuffer {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct DrawContext {
-    scale: f32,
-    opacity: f32,
-    clip: [u32; 4],
+pub(crate) struct DrawContext {
+    pub(crate) scale: f32,
+    pub(crate) opacity: f32,
+    pub(crate) clip: [u32; 4],
 }
 
-/// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`].
+/// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`] and [`TextEngine`].
 #[derive(Debug)]
 pub struct CpuRenderer {
     surface: SurfaceBuffer,
+    text: TextEngine,
 }
 
 impl CpuRenderer {
@@ -112,6 +118,7 @@ impl CpuRenderer {
     pub fn new(physical_width: u32, physical_height: u32) -> Self {
         Self {
             surface: SurfaceBuffer::new(physical_width, physical_height),
+            text: TextEngine::new(),
         }
     }
 
@@ -122,6 +129,16 @@ impl CpuRenderer {
     #[must_use]
     pub fn surface(&self) -> &SurfaceBuffer {
         &self.surface
+    }
+
+    #[must_use]
+    pub fn text_engine(&self) -> &TextEngine {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
+        &mut self.text
     }
 
     fn clear_region(&mut self, clip: [u32; 4], color: Color) {
@@ -189,76 +206,61 @@ impl CpuRenderer {
         }
     }
 
-    /// Crisp built-in 5x7 bitmap fallback renderer for deterministic CI/headless text
-    /// until `parley` + `skrifa` -> `zeno` glyph atlas is enabled.
-    fn draw_text_run(
-        &mut self,
-        origin: Point,
-        text: &str,
-        color: Color,
-        glyph_scale: f32,
-        ctx: DrawContext,
-    ) {
-        let px_step = (glyph_scale * ctx.scale).round().max(1.0) as u32;
-        let mut pen_x = (origin.x * ctx.scale).round().max(0.0) as u32;
-        let base_y = (origin.y * ctx.scale).round().max(0.0) as u32;
+    fn draw_icon(&mut self, rect: Rect, kind: IconKind, color: Color, ctx: DrawContext) {
+        if color.a == 0 || ctx.opacity <= 0.0 || rect.is_empty() {
+            return;
+        }
+        let x0 = rect.x * ctx.scale;
+        let y0 = rect.y * ctx.scale;
+        let w = rect.width * ctx.scale;
+        let h = rect.height * ctx.scale;
+        let stroke_w = (w.min(h) * 0.13).max(1.5 * ctx.scale);
 
-        for ch in text.chars() {
-            if ch == ' ' {
-                pen_x = pen_x.saturating_add(4 * px_step);
+        let commands = match kind {
+            IconKind::Check => vec![
+                Command::MoveTo(Vector::new(w * 0.24, h * 0.53)),
+                Command::LineTo(Vector::new(w * 0.43, h * 0.72)),
+                Command::LineTo(Vector::new(w * 0.77, h * 0.30)),
+            ],
+            IconKind::ChevronDown => vec![
+                Command::MoveTo(Vector::new(w * 0.22, h * 0.36)),
+                Command::LineTo(Vector::new(w * 0.50, h * 0.64)),
+                Command::LineTo(Vector::new(w * 0.78, h * 0.36)),
+            ],
+        };
+
+        let mut stroke = Stroke::new(stroke_w);
+        stroke.cap(Cap::Round).join(Join::Round);
+        let (mask, placement) = Mask::new(&commands)
+            .style(Style::Stroke(stroke))
+            .format(Format::Alpha)
+            .origin(Origin::TopLeft)
+            .render();
+
+        let gx0 = x0.round() as i32 + placement.left;
+        let gy0 = y0.round() as i32 + placement.top;
+        for row in 0..placement.height {
+            let py = gy0 + row as i32;
+            if py < ctx.clip[1] as i32 || py >= ctx.clip[3] as i32 {
                 continue;
             }
-            let bitmap = fallback_glyph_5x7(ch.to_ascii_uppercase());
-            for (row_idx, &row_bits) in bitmap.iter().enumerate() {
-                for col_idx in 0..5u32 {
-                    if (row_bits >> (4 - col_idx)) & 1 == 1 {
-                        let gx = pen_x.saturating_add(col_idx * px_step);
-                        let gy = base_y.saturating_add((row_idx as u32) * px_step);
-                        for dy in 0..px_step {
-                            for dx in 0..px_step {
-                                let px = gx.saturating_add(dx);
-                                let py = gy.saturating_add(dy);
-                                if px >= ctx.clip[0]
-                                    && px < ctx.clip[2]
-                                    && py >= ctx.clip[1]
-                                    && py < ctx.clip[3]
-                                {
-                                    self.surface.blend_pixel(px, py, color, ctx.opacity);
-                                }
-                            }
-                        }
-                    }
+            let row_offset = (row as usize) * (placement.width as usize);
+            for col in 0..placement.width {
+                let px = gx0 + col as i32;
+                if px < ctx.clip[0] as i32 || px >= ctx.clip[2] as i32 {
+                    continue;
                 }
+                let Some(&alpha_u8) = mask.get(row_offset + col as usize) else {
+                    continue;
+                };
+                if alpha_u8 == 0 {
+                    continue;
+                }
+                let coverage = (f32::from(alpha_u8) / 255.0) * ctx.opacity;
+                self.surface
+                    .blend_pixel(px as u32, py as u32, color, coverage);
             }
-            pen_x = pen_x.saturating_add(6 * px_step);
         }
-    }
-}
-
-fn fallback_glyph_5x7(ch: char) -> [u8; 7] {
-    match ch {
-        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
-        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
-        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
-        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
-        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
-        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
-        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
-        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
-        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
-        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
-        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
-        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
-        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
-        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
-        _ => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
     }
 }
 
@@ -329,11 +331,27 @@ impl Renderer for CpuRenderer {
                 PaintCommand::TextRun {
                     origin,
                     text,
+                    font_size,
                     color,
-                    scale: glyph_scale,
+                    frame,
+                    wrap,
+                    align,
+                    center_vertical,
+                    selection,
                 } => {
                     let translated = Point::new(origin.x + offset.x, origin.y + offset.y);
-                    self.draw_text_run(translated, text, color, glyph_scale, draw_ctx);
+                    let draw = TextDraw {
+                        origin: translated,
+                        text,
+                        font_size,
+                        color,
+                        frame,
+                        wrap,
+                        align,
+                        center_vertical,
+                        selection,
+                    };
+                    self.text.draw_text_run(&mut self.surface, &draw, draw_ctx);
                 }
                 PaintCommand::PushClip { rect, .. } => {
                     let nx0 = (((rect.x + offset.x) * scale).floor().max(0.0) as u32)
@@ -365,6 +383,15 @@ impl Renderer for CpuRenderer {
                         transform_stack.pop();
                     }
                 }
+                PaintCommand::Icon { rect, kind, color } => {
+                    let translated = Rect::new(
+                        rect.x + offset.x,
+                        rect.y + offset.y,
+                        rect.width,
+                        rect.height,
+                    );
+                    self.draw_icon(translated, kind, color, draw_ctx);
+                }
                 PaintCommand::ExternalSurface { .. } => {}
             }
         }
@@ -375,13 +402,81 @@ impl Renderer for CpuRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zelo_paint::PaintArena;
+    use zelo_core::{Point, Size, TextAlign};
+    use zelo_paint::{PaintArena, TextRunSpec};
+
+    /// Returns the bounding box of every pixel brighter than `threshold`, in pixels.
+    fn ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
+        let mut min_x = u32::MAX;
+        let mut min_y = u32::MAX;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        for y in 0..surface.height() {
+            for x in 0..surface.width() {
+                let bright = surface.pixel_at(x, y).is_some_and(|px| px.r > threshold);
+                if bright {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        (min_x != u32::MAX).then_some((min_x, min_y, max_x, max_y))
+    }
 
     #[test]
-    fn cpu_renderer_draws_rounded_rect_and_text_run() {
-        let mut renderer = CpuRenderer::new(128, 64);
+    fn centered_text_is_horizontally_and_vertically_symmetric() {
+        let mut renderer = CpuRenderer::new(240, 80);
         let mut paint_arena = PaintArena::new();
         let mut list = paint_arena.begin_frame(1.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(10.0, 10.0), "Center", 20.0, Color::WHITE)
+                .frame(Size::new(220.0, 60.0))
+                .align(TextAlign::Center)
+                .center_vertical(true),
+        );
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+
+        let (min_x, min_y, max_x, max_y) =
+            ink_bounds(renderer.surface(), 128).unwrap_or((0, 0, 0, 0));
+        let center_x = (min_x + max_x) as f32 * 0.5;
+        let center_y = (min_y + max_y) as f32 * 0.5;
+        // Horizontal centering is exact to the shaped advance; vertical centering is
+        // by line box, so the ink of a descender-free word sits slightly above it.
+        assert!((center_x - 120.0).abs() < 3.0, "center_x={center_x}");
+        assert!((center_y - 40.0).abs() < 4.0, "center_y={center_y}");
+    }
+
+    #[test]
+    fn measure_text_wraps_and_reuses_the_cached_font() {
+        let mut engine = TextEngine::new();
+        let single = engine.measure_text("Hello Zelo", 16.0, None, 2.0);
+        let wrapped = engine.measure_text("Hello Zelo", 16.0, Some(24.0), 2.0);
+        assert!(single.width > wrapped.width);
+        assert!(wrapped.height > single.height);
+
+        let mut renderer = CpuRenderer::new(200, 80);
+        let mut paint_arena = PaintArena::new();
+        for _ in 0..2 {
+            let mut list = paint_arena.begin_frame(1.0);
+            list.push_text_run(
+                TextRunSpec::new(Point::new(8.0, 8.0), "Zelo", 18.0, Color::WHITE)
+                    .frame(Size::new(120.0, 40.0)),
+            );
+            let dirty = DirtyRegions::new();
+            assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+        }
+        assert_eq!(renderer.text_engine().atlas().cached_fonts(), 1);
+        assert!(!renderer.text_engine().atlas().is_empty());
+    }
+
+    #[test]
+    fn cpu_renderer_draws_rounded_rect_and_shapes_real_text() {
+        let mut renderer = CpuRenderer::new(256, 128);
+        let mut paint_arena = PaintArena::new();
+        let mut list = paint_arena.begin_frame(2.0);
         list.push_rounded_rect(
             Rect::new(8.0, 8.0, 112.0, 48.0),
             6.0,
@@ -389,14 +484,17 @@ mod tests {
             0.0,
             Color::TRANSPARENT,
         );
-        list.push_text_run(Point::new(16.0, 16.0), "ZELO", Color::WHITE, 2.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(16.0, 16.0), "Zelo", 16.0, Color::WHITE)
+                .frame(Size::new(96.0, 40.0))
+                .wrap(true),
+        );
 
         let dirty = DirtyRegions::new();
         assert_eq!(
             renderer.render(&list, &dirty, Color::rgb(20, 20, 24)),
             Ok(())
         );
-        assert_eq!(renderer.surface().pixel_at(16, 16), Some(Color::WHITE));
         assert_eq!(
             renderer.surface().pixel_at(2, 2),
             Some(Color::rgb(20, 20, 24))

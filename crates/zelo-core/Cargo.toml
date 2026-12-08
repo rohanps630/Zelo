@@ -14,3 +14,4 @@ rustc-hash.workspace = true
 serde.workspace = true
 slotmap.workspace = true
 smallvec.workspace = true
+taffy.workspace = true

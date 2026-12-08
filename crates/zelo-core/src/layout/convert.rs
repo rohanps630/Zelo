@@ -1,0 +1,189 @@
+//! Style translation between Zelo layout styles and `taffy`.
+
+use taffy::geometry::{Point as TaffyPoint, Rect as TaffyRect, Size as TaffySize};
+use taffy::style_helpers::minmax;
+use taffy::style_helpers::{FromFr, FromLength, FromPercent, TaffyAuto};
+use taffy::{
+    AlignContent, AlignItems as TaffyAlignItems, AlignSelf as TaffyAlignSelf, Dimension,
+    Display as TaffyDisplay, FlexDirection as TaffyFlexDirection, FlexWrap as TaffyFlexWrap,
+    GridPlacement as TaffyGridPlacement, GridTemplateComponent, LayoutInput, LayoutOutput,
+    LengthPercentage, LengthPercentageAuto, Line, MaxTrackSizingFunction, MinTrackSizingFunction,
+    Overflow as TaffyOverflow, Style as TaffyStyle, TrackSizingFunction, compute_leaf_layout,
+};
+
+use super::{
+    AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, GridTrack,
+    JustifyContent, LayoutStyle, Overflow, Position,
+};
+use crate::arena::Node;
+use crate::geometry::Size;
+
+/// Converts a retained [`LayoutStyle`] into a `taffy` style.
+pub(super) fn to_taffy_style(style: &LayoutStyle, visible: bool) -> TaffyStyle {
+    let px = |value: f32| LengthPercentage::length(value.max(0.0));
+    let bounded = |value: Option<f32>| match value {
+        Some(value) => LengthPercentageAuto::length(value.max(0.0)),
+        None => LengthPercentageAuto::auto(),
+    };
+    let inset = |value: Option<f32>| match value {
+        Some(value) if value.is_finite() => LengthPercentageAuto::length(value),
+        _ => LengthPercentageAuto::auto(),
+    };
+    let dimension = |value: Option<f32>| match value {
+        Some(value) => Dimension::length(value.max(0.0)),
+        None => Dimension::auto(),
+    };
+
+    let display = if !visible {
+        TaffyDisplay::None
+    } else {
+        match style.display {
+            Display::Flex => TaffyDisplay::Flex,
+            Display::Grid => TaffyDisplay::Grid,
+            Display::None => TaffyDisplay::None,
+        }
+    };
+    let overflow = match style.overflow {
+        Overflow::Visible => TaffyOverflow::Visible,
+        Overflow::Hidden => TaffyOverflow::Hidden,
+        Overflow::Clip => TaffyOverflow::Clip,
+        Overflow::Scroll => TaffyOverflow::Scroll,
+    };
+    let columns: Vec<GridTemplateComponent<String>> = style
+        .grid
+        .as_ref()
+        .map(|grid| grid.columns.iter().copied().map(grid_component).collect())
+        .unwrap_or_default();
+    let rows: Vec<GridTemplateComponent<String>> = style
+        .grid
+        .as_ref()
+        .map(|grid| grid.rows.iter().copied().map(grid_component).collect())
+        .unwrap_or_default();
+
+    TaffyStyle {
+        display,
+        flex_direction: match style.direction {
+            FlexDirection::Column => TaffyFlexDirection::Column,
+            FlexDirection::Row => TaffyFlexDirection::Row,
+            FlexDirection::ColumnReverse => TaffyFlexDirection::ColumnReverse,
+            FlexDirection::RowReverse => TaffyFlexDirection::RowReverse,
+        },
+        flex_wrap: match style.wrap {
+            FlexWrap::NoWrap => TaffyFlexWrap::NoWrap,
+            FlexWrap::Wrap => TaffyFlexWrap::Wrap,
+            FlexWrap::WrapReverse => TaffyFlexWrap::WrapReverse,
+        },
+        align_items: match style.align {
+            AlignItems::Start => TaffyAlignItems::START,
+            AlignItems::Center => TaffyAlignItems::CENTER,
+            AlignItems::End => TaffyAlignItems::END,
+            AlignItems::Stretch => TaffyAlignItems::STRETCH,
+        },
+        align_self: match style.align_self {
+            AlignSelf::Auto => None,
+            AlignSelf::Start => Some(TaffyAlignSelf::START),
+            AlignSelf::Center => Some(TaffyAlignSelf::CENTER),
+            AlignSelf::End => Some(TaffyAlignSelf::END),
+            AlignSelf::Stretch => Some(TaffyAlignSelf::STRETCH),
+        },
+        justify_content: match style.justify {
+            JustifyContent::Start => AlignContent::START,
+            JustifyContent::Center => AlignContent::CENTER,
+            JustifyContent::End => AlignContent::END,
+            JustifyContent::SpaceBetween => AlignContent::SPACE_BETWEEN,
+            JustifyContent::SpaceAround => AlignContent::SPACE_AROUND,
+            JustifyContent::SpaceEvenly => AlignContent::SPACE_EVENLY,
+        },
+        overflow: TaffyPoint {
+            x: overflow,
+            y: overflow,
+        },
+        gap: TaffySize {
+            width: px(style.gap),
+            height: px(style.gap),
+        },
+        padding: TaffyRect {
+            left: px(style.padding.left),
+            right: px(style.padding.right),
+            top: px(style.padding.top),
+            bottom: px(style.padding.bottom),
+        },
+        size: TaffySize {
+            width: dimension(style.width),
+            height: dimension(style.height),
+        },
+        min_size: TaffySize {
+            width: bounded(style.min_width),
+            height: bounded(style.min_height),
+        },
+        max_size: TaffySize {
+            width: bounded(style.max_width),
+            height: bounded(style.max_height),
+        },
+        position: match style.position {
+            Position::Relative => taffy::Position::Relative,
+            Position::Absolute => taffy::Position::Absolute,
+        },
+        inset: TaffyRect {
+            left: inset(style.inset.left),
+            right: inset(style.inset.right),
+            top: inset(style.inset.top),
+            bottom: inset(style.inset.bottom),
+        },
+        flex_grow: style.flex_grow.max(0.0),
+        flex_shrink: style.flex_shrink.max(0.0),
+        flex_basis: dimension(style.flex_basis),
+        grid_template_columns: columns,
+        grid_template_rows: rows,
+        grid_column: grid_line(style.grid_column),
+        grid_row: grid_line(style.grid_row),
+        ..TaffyStyle::default()
+    }
+}
+
+/// Maps one [`GridTrack`] to a single-track `taffy` template component.
+fn grid_component(track: GridTrack) -> GridTemplateComponent<String> {
+    let max: MaxTrackSizingFunction = match track {
+        GridTrack::Auto => MaxTrackSizingFunction::AUTO,
+        GridTrack::Px(value) => MaxTrackSizingFunction::from_length(value.max(0.0)),
+        GridTrack::Percent(value) => MaxTrackSizingFunction::from_percent(value.max(0.0)),
+        GridTrack::Fr(value) => MaxTrackSizingFunction::from_fr(value.max(0.0)),
+    };
+    let sized: TrackSizingFunction = minmax(MinTrackSizingFunction::AUTO, max);
+    GridTemplateComponent::Single(sized)
+}
+
+/// Maps one [`GridPlacement`] to a `taffy` start line plus span.
+fn grid_line(placement: GridPlacement) -> Line<TaffyGridPlacement<String>> {
+    let start = match placement.line {
+        Some(line) => TaffyGridPlacement::Line(line.into()),
+        None => TaffyGridPlacement::Auto,
+    };
+    let end = match placement.span {
+        Some(span) => TaffyGridPlacement::Span(span.max(1)),
+        None => TaffyGridPlacement::Auto,
+    };
+    Line { start, end }
+}
+
+/// Resolves a leaf that has no measured text through its own style sizes.
+pub(super) fn leaf_output(input: LayoutInput, style: &TaffyStyle) -> LayoutOutput {
+    compute_leaf_layout(
+        input,
+        style,
+        |_calc, _basis| 0.0,
+        |_known, _available| TaffySize::ZERO,
+    )
+}
+
+/// Root style: a node without an explicit axis fills the viewport on that axis.
+pub(super) fn root_style(node: &Node, viewport: Size) -> TaffyStyle {
+    let mut style = to_taffy_style(&node.layout, node.visible);
+    if node.layout.width.is_none() {
+        style.size.width = Dimension::length(viewport.width.max(0.0));
+    }
+    if node.layout.height.is_none() {
+        style.size.height = Dimension::length(viewport.height.max(0.0));
+    }
+    style
+}

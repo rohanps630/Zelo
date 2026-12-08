@@ -1,0 +1,28 @@
+//! The v0.1 widget suite: theme-aware, composable, and built on the `El` API.
+//!
+//! The sixteen widgets are: `Button` (primary/secondary/ghost/disabled),
+//! `Toggle`, `Checkbox`, `Radio`, `Switch`, `Slider`, `Progress`, `Badge`,
+//! `Card`, `Tabs`, `TextInput`, `Textarea`, `Select`, `ScrollView`,
+//! `VirtualList`, and `Dialog` & `Toast`.
+
+pub mod containers;
+pub mod controls;
+
+pub use containers::{card, dialog, scroll_view, select, select_menu, tabs, toast};
+pub use controls::{
+    ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
+};
+
+use crate::{El, TextEdit, Theme};
+
+/// Text input widget backed by a [`TextEdit`].
+#[must_use]
+pub fn text_input(edit: &TextEdit, theme: &Theme) -> El {
+    edit.view(theme)
+}
+
+/// Multi-line textarea widget backed by a multi-line [`TextEdit`].
+#[must_use]
+pub fn textarea(edit: &TextEdit, theme: &Theme) -> El {
+    edit.view(theme)
+}

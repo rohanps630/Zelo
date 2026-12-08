@@ -2,11 +2,12 @@
 
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
-use slotmap::{SlotMap, new_key_type};
+use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
-use crate::geometry::{Color, Rect};
+use crate::geometry::{Color, Rect, Size};
 use crate::layout::LayoutStyle;
+use crate::text::TextAlign;
 
 new_key_type! {
     /// Generational handle to a UI node in [`Arena`].
@@ -17,6 +18,20 @@ new_key_type! {
 
     /// Generational handle to a scoped reactive subscription.
     pub struct SubscriptionId;
+}
+
+impl NodeId {
+    /// Stable `u64` identity shared with AccessKit and the headless harness.
+    #[must_use]
+    pub fn raw(self) -> u64 {
+        self.data().as_ffi()
+    }
+
+    /// Rebuilds an identity from [`NodeId::raw`]; the caller validates it against the arena.
+    #[must_use]
+    pub fn from_raw(raw: u64) -> Self {
+        Self::from(slotmap::KeyData::from_ffi(raw))
+    }
 }
 
 /// Three-bit dirty mask separating cheap motion updates from paint and layout work.
@@ -77,6 +92,13 @@ pub enum SemanticRole {
     Dialog,
 }
 
+/// Built-in font-independent vector icon shapes rasterized cleanly at any DPR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IconKind {
+    Check,
+    ChevronDown,
+}
+
 /// Retained node stored inside [`Arena`].
 #[derive(Debug, Clone)]
 pub struct Node {
@@ -87,11 +109,25 @@ pub struct Node {
     pub bounds: Rect,
     pub prev_bounds: Rect,
     pub visible: bool,
+    /// When `false`, hit-testing passes through this node's own box (children still test).
+    pub pointer_events: bool,
     pub focusable: bool,
     pub focused: bool,
     pub role: SemanticRole,
     pub label: Option<String>,
     pub text: Option<String>,
+    pub font_size: f32,
+    /// Horizontal alignment of [`Node::text`] inside the content box.
+    pub text_align: TextAlign,
+    /// Centers [`Node::text`] vertically inside the content box.
+    pub center_vertical: bool,
+    /// Wraps [`Node::text`] at the content-box width instead of overflowing.
+    pub wrap: bool,
+    /// Measured text extent filled by layout and reused by paint for alignment.
+    pub text_size: Size,
+    /// Selected byte range of [`Node::text`], highlighted behind the glyphs.
+    pub selection: Option<(usize, usize)>,
+    pub icon: Option<IconKind>,
     pub bg_color: Option<Color>,
     pub fg_color: Option<Color>,
     pub border_width: f32,
@@ -110,11 +146,19 @@ impl Default for Node {
             bounds: Rect::ZERO,
             prev_bounds: Rect::ZERO,
             visible: true,
+            pointer_events: true,
             focusable: false,
             focused: false,
             role: SemanticRole::Container,
             label: None,
             text: None,
+            font_size: 14.0,
+            text_align: TextAlign::Start,
+            center_vertical: false,
+            wrap: true,
+            text_size: Size::ZERO,
+            selection: None,
+            icon: None,
             bg_color: None,
             fg_color: None,
             border_width: 0.0,
@@ -154,6 +198,8 @@ pub struct Arena {
     active_subscriptions: FxHashSet<SubscriptionId>,
     dirty_queue: Vec<NodeId>,
     phase: FramePhase,
+    structure_epoch: u64,
+    layout_epoch: u64,
 }
 
 impl Default for Arena {
@@ -170,12 +216,26 @@ impl Arena {
             active_subscriptions: FxHashSet::default(),
             dirty_queue: Vec::new(),
             phase: FramePhase::InputMutation,
+            structure_epoch: 0,
+            layout_epoch: 0,
         }
     }
 
     #[must_use]
     pub fn phase(&self) -> FramePhase {
         self.phase
+    }
+
+    /// Monotonic counter bumped by every structural change (mount, unmount, re-parent).
+    #[must_use]
+    pub fn structure_epoch(&self) -> u64 {
+        self.structure_epoch
+    }
+
+    /// Monotonic counter bumped by every `LAYOUT` dirty mark.
+    #[must_use]
+    pub fn layout_epoch(&self) -> u64 {
+        self.layout_epoch
     }
 
     pub fn transition_phase(&mut self, next: FramePhase) -> Result<(), PhaseError> {
@@ -201,6 +261,7 @@ impl Arena {
         }
         let id = self.nodes.insert(node);
         self.dirty_queue.push(id);
+        self.structure_epoch = self.structure_epoch.wrapping_add(1);
         Ok(id)
     }
 
@@ -216,12 +277,17 @@ impl Arena {
             parent_node.dirty.insert(DirtyFlags::LAYOUT);
             self.dirty_queue.push(parent);
         }
+        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
         Ok(())
     }
 
     pub fn mark_dirty(&mut self, id: NodeId, flags: DirtyFlags) -> Result<(), PhaseError> {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
+        }
+        if flags.contains(DirtyFlags::LAYOUT) {
+            self.layout_epoch = self.layout_epoch.wrapping_add(1);
         }
         let mut cursor = Some(id);
         let mut current_flags = flags;
@@ -263,11 +329,11 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        if let Some(parent_id) = self.nodes.get(root).and_then(|n| n.parent) {
-            if let Some(parent) = self.nodes.get_mut(parent_id) {
-                parent.children.retain(|c| *c != root);
-                parent.dirty.insert(DirtyFlags::LAYOUT);
-            }
+        if let Some(parent_id) = self.nodes.get(root).and_then(|n| n.parent)
+            && let Some(parent) = self.nodes.get_mut(parent_id)
+        {
+            parent.children.retain(|c| *c != root);
+            parent.dirty.insert(DirtyFlags::LAYOUT);
         }
 
         let mut stack = vec![root];
@@ -281,6 +347,8 @@ impl Arena {
                 stack.extend(node.children);
             }
         }
+        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.layout_epoch = self.layout_epoch.wrapping_add(1);
         Ok(removed)
     }
 
@@ -311,6 +379,20 @@ impl Arena {
         Ok(())
     }
 
+    /// Records the painted bounds as the new baseline for the next frame's dirty rects.
+    ///
+    /// Called after a frame is presented, so an untouched node contributes nothing
+    /// to the next frame's dirty regions.
+    pub fn commit_paint(&mut self) -> Result<(), PhaseError> {
+        if self.phase == FramePhase::PaintReadOnly {
+            return Err(PhaseError::MutationDuringPaint);
+        }
+        for (_, node) in self.nodes.iter_mut() {
+            node.prev_bounds = node.bounds;
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.nodes.len()
@@ -328,5 +410,23 @@ impl Arena {
 
     pub fn iter(&self) -> impl Iterator<Item = (NodeId, &Node)> {
         self.nodes.iter()
+    }
+
+    /// Returns the arena's root node (the only node without a parent).
+    #[must_use]
+    pub fn root(&self) -> Option<NodeId> {
+        self.nodes
+            .iter()
+            .find(|(_, node)| node.parent.is_none())
+            .map(|(id, _)| id)
+    }
+
+    /// Returns the node holding keyboard focus, if any.
+    #[must_use]
+    pub fn focused(&self) -> Option<NodeId> {
+        self.nodes
+            .iter()
+            .find(|(_, node)| node.focused)
+            .map(|(id, _)| id)
     }
 }

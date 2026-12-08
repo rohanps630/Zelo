@@ -10,5 +10,11 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+accesskit.workspace = true
+accesskit_winit.workspace = true
+arboard.workspace = true
+rfd.workspace = true
+softbuffer.workspace = true
 thiserror.workspace = true
+winit.workspace = true
 zelo-core.workspace = true

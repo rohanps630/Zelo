@@ -1,188 +1,413 @@
-//! Incremental flexbox layout engine with a clean trait boundary ready for `taffy` v0.16.
+//! Public CSS Flexbox and Grid layout styles plus the incremental layout entrypoints.
 
-use serde::{Deserialize, Serialize};
+use crate::arena::{Arena, NodeId, PhaseError};
+use crate::geometry::{Edges, Size};
+use crate::text::TextMeasure;
 
-use crate::arena::{Arena, DirtyFlags, NodeId, PhaseError};
-use crate::geometry::{Edges, Rect, Size};
+mod convert;
+mod engine;
 
-/// Flex container primary axis.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub use engine::LayoutEngine;
+
+/// Layout algorithm used by a node for its children.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Display {
+    #[default]
+    Flex,
+    Grid,
+    None,
+}
+
+/// Flexbox main axis of a container (`Row`/`Column` plus their reverses).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FlexDirection {
     #[default]
     Column,
     Row,
+    ColumnReverse,
+    RowReverse,
 }
 
-/// Cross-axis alignment inside a flex container.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AlignItems {
+/// Flexbox/Grid main-axis distribution of free space.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum JustifyContent {
     #[default]
     Start,
     Center,
+    End,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+/// Cross-axis alignment applied by a container to its items.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AlignItems {
+    Start,
+    Center,
+    End,
+    #[default]
     Stretch,
 }
 
-/// Flexbox layout properties stored directly on each retained [`crate::Node`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+/// Cross-axis alignment requested by an item, overriding its container.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AlignSelf {
+    #[default]
+    Auto,
+    Start,
+    Center,
+    End,
+    Stretch,
+}
+
+/// Whether flex items wrap onto multiple lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FlexWrap {
+    #[default]
+    NoWrap,
+    Wrap,
+    WrapReverse,
+}
+
+/// Absolute insets for out-of-flow nodes; [`None`] on a side means `auto`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Inset {
+    pub top: Option<f32>,
+    pub right: Option<f32>,
+    pub bottom: Option<f32>,
+    pub left: Option<f32>,
+}
+
+impl Inset {
+    pub const NONE: Self = Self {
+        top: None,
+        right: None,
+        bottom: None,
+        left: None,
+    };
+    pub const ZERO: Self = Self {
+        top: Some(0.0),
+        right: Some(0.0),
+        bottom: Some(0.0),
+        left: Some(0.0),
+    };
+
+    /// Insets for all four sides.
+    #[must_use]
+    pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+        Self {
+            top: Some(top),
+            right: Some(right),
+            bottom: Some(bottom),
+            left: Some(left),
+        }
+    }
+
+    /// Insets for the top-left corner only, leaving the other sides `auto`.
+    #[must_use]
+    pub const fn at(top: f32, left: f32) -> Self {
+        Self {
+            top: Some(top),
+            left: Some(left),
+            ..Self::NONE
+        }
+    }
+
+    /// Pins the top edge to `top` while stretching left and right to `0.0` (scrolled content).
+    #[must_use]
+    pub const fn top_stretch(top: f32) -> Self {
+        Self {
+            top: Some(top),
+            right: Some(0.0),
+            bottom: None,
+            left: Some(0.0),
+        }
+    }
+}
+
+/// CSS positioning scheme of a node.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Position {
+    /// Participates in its parent's flow.
+    #[default]
+    Relative,
+    /// Removed from flow and positioned by its `inset` against its parent.
+    Absolute,
+}
+
+/// How children overflowing a container affect its own layout.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Overflow {
+    #[default]
+    Visible,
+    Hidden,
+    Clip,
+    Scroll,
+}
+
+/// One CSS Grid track sizing option.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GridTrack {
+    Auto,
+    Px(f32),
+    Percent(f32),
+    Fr(f32),
+}
+
+/// Explicit CSS Grid template (column and row tracks) for a container.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GridTemplate {
+    pub columns: Vec<GridTrack>,
+    pub rows: Vec<GridTrack>,
+}
+
+impl GridTemplate {
+    /// Builds a column template from track sizing options.
+    #[must_use]
+    pub fn columns(tracks: impl Into<Vec<GridTrack>>) -> Self {
+        Self {
+            columns: tracks.into(),
+            rows: Vec::new(),
+        }
+    }
+}
+
+/// Explicit grid line placement for a grid item (`grid-column: 2 / span 2`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GridPlacement {
+    /// 1-based line index, or [`None`] for auto-placement.
+    pub line: Option<i16>,
+    /// Number of tracks to span.
+    pub span: Option<u16>,
+}
+
+/// CSS layout properties stored directly on each retained [`Node`].
+#[derive(Debug, Clone, PartialEq)]
 pub struct LayoutStyle {
+    pub display: Display,
     pub direction: FlexDirection,
+    pub justify: JustifyContent,
     pub align: AlignItems,
-    pub padding: Edges,
+    pub align_self: AlignSelf,
+    pub wrap: FlexWrap,
+    /// Gap between siblings on both axes, in logical pixels.
     pub gap: f32,
+    pub padding: Edges,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    pub min_width: Option<f32>,
+    pub max_width: Option<f32>,
+    pub min_height: Option<f32>,
+    pub max_height: Option<f32>,
     pub flex_grow: f32,
+    pub flex_shrink: f32,
+    pub flex_basis: Option<f32>,
+    pub overflow: Overflow,
+    /// Flow or out-of-flow positioning; overlays use [`Position::Absolute`].
+    pub position: Position,
+    /// Offsets used when the node is [`Position::Absolute`].
+    pub inset: Inset,
+    pub grid: Option<GridTemplate>,
+    pub grid_column: GridPlacement,
+    pub grid_row: GridPlacement,
 }
 
-/// Computes incremental flexbox layout across `root`, skipping clean subtrees whose
-/// available bounds did not change.
+impl Default for LayoutStyle {
+    fn default() -> Self {
+        Self {
+            display: Display::Flex,
+            direction: FlexDirection::Column,
+            justify: JustifyContent::Start,
+            align: AlignItems::Stretch,
+            align_self: AlignSelf::Auto,
+            wrap: FlexWrap::NoWrap,
+            gap: 0.0,
+            padding: Edges::ZERO,
+            width: None,
+            height: None,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+            flex_grow: 0.0,
+            flex_shrink: 1.0,
+            flex_basis: None,
+            overflow: Overflow::Visible,
+            position: Position::Relative,
+            inset: Inset::NONE,
+            grid: None,
+            grid_column: GridPlacement::default(),
+            grid_row: GridPlacement::default(),
+        }
+    }
+}
+
+/// One-shot convenience layout used by tests, the CLI, and the headless harness.
 pub fn compute_layout(arena: &mut Arena, root: NodeId, viewport: Size) -> Result<(), PhaseError> {
-    layout_node(
-        arena,
-        root,
-        Rect::new(0.0, 0.0, viewport.width, viewport.height),
-        true,
-    )
+    LayoutEngine::new().compute(arena, root, viewport)
 }
 
-fn layout_node(
+/// One-shot convenience layout measuring text through the supplied engine.
+pub fn compute_layout_with_measure(
     arena: &mut Arena,
-    id: NodeId,
-    available: Rect,
-    force_parent_resized: bool,
+    root: NodeId,
+    viewport: Size,
+    measure: &mut dyn TextMeasure,
 ) -> Result<(), PhaseError> {
-    let Some(node_snapshot) = arena.get(id).cloned() else {
-        return Ok(());
-    };
+    LayoutEngine::new().compute_with_measure(arena, root, viewport, measure)
+}
 
-    if !node_snapshot.visible {
-        if let Some(node) = arena.get_mut(id)? {
-            node.prev_bounds = node.bounds;
-            node.bounds = Rect::ZERO;
-        }
-        return Ok(());
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::arena::Node;
+    use crate::geometry::Rect;
 
-    let style = node_snapshot.layout;
-    let width = style.width.unwrap_or(available.width).max(0.0);
-    let height = style.height.unwrap_or(available.height).max(0.0);
-    let new_bounds = Rect::new(available.x, available.y, width, height);
-
-    let bounds_changed = new_bounds != node_snapshot.bounds;
-    let needs_layout =
-        force_parent_resized || bounds_changed || node_snapshot.dirty.contains(DirtyFlags::LAYOUT);
-
-    if !needs_layout {
-        return Ok(());
-    }
-
-    if let Some(node) = arena.get_mut(id)? {
-        node.prev_bounds = node.bounds;
-        node.bounds = new_bounds;
-    }
-
-    let children = node_snapshot.children;
-    if children.is_empty() {
-        return Ok(());
-    }
-
-    let inner_x = new_bounds.x + style.padding.left;
-    let inner_y = new_bounds.y + style.padding.top;
-    let inner_w = (new_bounds.width - style.padding.horizontal()).max(0.0);
-    let inner_h = (new_bounds.height - style.padding.vertical()).max(0.0);
-
-    let visible_children: Vec<(NodeId, LayoutStyle)> = children
-        .iter()
-        .filter_map(|&cid| {
-            let child = arena.get(cid)?;
-            if child.visible {
-                Some((cid, child.layout))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if visible_children.is_empty() {
-        return Ok(());
-    }
-
-    let total_gap = style.gap * (visible_children.len().saturating_sub(1) as f32);
-    let mut fixed_main = 0.0_f32;
-    let mut total_grow = 0.0_f32;
-
-    for (_, cstyle) in &visible_children {
-        let fixed = match style.direction {
-            FlexDirection::Row => cstyle.width,
-            FlexDirection::Column => cstyle.height,
-        };
-        if let Some(v) = fixed {
-            fixed_main += v;
-        } else if cstyle.flex_grow > 0.0 {
-            total_grow += cstyle.flex_grow;
-        } else {
-            // Default intrinsic fallback for unspecified flexible children.
-            total_grow += 1.0;
+    fn node(style: LayoutStyle) -> Node {
+        Node {
+            layout: style,
+            ..Node::default()
         }
     }
 
-    let main_avail = match style.direction {
-        FlexDirection::Row => inner_w,
-        FlexDirection::Column => inner_h,
-    };
-    let remaining_main = (main_avail - fixed_main - total_gap).max(0.0);
-
-    let mut cursor = match style.direction {
-        FlexDirection::Row => inner_x,
-        FlexDirection::Column => inner_y,
-    };
-
-    for (cid, cstyle) in visible_children {
-        let child_main = match style.direction {
-            FlexDirection::Row => cstyle.width,
-            FlexDirection::Column => cstyle.height,
+    #[test]
+    fn taffy_flexbox_centers_rows() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(node(LayoutStyle {
+            direction: FlexDirection::Row,
+            justify: JustifyContent::Center,
+            align: AlignItems::Center,
+            gap: 10.0,
+            height: Some(100.0),
+            ..LayoutStyle::default()
+        }))?;
+        let mut children = Vec::new();
+        for _ in 0..3 {
+            let child = arena.insert(node(LayoutStyle {
+                width: Some(40.0),
+                height: Some(20.0),
+                flex_shrink: 0.0,
+                ..LayoutStyle::default()
+            }))?;
+            arena.append_child(root, child)?;
+            children.push(child);
         }
-        .unwrap_or_else(|| {
-            let weight = if cstyle.flex_grow > 0.0 {
-                cstyle.flex_grow
-            } else {
-                1.0
-            };
-            if total_grow > 0.0 {
-                remaining_main * (weight / total_grow)
-            } else {
-                0.0
-            }
-        });
 
-        let (cx, cy, cw, ch) = match style.direction {
-            FlexDirection::Row => {
-                let ch = match style.align {
-                    AlignItems::Stretch => cstyle.height.unwrap_or(inner_h),
-                    AlignItems::Start | AlignItems::Center => cstyle.height.unwrap_or(inner_h),
-                };
-                let cy = match style.align {
-                    AlignItems::Center => inner_y + ((inner_h - ch) * 0.5).max(0.0),
-                    AlignItems::Start | AlignItems::Stretch => inner_y,
-                };
-                (cursor, cy, child_main, ch)
-            }
-            FlexDirection::Column => {
-                let cw = match style.align {
-                    AlignItems::Stretch => cstyle.width.unwrap_or(inner_w),
-                    AlignItems::Start | AlignItems::Center => cstyle.width.unwrap_or(inner_w),
-                };
-                let cx = match style.align {
-                    AlignItems::Center => inner_x + ((inner_w - cw) * 0.5).max(0.0),
-                    AlignItems::Start | AlignItems::Stretch => inner_x,
-                };
-                (cx, cursor, cw, child_main)
-            }
-        };
+        compute_layout(&mut arena, root, Size::new(200.0, 100.0))?;
 
-        layout_node(arena, cid, Rect::new(cx, cy, cw, ch), bounds_changed)?;
-        cursor += child_main + style.gap;
+        // 3 * 40 + 2 * 10 = 140 wide, centered inside 200 -> starts at 30.
+        assert_eq!(
+            arena.get(children[0]).map(|n| n.bounds),
+            Some(Rect::new(30.0, 40.0, 40.0, 20.0))
+        );
+        assert_eq!(
+            arena.get(children[2]).map(|n| n.bounds),
+            Some(Rect::new(130.0, 40.0, 40.0, 20.0))
+        );
+        Ok(())
     }
 
-    Ok(())
+    #[test]
+    fn taffy_grid_template_places_columns() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(node(LayoutStyle {
+            display: Display::Grid,
+            gap: 10.0,
+            width: Some(320.0),
+            height: Some(50.0),
+            grid: Some(GridTemplate::columns(vec![
+                GridTrack::Fr(1.0),
+                GridTrack::Fr(1.0),
+                GridTrack::Px(100.0),
+            ])),
+            ..LayoutStyle::default()
+        }))?;
+        let mut children = Vec::new();
+        for _ in 0..3 {
+            let child = arena.insert(node(LayoutStyle {
+                height: Some(50.0),
+                ..LayoutStyle::default()
+            }))?;
+            arena.append_child(root, child)?;
+            children.push(child);
+        }
+
+        compute_layout(&mut arena, root, Size::new(320.0, 50.0))?;
+
+        let widths: Vec<f32> = children
+            .iter()
+            .filter_map(|id| arena.get(*id).map(|n| n.bounds.width))
+            .collect();
+        assert_eq!(widths.len(), 3);
+        // 320 total: 10 + 10 gaps -> 300 across 1fr / 1fr / 100px.
+        assert!((widths[0] - 100.0).abs() < 0.01, "{widths:?}");
+        assert!((widths[2] - 100.0).abs() < 0.01, "{widths:?}");
+        assert_eq!(
+            children
+                .get(2)
+                .and_then(|id| arena.get(*id))
+                .map(|n| n.bounds.x),
+            Some(220.0)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn text_leaves_measure_through_the_injected_engine() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(node(LayoutStyle {
+            padding: Edges::all(10.0),
+            width: Some(120.0),
+            ..LayoutStyle::default()
+        }))?;
+        let label = arena.insert(Node {
+            text: Some("wrapping label text that needs two lines".to_owned()),
+            font_size: 14.0,
+            ..Node::default()
+        })?;
+        arena.append_child(root, label)?;
+
+        compute_layout(&mut arena, root, Size::new(120.0, 200.0))?;
+
+        let bounds = arena.get(label).map(|n| n.bounds);
+        let text_size = arena.get(label).map(|n| n.text_size).unwrap_or(Size::ZERO);
+        assert_eq!(bounds.map(|b| b.width), Some(100.0));
+        assert!(text_size.height > 14.0);
+        assert!(bounds.is_some_and(|b| b.height >= text_size.height));
+        Ok(())
+    }
+
+    #[test]
+    fn engine_skips_frames_without_layout_work() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(node(LayoutStyle {
+            padding: Edges::all(8.0),
+            gap: 4.0,
+            ..LayoutStyle::default()
+        }))?;
+        let child = arena.insert(node(LayoutStyle {
+            height: Some(20.0),
+            ..LayoutStyle::default()
+        }))?;
+        arena.append_child(root, child)?;
+
+        let mut engine = LayoutEngine::new();
+        engine.compute(&mut arena, root, Size::new(200.0, 200.0))?;
+        let backend_nodes = engine.backend_node_count();
+        let bounds = arena.get(child).map(|n| n.bounds);
+        assert_eq!(backend_nodes, 2);
+
+        // No new layout work and an unchanged viewport: nothing is touched.
+        let epoch = arena.layout_epoch();
+        engine.compute(&mut arena, root, Size::new(200.0, 200.0))?;
+        assert_eq!(arena.layout_epoch(), epoch);
+        assert_eq!(arena.get(child).map(|n| n.bounds), bounds);
+
+        // A viewport resize re-lays out the same backend tree.
+        engine.compute(&mut arena, root, Size::new(240.0, 200.0))?;
+        assert_eq!(engine.backend_node_count(), backend_nodes);
+        assert_eq!(arena.get(child).map(|n| n.bounds.width), Some(224.0));
+        Ok(())
+    }
 }

@@ -12,9 +12,9 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
 - `zelo-cpu` — Dirty-rect clipped SIMD CPU rasterizer, LRU glyph atlas (`skrifa` -> `zeno`), opaque-backdrop text blending, and `softbuffer` presenter.
 - `zelo-platform` — Narrow `PlatformWindow` trait (`winit` default adapter; opt-in native macOS/Win32 adapters later without workspace forks).
 - `zelo-harness` — Deterministic virtual-clock runner, `wait_until_quiescent()`, JSON geometry-invariant checker (`ClippedText`, `OccludedHitTarget`, `ZeroSizedVisible`, `OffscreenFocus`), and PNG export.
-- `zelo-kit` — Pure-Rust chained styling API (`.p(16).gap(8)`), semantic themes, focus traversal, overlays, virtualized lists, text editor, and standard widgets.
-- `zelo` — Public facade crate re-exporting the stack.
-- `zelo-cli` — `zelo new`, `zelo dev`, `zelo check`, and `zelo bench`.
+- `zelo-kit` — Pure-Rust chained styling API (`.p(16).gap(8)`), semantic themes, focus traversal, overlays, virtualized lists, text editing, and the 16-widget suite.
+- `zelo` — Public facade plus the `App`/`Runtime` loop (`zelo::run`), the gallery app, and the prelude.
+- `zelo-cli` — `zelo check` (theme x DPR matrix sweep with optional PNG export) and `zelo doctor`.
 
 ## Non-Negotiable Invariants
 

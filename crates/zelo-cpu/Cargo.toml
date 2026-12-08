@@ -10,5 +10,9 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+parley.workspace = true
+rustc-hash.workspace = true
+skrifa.workspace = true
 zelo-core.workspace = true
 zelo-paint.workspace = true
+zeno.workspace = true

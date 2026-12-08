@@ -18,3 +18,4 @@ clap.workspace = true
 serde_json.workspace = true
 zelo-core.workspace = true
 zelo-harness.workspace = true
+zelo-kit.workspace = true

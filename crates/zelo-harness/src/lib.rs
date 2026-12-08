@@ -1,5 +1,7 @@
 //! Deterministic virtual-clock headless engine, JSON geometry-invariant checks, and PNG export.
 
+pub mod driver;
+
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,8 @@ pub enum HarnessError {
     Json(#[from] serde_json::Error),
     #[error("session did not reach quiescence within {max_ms}ms")]
     QuiescenceTimeout { max_ms: u64 },
+    #[error("no visible node is labelled {label:?}")]
+    MissingLabel { label: String },
 }
 
 /// Machine-checkable layout and accessibility invariant violations for CI and coding agents.
@@ -60,6 +64,8 @@ pub struct SemanticNode {
     pub focused: bool,
 }
 
+pub use driver::{Agent, HarnessTarget};
+
 /// Runs automatic geometry and contrast invariant checks directly against the post-layout [`Arena`].
 #[must_use]
 pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation> {
@@ -82,34 +88,35 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
                 bounds: node.bounds,
             });
         }
-        if let Some(fg) = node.fg_color {
-            if let Some(bg) = node.bg_color {
-                if fg.is_opaque() && bg.is_opaque() {
-                    let ratio = fg.contrast_ratio(bg);
-                    if ratio < 4.5 {
-                        violations.push(InvariantViolation::LowContrast {
-                            label: node.label.clone(),
-                            ratio,
-                            min_required: 4.5,
-                        });
-                    }
-                }
+        if let Some(fg) = node.fg_color
+            && let Some(bg) = node.bg_color
+            && fg.is_opaque()
+            && bg.is_opaque()
+        {
+            let ratio = fg.contrast_ratio(bg);
+            if ratio < 4.5 {
+                violations.push(InvariantViolation::LowContrast {
+                    label: node.label.clone(),
+                    ratio,
+                    min_required: 4.5,
+                });
             }
         }
-        if let Some(parent_id) = node.parent {
-            if let Some(parent) = arena.get(parent_id) {
-                if !parent.bounds.is_empty() && !node.bounds.is_empty() {
-                    let overflow_right = (node.bounds.right() - parent.bounds.right()).max(0.0);
-                    let overflow_bottom = (node.bounds.bottom() - parent.bounds.bottom()).max(0.0);
-                    let overflow = overflow_right.max(overflow_bottom);
-                    if overflow > 0.5 {
-                        violations.push(InvariantViolation::ClippedByParent {
-                            child_label: node.label.clone(),
-                            parent_label: parent.label.clone(),
-                            overflow_px: overflow,
-                        });
-                    }
-                }
+        if let Some(parent_id) = node.parent
+            && let Some(parent) = arena.get(parent_id)
+            && !parent.bounds.is_empty()
+            && !node.bounds.is_empty()
+            && parent.layout.overflow == zelo_core::Overflow::Visible
+        {
+            let overflow_right = (node.bounds.right() - parent.bounds.right()).max(0.0);
+            let overflow_bottom = (node.bounds.bottom() - parent.bounds.bottom()).max(0.0);
+            let overflow = overflow_right.max(overflow_bottom);
+            if overflow > 0.5 {
+                violations.push(InvariantViolation::ClippedByParent {
+                    child_label: node.label.clone(),
+                    parent_label: parent.label.clone(),
+                    overflow_px: overflow,
+                });
             }
         }
         if node.focusable && !node.bounds.is_empty() {
@@ -176,6 +183,16 @@ impl HeadlessSession {
     #[must_use]
     pub const fn clock_ms(&self) -> u64 {
         self.clock_ms
+    }
+
+    #[must_use]
+    pub fn renderer(&self) -> &CpuRenderer {
+        &self.renderer
+    }
+
+    /// Mutable text engine, so layout can measure exactly what the CPU paints.
+    pub fn text_engine_mut(&mut self) -> &mut zelo_cpu::TextEngine {
+        self.renderer.text_engine_mut()
     }
 
     #[must_use]

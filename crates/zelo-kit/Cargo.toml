@@ -10,4 +10,5 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+unicode-segmentation.workspace = true
 zelo-core.workspace = true

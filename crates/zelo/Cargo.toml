@@ -11,10 +11,11 @@ description.workspace = true
 workspace = true
 
 [features]
-default = []
+default = ["harness"]
 harness = ["dep:zelo-harness"]
 
 [dependencies]
+accesskit.workspace = true
 zelo-core.workspace = true
 zelo-cpu.workspace = true
 zelo-harness = { workspace = true, optional = true }

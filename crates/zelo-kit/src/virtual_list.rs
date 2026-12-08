@@ -1,0 +1,265 @@
+//! Viewport-only virtualized list that recycles `NodeId`s for 100k+ row data.
+
+use std::ops::Range;
+
+use zelo_core::{Arena, Edges, NodeId, Overflow, PhaseError, Size};
+
+use crate::El;
+
+/// Scroll state for a virtualized list of fixed-height rows.
+///
+/// Only the rows inside the viewport (plus overscan) are mounted, so a list of
+/// 100,000 rows keeps the arena at a few dozen nodes and layout stays flat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VirtualList {
+    item_count: usize,
+    item_height: f32,
+    viewport_height: f32,
+    offset: f32,
+    overscan: usize,
+}
+
+impl VirtualList {
+    /// Creates a list of `item_count` rows with `item_height` logical pixels each.
+    #[must_use]
+    pub fn new(item_count: usize, item_height: f32) -> Self {
+        Self {
+            item_count,
+            item_height: item_height.max(1.0),
+            viewport_height: 0.0,
+            offset: 0.0,
+            overscan: 2,
+        }
+    }
+
+    /// Number of rows rendered above and below the viewport to hide scroll seams.
+    #[must_use]
+    pub fn overscan(&self) -> usize {
+        self.overscan
+    }
+
+    #[must_use]
+    pub fn with_overscan(mut self, overscan: usize) -> Self {
+        self.overscan = overscan;
+        self
+    }
+
+    #[must_use]
+    pub fn item_count(&self) -> usize {
+        self.item_count
+    }
+
+    #[must_use]
+    pub fn item_height(&self) -> f32 {
+        self.item_height
+    }
+
+    /// Total logical height of every row.
+    #[must_use]
+    pub fn total_height(&self) -> f32 {
+        self.item_height * self.item_count as f32
+    }
+
+    /// Largest legal scroll offset, clamped when the content is shorter than the viewport.
+    #[must_use]
+    pub fn max_scroll(&self) -> f32 {
+        (self.total_height() - self.viewport_height).max(0.0)
+    }
+
+    #[must_use]
+    pub fn offset(&self) -> f32 {
+        self.offset
+    }
+
+    #[must_use]
+    pub fn viewport_height(&self) -> f32 {
+        self.viewport_height
+    }
+
+    /// Updates the viewport height (call on resize) and re-clamps the offset.
+    pub fn set_viewport_height(&mut self, height: f32) {
+        self.viewport_height = height.max(0.0);
+        self.clamp();
+    }
+
+    /// Updates the row count (call when data changes) and re-clamps the offset.
+    pub fn set_item_count(&mut self, count: usize) {
+        self.item_count = count;
+        self.clamp();
+    }
+
+    /// Advances the offset by `delta` logical pixels, clamped to the content.
+    pub fn scroll_by(&mut self, delta: f32) {
+        if delta.is_finite() {
+            self.offset += delta;
+            self.clamp();
+        }
+    }
+
+    /// Wheel/trackpad scrolling: positive line deltas move the content up.
+    pub fn wheel(&mut self, lines: f32) {
+        self.scroll_by(lines * self.item_height);
+    }
+
+    /// Scrolls by whole viewport pages.
+    pub fn scroll_pages(&mut self, pages: f32) {
+        self.scroll_by(pages * self.viewport_height);
+    }
+
+    /// Scrolls directly to an offset, clamped to the content; non-finite values are ignored.
+    pub fn scroll_to_offset(&mut self, offset: f32) {
+        if offset.is_finite() {
+            self.offset = offset;
+        }
+        self.clamp();
+    }
+
+    /// Pins row `index` to the top of the viewport (anchor-pinned jump).
+    pub fn scroll_to_index(&mut self, index: usize) {
+        self.offset = self.item_height * index as f32;
+        self.clamp();
+    }
+
+    fn clamp(&mut self) {
+        self.offset = self.offset.clamp(0.0, self.max_scroll());
+        if !self.offset.is_finite() {
+            self.offset = 0.0;
+        }
+    }
+
+    /// Range of row indices mounted this frame (viewport plus overscan).
+    #[must_use]
+    pub fn visible_range(&self) -> Range<usize> {
+        if self.item_count == 0 || self.item_height <= 0.0 {
+            return 0..0;
+        }
+        let first = (self.offset / self.item_height).floor().max(0.0) as usize;
+        let visible = (self.viewport_height / self.item_height).ceil().max(1.0) as usize;
+        let start = first.saturating_sub(self.overscan);
+        let end = (first + visible + self.overscan).min(self.item_count);
+        start..end.max(start)
+    }
+
+    /// Number of rows mounted this frame.
+    #[must_use]
+    pub fn mounted_count(&self) -> usize {
+        self.visible_range().len()
+    }
+
+    /// Logical offset of the first mounted row inside the scroll container.
+    #[must_use]
+    pub fn lead_offset(&self) -> f32 {
+        self.visible_range().start as f32 * self.item_height - self.offset
+    }
+
+    /// Logical height of the spacer standing in for the rows below the mounted range.
+    #[must_use]
+    pub fn trailing_height(&self) -> f32 {
+        let end = self.visible_range().end;
+        (self.item_count - end) as f32 * self.item_height
+    }
+
+    /// Mounts a clipping scroll container holding only the mounted rows.
+    ///
+    /// The container is the scroll viewport; a lead spacer pins the first mounted
+    /// row to its exact scroll position, and a trailing spacer preserves the full
+    /// scrollable height so offsets stay stable while rows recycle.
+    pub fn mount_into(
+        &self,
+        arena: &mut Arena,
+        parent: NodeId,
+        mut row: impl FnMut(usize) -> El,
+    ) -> Result<usize, PhaseError> {
+        let range = self.visible_range();
+        let container = El::col()
+            .h(self.viewport_height.max(self.item_height))
+            .overflow(Overflow::Hidden)
+            .p(0.0)
+            .mount(arena)?;
+        arena.append_child(parent, container)?;
+
+        let lead = self.lead_offset();
+        let rows_container = El::col().scroll_offset(lead).p(0.0).mount(arena)?;
+        arena.append_child(container, rows_container)?;
+
+        let mut mounted = 0usize;
+        for index in range.clone() {
+            let element = row(index).h(self.item_height).p(0.0);
+            let id = element.mount(arena)?;
+            arena.append_child(rows_container, id)?;
+            mounted += 1;
+        }
+        Ok(mounted)
+    }
+
+    /// Convenience: the padding used by built-in row layouts.
+    #[must_use]
+    pub const fn row_padding() -> Edges {
+        Edges::xy(12.0, 8.0)
+    }
+
+    /// Convenience: default row height for text rows.
+    #[must_use]
+    pub const fn default_row_height() -> f32 {
+        28.0
+    }
+
+    /// Viewport size helper for tests and headless sessions.
+    #[must_use]
+    pub const fn viewport_size(width: f32) -> Size {
+        Size::new(width, 0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_clamps_and_never_escapes_content() {
+        let mut list = VirtualList::new(100_000, 24.0).with_overscan(0);
+        list.set_viewport_height(600.0);
+        assert_eq!(list.total_height(), 2_400_000.0);
+        assert_eq!(list.max_scroll(), 2_399_400.0);
+
+        list.scroll_by(-100.0);
+        assert_eq!(list.offset(), 0.0, "scrolling above the top clamps");
+
+        list.scroll_by(10_000_000.0);
+        assert_eq!(list.offset(), list.max_scroll());
+
+        list.scroll_to_offset(f32::NAN);
+        assert_eq!(list.offset(), list.max_scroll(), "NaN offsets are ignored");
+    }
+
+    #[test]
+    fn only_the_viewport_rows_are_mounted() {
+        let mut list = VirtualList::new(100_000, 20.0).with_overscan(2);
+        list.set_viewport_height(400.0);
+        list.scroll_to_index(50_000);
+
+        let range = list.visible_range();
+        assert_eq!(range.start, 50_000 - 2);
+        assert!(range.len() <= 2 + 20 + 2, "range={range:?}");
+        assert!(list.mounted_count() <= 32);
+        assert_eq!(list.lead_offset(), -40.0);
+        assert!(list.trailing_height() > 0.0);
+    }
+
+    #[test]
+    fn scrolling_keeps_rows_anchored_to_the_offset() {
+        let mut list = VirtualList::new(1_000, 30.0).with_overscan(1);
+        list.set_viewport_height(300.0);
+
+        list.scroll_by(75.0);
+        let range = list.visible_range();
+        // First visible row is row 2 (offset 75 = 2 rows + 15px), overscan adds one.
+        assert_eq!(range.start, 1);
+        assert_eq!(list.lead_offset(), 30.0 - 75.0);
+
+        list.wheel(-1.0);
+        assert_eq!(list.offset(), 45.0);
+        list.scroll_pages(1.0);
+        assert_eq!(list.offset(), 345.0);
+    }
+}

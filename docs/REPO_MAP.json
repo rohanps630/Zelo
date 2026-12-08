@@ -1,6 +1,6 @@
 {
   "project": "zelo",
-  "msrv": "1.85",
+  "msrv": "1.88",
   "edition": "2024",
   "architecture": "ARCHITECTURE.md",
   "roadmap": "docs/ROADMAP.md",
@@ -37,17 +37,17 @@
     },
     "zelo-kit": {
       "path": "crates/zelo-kit",
-      "role": "Chained Style builder, Theme tokens, overlays, virtual lists, widgets",
+      "role": "Chained Style builder, Theme tokens, overlays, virtual lists, text editing, widgets",
       "forbidden_deps": ["winit", "softbuffer"]
     },
     "zelo": {
       "path": "crates/zelo",
-      "role": "Public facade crate and prelude",
+      "role": "Public facade, App/Runtime loop, gallery app, prelude, headless bridge",
       "forbidden_deps": []
     },
     "zelo-cli": {
       "path": "crates/zelo-cli",
-      "role": "CLI for check, doctor, dev, and benchmarks",
+      "role": "CLI matrix check with PNG export and doctor diagnostics",
       "forbidden_deps": []
     }
   }

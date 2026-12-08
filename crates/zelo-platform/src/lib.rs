@@ -1,17 +1,49 @@
-//! Narrow OS windowing abstraction isolating `winit` and future native macOS/Win32 adapters.
+//! Narrow OS windowing abstraction isolating `winit`, clipboard, dialogs, and AccessKit.
+
+pub mod access;
+pub mod clipboard;
+pub mod dialogs;
+pub mod input_map;
+pub mod winit_backend;
 
 use thiserror::Error;
 use zelo_core::{Point, Rect, Size};
 
+pub use access::AccessBridge;
+pub use clipboard::Clipboard;
+pub use dialogs::{open_file_dialog, save_file_dialog};
+pub use winit_backend::run_winit_app;
+pub use zelo_core::{Key, Modifiers};
+
 /// Errors produced by platform windowing, clipboard, or presentation backends.
 #[derive(Debug, Error)]
 pub enum PlatformError {
+    #[error("failed to create native window: {0}")]
+    WindowCreateFailed(String),
     #[error("failed to present RGBA framebuffer: {0}")]
     PresentFailed(String),
     #[error("clipboard unavailable: {0}")]
     ClipboardUnavailable(String),
+    #[error("dialog unavailable: {0}")]
+    DialogUnavailable(String),
     #[error("unsupported platform operation: {0}")]
     Unsupported(&'static str),
+}
+
+/// Initial native window configuration.
+#[derive(Debug, Clone)]
+pub struct WindowOptions {
+    pub title: String,
+    pub size: Size,
+}
+
+impl Default for WindowOptions {
+    fn default() -> Self {
+        Self {
+            title: "Zelo".to_owned(),
+            size: Size::new(800.0, 600.0),
+        }
+    }
 }
 
 /// Mouse/trackpad button identifier.
@@ -22,13 +54,13 @@ pub enum PointerButton {
     Middle,
 }
 
-/// Keyboard modifier state.
+/// Cursor shape requested by the focused widget.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Modifiers {
-    pub shift: bool,
-    pub ctrl: bool,
-    pub alt: bool,
-    pub meta: bool,
+pub enum CursorIcon {
+    #[default]
+    Default,
+    Pointer,
+    Text,
 }
 
 /// Platform-agnostic input and lifecycle events delivered to `zelo-core`.
@@ -52,20 +84,72 @@ pub enum PlatformEvent {
         delta_x: f32,
         delta_y: f32,
     },
+    KeyDown {
+        key: Key,
+        modifiers: Modifiers,
+        repeat: bool,
+    },
+    KeyUp {
+        key: Key,
+        modifiers: Modifiers,
+    },
+    /// IME preedit text; [`None`] clears the composition.
+    ImePreedit {
+        text: Option<String>,
+        cursor: Option<(usize, usize)>,
+    },
+    /// Committed text after an IME composition or a plain key press.
     TextCommitted(String),
     FocusChanged(bool),
     CloseRequested,
 }
 
-/// Narrow windowing boundary (~12 methods) so `winit` never leaks into `zelo-core`.
+/// Application callback interface driven by a [`PlatformWindow`] backend.
+pub trait PlatformApp {
+    /// Handles a platform event and returns `true` if a redraw is needed.
+    fn on_event(&mut self, event: PlatformEvent) -> bool;
+
+    /// Renders the current frame and returns an RGBA8 buffer of `width * height * 4` bytes.
+    fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8];
+
+    /// Optional updated window title to apply after handling an event.
+    fn take_title_update(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Cursor shape for the pointer's current position.
+    fn cursor_icon(&self) -> CursorIcon {
+        CursorIcon::Default
+    }
+
+    /// True while springs or transitions still need paced animation frames.
+    fn wants_animation(&self) -> bool {
+        false
+    }
+
+    /// Full AccessKit tree, requested only once assistive technology activates.
+    fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
+        let _ = scale_factor;
+        None
+    }
+
+    /// Handles an AccessKit action request and returns `true` if a redraw is needed.
+    fn on_access_action(&mut self, request: accesskit::ActionRequest) -> bool {
+        let _ = request;
+        false
+    }
+}
+
+/// Narrow windowing boundary so `winit`, `softbuffer`, `arboard`, and `rfd` stay isolated.
 pub trait PlatformWindow {
     fn logical_size(&self) -> Size;
     fn scale_factor(&self) -> f32;
     fn in_live_resize(&self) -> bool;
     fn request_redraw(&mut self);
     fn set_title(&mut self, title: &str);
+    fn set_cursor(&mut self, icon: CursorIcon);
     fn set_ime_cursor_area(&mut self, rect: Rect);
-    fn clipboard_get(&self) -> Result<String, PlatformError>;
+    fn clipboard_get(&mut self) -> Result<String, PlatformError>;
     fn clipboard_set(&mut self, text: &str) -> Result<(), PlatformError>;
     fn present_rgba(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), PlatformError>;
 }

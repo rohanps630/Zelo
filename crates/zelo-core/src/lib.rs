@@ -1,20 +1,33 @@
 //! Core retained UI arena, phase-locked reactivity, incremental layout, springs, and hit-testing.
 
+pub mod action;
 pub mod arena;
 pub mod geometry;
 pub mod hit_test;
+pub mod input;
 pub mod layout;
 pub mod motion;
 pub mod reactivity;
+pub mod text;
 
+pub use action::{Action, ActionId, Keymap};
 pub use arena::{
-    Arena, DirtyFlags, EntityId, FramePhase, Node, NodeId, PhaseError, SemanticRole, SubscriptionId,
+    Arena, DirtyFlags, EntityId, FramePhase, IconKind, Node, NodeId, PhaseError, SemanticRole,
+    SubscriptionId,
 };
 pub use geometry::{Color, Edges, Point, Rect, Size};
-pub use hit_test::{collect_focusable, hit_test, next_focusable};
-pub use layout::{AlignItems, FlexDirection, LayoutStyle, compute_layout};
+pub use hit_test::{
+    collect_focusable, focus_next, focus_prev, hit_test, next_focusable, set_focus,
+};
+pub use input::{Key, KeyChord, Modifiers};
+pub use layout::{
+    AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, GridTemplate,
+    GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow, Position,
+    compute_layout, compute_layout_with_measure,
+};
 pub use motion::{MotionRegistry, SpringConfig, SpringTrack};
 pub use reactivity::{Entity, EntityStore};
+pub use text::{ApproxTextMeasure, TextAlign, TextMeasure};
 
 #[cfg(test)]
 mod tests {
