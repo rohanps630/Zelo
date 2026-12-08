@@ -45,7 +45,9 @@ impl Catalog {
         let multiline = field == Field::Notes;
         match event {
             AppEvent::Text(text) => self.field(field).insert(text),
-            AppEvent::ImePreedit { cursor } => self.field(field).set_preedit(None, *cursor),
+            AppEvent::ImePreedit { text, cursor } => {
+                self.field(field).set_preedit(text.as_deref(), *cursor)
+            }
             AppEvent::KeyDown { key } if key.key == zelo_core::Key::Enter && multiline => {
                 self.field(field).insert("\n");
             }

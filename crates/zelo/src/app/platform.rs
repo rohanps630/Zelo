@@ -65,8 +65,8 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             PlatformEvent::KeyUp { key, modifiers } => {
                 self.handle_key(KeyChord::with_modifiers(key, modifiers), false)
             }
-            PlatformEvent::ImePreedit { cursor, .. } => {
-                let update = self.dispatch(AppEvent::ImePreedit { cursor });
+            PlatformEvent::ImePreedit { text, cursor } => {
+                let update = self.dispatch(AppEvent::ImePreedit { text, cursor });
                 self.apply(update)
             }
             PlatformEvent::TextCommitted(text) => {

@@ -19,7 +19,7 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 30+ widget suite. |
 | `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
 | `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
-| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge. Never compiled into desktop builds. |
+| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. Accessibility on web is canvas labelling only — there is no DOM/AccessKit mirror yet. |
 | `zelo-gpu` | Opt-in `wgpu` backend (feature `gpu`): WGSL SDF paint shaders with CPU-rasterized mask textures for text/paths/icons, mirrored readback, surface presenter, and `zelo::run_gpu` CPU fallback. |
 
 `Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering

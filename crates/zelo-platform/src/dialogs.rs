@@ -1,4 +1,9 @@
 //! Native open/save file dialogs backed by `rfd`, never blocking a headless run.
+//!
+//! When a dialog *does* show it is synchronous: the call blocks the calling
+//! (UI) thread until the user dismisses it, and no parent window is passed
+//! (stacking/focus is the platform's default). The chosen path is returned
+//! as data — the framework performs no file IO on it.
 
 use std::path::PathBuf;
 

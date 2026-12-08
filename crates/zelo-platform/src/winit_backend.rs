@@ -15,7 +15,8 @@ use crate::access::{AccessBridge, create_adapter};
 use crate::input_map::{map_button, map_cursor, map_key, map_modifiers};
 use crate::presenter::{Presenter, SoftbufferPresenter};
 use crate::{
-    Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PlatformWindow, WindowOptions,
+    Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PlatformWindow,
+    PointerButton, WindowOptions,
 };
 
 /// Paced tick used only while springs are still settling (~120 Hz).
@@ -308,6 +309,29 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                         }
                     };
                     events.push(PlatformEvent::Scroll { delta_x, delta_y });
+                }
+                WindowEvent::Touch(touch) => {
+                    // Touch taps/drags arrive as touch on 2-in-1s and tablets;
+                    // map them onto the pointer path so controls just work.
+                    let point = Point::new(
+                        touch.location.x as f32 / scale,
+                        touch.location.y as f32 / scale,
+                    );
+                    active.cursor = point;
+                    let mapped = match touch.phase {
+                        winit::event::TouchPhase::Started => PlatformEvent::PointerDown {
+                            button: PointerButton::Primary,
+                            position: point,
+                        },
+                        winit::event::TouchPhase::Moved => PlatformEvent::PointerMoved(point),
+                        winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
+                            PlatformEvent::PointerUp {
+                                button: PointerButton::Primary,
+                                position: point,
+                            }
+                        }
+                    };
+                    events.push(mapped);
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
                     if let Some(key) = map_key(&event.logical_key) {
