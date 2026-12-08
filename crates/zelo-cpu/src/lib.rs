@@ -10,6 +10,10 @@ mod surface;
 pub mod text;
 
 #[cfg(test)]
+#[cfg(test)]
+#[path = "png_tests.rs"]
+mod png_tests;
+#[cfg(test)]
 mod tests;
 
 use std::convert::Infallible;
@@ -38,6 +42,8 @@ pub struct CpuRenderer {
     clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
     /// Reused transform stack for the same reason.
     transform_stack: Vec<(Point, f32)>,
+    /// Reused coalesced-dirty-region scratch for per-region repaints.
+    dirty_scratch: Vec<Rect>,
 }
 
 impl CpuRenderer {
@@ -48,6 +54,7 @@ impl CpuRenderer {
             resources: RenderResources::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
+            dirty_scratch: Vec::new(),
         }
     }
 
@@ -178,40 +185,19 @@ impl CpuRenderer {
             }
         }
     }
-}
 
-impl Renderer for CpuRenderer {
-    type Error = Infallible;
-
-    fn render(
+    /// Clears one physical clip region and replays the whole command list
+    /// clipped to it (command iteration is cheap; rasterisation is not).
+    fn repaint_region(
         &mut self,
         paint: &PaintList<'_>,
-        dirty: &DirtyRegions,
+        active_clip: [u32; 4],
         clear_color: Color,
-    ) -> Result<(), Self::Error> {
-        let scale = paint.scale_factor();
-        let full_clip = [0, 0, self.surface.width(), self.surface.height()];
-
-        let active_clip = if dirty.is_empty() {
-            full_clip
-        } else {
-            let b = dirty.bounding_rect();
-            [
-                ((b.x * scale).floor().max(0.0) as u32).min(full_clip[2]),
-                ((b.y * scale).floor().max(0.0) as u32).min(full_clip[3]),
-                ((b.right() * scale).ceil().max(0.0) as u32).min(full_clip[2]),
-                ((b.bottom() * scale).ceil().max(0.0) as u32).min(full_clip[3]),
-            ]
-        };
-
+        scale: f32,
+        full_box: [f32; 4],
+    ) {
         self.clear_region(active_clip, clear_color);
 
-        let full_box = [
-            0.0_f32,
-            0.0_f32,
-            self.surface.width() as f32,
-            self.surface.height() as f32,
-        ];
         // Take the pooled stacks out for the loop and hand them back afterwards,
         // so rendering never allocates a fresh pair per frame.
         let mut clip_stack = std::mem::take(&mut self.clip_stack);
@@ -401,8 +387,52 @@ impl Renderer for CpuRenderer {
                 PaintCommand::ExternalSurface { .. } => {}
             }
         }
-        self.clip_stack = clip_stack;
-        self.transform_stack = transform_stack;
+    }
+}
+
+impl Renderer for CpuRenderer {
+    type Error = Infallible;
+
+    fn render(
+        &mut self,
+        paint: &PaintList<'_>,
+        dirty: &DirtyRegions,
+        clear_color: Color,
+    ) -> Result<(), Self::Error> {
+        let scale = paint.scale_factor();
+        let full_clip = [0, 0, self.surface.width(), self.surface.height()];
+
+        let full_box = [
+            0.0_f32,
+            0.0_f32,
+            self.surface.width() as f32,
+            self.surface.height() as f32,
+        ];
+
+        if dirty.is_empty() {
+            // Manual harness paints pass no dirty regions: repaint all.
+            self.repaint_region(paint, full_clip, clear_color, scale, full_box);
+            return Ok(());
+        }
+
+        // Repaint each coalesced region separately: the clean gap between
+        // two distant changes is neither cleared nor redrawn. Regions are
+        // merged disjoint first, so translucent draws never blend twice.
+        let mut regions = std::mem::take(&mut self.dirty_scratch);
+        dirty.merged_into(&mut regions);
+        for region in &regions {
+            let clip = [
+                ((region.x * scale).floor().max(0.0) as u32).min(full_clip[2]),
+                ((region.y * scale).floor().max(0.0) as u32).min(full_clip[3]),
+                ((region.right() * scale).ceil().max(0.0) as u32).min(full_clip[2]),
+                ((region.bottom() * scale).ceil().max(0.0) as u32).min(full_clip[3]),
+            ];
+            if clip[0] < clip[2] && clip[1] < clip[3] {
+                self.repaint_region(paint, clip, clear_color, scale, full_box);
+            }
+        }
+        regions.clear();
+        self.dirty_scratch = regions;
         Ok(())
     }
 }

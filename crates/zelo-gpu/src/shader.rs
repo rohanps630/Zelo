@@ -22,8 +22,8 @@ struct Uniforms {
     viewport_w: f32,
     viewport_h: f32,
     _pad: f32,
-    stops: array<vec4<f32>, 8>,
-    offsets: array<vec4<f32>, 8>,
+    stops: array<vec4<f32>, 32>,
+    offsets: array<vec4<f32>, 32>,
     quad: vec4<f32>,           // geometry rect (may exceed `rect` for shadows)
 }
 

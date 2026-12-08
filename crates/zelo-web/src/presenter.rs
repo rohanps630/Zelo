@@ -17,6 +17,11 @@ pub(crate) fn js_err(value: wasm_bindgen::JsValue) -> String {
 }
 
 /// Presents CPU surfaces on a 2D canvas context, dirty-rectangle first.
+///
+/// The inherent [`CanvasPresenter::present`] is the dirty-cropped path the
+/// web runtime drives. The `Presenter` trait impl below necessarily takes a
+/// whole RGBA frame (the trait carries no dirty extent) and therefore
+/// uploads the full canvas; prefer the inherent path on web.
 pub struct CanvasPresenter {
     context: CanvasRenderingContext2d,
     canvas: HtmlCanvasElement,
@@ -109,8 +114,10 @@ impl CanvasPresenter {
 
 impl zelo::platform::Presenter for CanvasPresenter {
     fn resize(&mut self, width: u32, height: u32) -> Result<(), zelo::platform::PlatformError> {
-        let width = width.max(1);
-        let height = height.max(1);
+        // Same cap as the mount path: a hostile extent must not force a
+        // gigantic canvas allocation (or overflow the length check below).
+        let width = width.clamp(1, crate::MAX_CANVAS_DIM);
+        let height = height.clamp(1, crate::MAX_CANVAS_DIM);
         self.canvas.set_width(width);
         self.canvas.set_height(height);
         self.extent = (width, height);

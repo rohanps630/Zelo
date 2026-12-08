@@ -391,7 +391,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
         // Phase 3 — strictly read-only paint emission.
         self.enter_phase(FramePhase::PaintReadOnly);
-        if self.last_surface_size != (physical_width, physical_height) {
+        let size_changed = self.last_surface_size != (physical_width, physical_height);
+        if size_changed {
             self.surface_valid = false;
             self.last_surface_size = (physical_width, physical_height);
         }
@@ -401,7 +402,15 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // that touches the rest of the runtime is collected and replayed after it.
         let mut render_error = None;
         self.last_dirty.clear();
-        let commands = {
+        // Idle fast path: a valid surface at the same size with nothing
+        // wanting a frame (no animation, no due work, no dirty nodes —
+        // checked after this frame's flush/layout) skips the full-tree
+        // emit walk entirely instead of bump-copying every text run only
+        // to discard the command list.
+        let quiescent = self.surface_valid && !size_changed && !self.wants_frame();
+        let commands = if quiescent {
+            0
+        } else {
             let mut list = self.paint.begin_frame(self.scale_factor);
             if let Some(root) = self.root {
                 emit_arena(&self.arena, root, &mut list, &mut self.last_dirty);

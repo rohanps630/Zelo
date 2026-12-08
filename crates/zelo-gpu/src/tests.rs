@@ -3,7 +3,9 @@
 //! anti-aliased edges).
 
 use super::*;
-use zelo_core::{Color, LinearGradient, PathData, PathSegment, PathStyle, Point, Rect};
+use zelo_core::{
+    Color, GradientStop, LinearGradient, PathData, PathSegment, PathStyle, Point, Rect,
+};
 use zelo_cpu::{CpuRenderer, RenderBackend as _};
 use zelo_paint::{PaintArena, PaintList, Renderer as _, TextRunSpec};
 
@@ -60,10 +62,26 @@ fn new_surface_renders_the_scene_exactly_in_flat_areas() {
     );
 }
 
+/// `Some` renderer on an adapter-ful machine. Adapter-less environments
+/// skip explicitly (never silently green): set `ZELO_REQUIRE_GPU_TESTS=1`
+/// (CI does, on macOS runners) to turn a missing adapter into a failure.
+fn try_gpu_or_report() -> Option<GpuRenderer> {
+    match GpuRenderer::try_new(200, 140) {
+        Some(gpu) => Some(gpu),
+        None => {
+            assert!(
+                std::env::var_os("ZELO_REQUIRE_GPU_TESTS").is_none(),
+                "ZELO_REQUIRE_GPU_TESTS is set but no GPU adapter exists"
+            );
+            eprintln!("skipping GPU parity: no adapter in this environment");
+            None
+        }
+    }
+}
+
 #[test]
 fn gpu_cpu_parity_is_exact_off_edges_and_tolerant_on_them() {
-    let Some(mut gpu) = GpuRenderer::try_new(200, 140) else {
-        // No adapter in this environment: parity has nothing to compare.
+    let Some(mut gpu) = try_gpu_or_report() else {
         return;
     };
     assert!(gpu.is_gpu());
@@ -147,4 +165,52 @@ fn gpu_cpu_parity_is_exact_off_edges_and_tolerant_on_them() {
     // AA edge pixels may legitimately differ by a few coverage steps; the
     // 24/255 bound (≈ one coverage eighth at full contrast) is the ceiling.
     assert!(worst_edge <= 24, "edge parity worst delta: {worst_edge}");
+}
+
+#[test]
+fn gpu_cpu_parity_covers_gradients_beyond_eight_stops() {
+    let Some(mut gpu) = try_gpu_or_report() else {
+        return;
+    };
+    // 12 stops: beyond the GPU's old 8-stop cap, inside the shared
+    // MAX_GRADIENT_STOPS=32 both backends honour. A regression to per-backend
+    // caps shows up here as a CPU/GPU midpoint divergence.
+    let stops: Vec<_> = (0..12)
+        .map(|index| {
+            let t = index as f32 / 11.0;
+            GradientStop::new(
+                t,
+                Color::rgb((40.0 + 200.0 * t) as u8, 120, (240.0 - 200.0 * t) as u8),
+            )
+        })
+        .collect();
+    let gradient = LinearGradient {
+        angle_degrees: 90.0,
+        stops: stops.into_iter().collect(),
+    };
+    let mut cpu = CpuRenderer::new(200, 140);
+    let mut arena = PaintArena::new();
+    {
+        let mut list = arena.begin_frame(1.0);
+        list.push_linear_gradient(Rect::new(10.0, 10.0, 180.0, 120.0), 0.0, &gradient);
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+        assert_eq!(
+            cpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    for x in [30_u32, 80, 100, 130, 170] {
+        let a = gpu.surface().pixel_at(x, 70).unwrap_or(Color::TRANSPARENT);
+        let b = cpu.surface().pixel_at(x, 70).unwrap_or(Color::TRANSPARENT);
+        let delta = (i32::from(a.r) - i32::from(b.r)).abs()
+            + (i32::from(a.g) - i32::from(b.g)).abs()
+            + (i32::from(a.b) - i32::from(b.b)).abs();
+        assert!(
+            delta <= 6,
+            "12-stop gradient parity at x={x}: gpu={a:?} cpu={b:?}"
+        );
+    }
 }

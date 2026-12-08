@@ -75,6 +75,14 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      # GPU parity only means something with an adapter present; macOS
+      # runners have one, so require it there instead of skipping green.
+      - name: GPU parity (adapter required)
+        if: runner.os == 'macOS'
+        env:
+          ZELO_REQUIRE_GPU_TESTS: "1"
+        run: cargo test -p zelo-gpu gpu_cpu_parity
+
       - name: Feature checks (gpu, menu-bar)
         run: |
           cargo check -p zelo --features gpu

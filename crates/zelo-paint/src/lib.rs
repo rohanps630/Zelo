@@ -112,6 +112,11 @@ pub fn snap_rect_to_physical(rect: Rect, scale_factor: f32) -> Rect {
     Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
 
+/// Gradient stops carried through the paint IR on every backend (the CPU
+/// sampler and the GPU shader array share this one cap, so a scene renders
+/// identically everywhere).
+pub const MAX_GRADIENT_STOPS: usize = 32;
+
 /// Dirty bounding regions tracked per frame to skip idle/unchanged pixels.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DirtyRegions {
@@ -200,6 +205,30 @@ impl DirtyRegions {
         &self.rects
     }
 
+    /// Writes the coalesced (disjoint) merge of the tracked rects into a
+    /// caller-owned scratch buffer, for renderers that repaint region by
+    /// region. `out` is cleared first; its capacity is retained, so a
+    /// steady-state renderer allocates nothing here.
+    pub fn merged_into(&self, out: &mut Vec<Rect>) {
+        out.clear();
+        for &rect in &self.rects {
+            let mut current = rect;
+            let mut index = 0;
+            while index < out.len() {
+                if let Some(other) = out.get(index).copied()
+                    && other.intersects(current)
+                {
+                    current = other.union(current);
+                    let _ = out.swap_remove(index);
+                    index = 0;
+                    continue;
+                }
+                index += 1;
+            }
+            out.push(current);
+        }
+    }
+
     #[must_use]
     pub fn bounding_rect(&self) -> Rect {
         self.rects.iter().copied().fold(Rect::ZERO, Rect::union)
@@ -284,20 +313,22 @@ impl<'a> PaintList<'a> {
     }
 
     /// Records a linear-gradient fill; stops are clamped, sorted, capped at
-    /// 32, and copied into the bump arena (the rasterizer budget).
+    /// [`MAX_GRADIENT_STOPS`], and copied into the bump arena (the rasterizer
+    /// budget). Sorting happens in the bump slice itself — no heap `Vec`
+    /// per gradient per frame.
     pub fn push_linear_gradient(&mut self, rect: Rect, radius: f32, gradient: &LinearGradient) {
         if !gradient.is_visible() {
             return;
         }
         let snapped = snap_rect_to_physical(rect, self.scale_factor);
-        let mut sorted: Vec<GradientStop> = gradient
-            .stops
-            .iter()
-            .map(|stop| GradientStop::new(stop.offset, stop.color))
-            .collect();
-        sorted.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-        sorted.truncate(32);
-        let stops = self.bump.alloc_slice_copy(&sorted);
+        let stops = self.bump.alloc_slice_fill_iter(
+            gradient
+                .stops
+                .iter()
+                .map(|stop| GradientStop::new(stop.offset, stop.color)),
+        );
+        stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        let stops = &stops[..stops.len().min(MAX_GRADIENT_STOPS)];
         self.commands.push(PaintCommand::LinearGradient {
             rect: snapped,
             radius,

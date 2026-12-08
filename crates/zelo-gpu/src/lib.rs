@@ -9,6 +9,7 @@
 //! through the same `RenderBackend` seam as `CpuRenderer`; with no adapter
 //! present the renderer degrades to the CPU rasterizer outright.
 
+mod encode;
 mod helpers;
 mod masks;
 mod presenter;
@@ -25,10 +26,13 @@ use zelo_core::{Color, ImageId, PathData, PathId, Point, Rect};
 use zelo_cpu::{CpuRenderer, RenderBackend, RenderResources, SurfaceBuffer};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 
-/// Byte stride reserved per draw's uniforms (dynamic-offset alignment).
-const DRAW_STRIDE: u64 = 512;
-/// Gradient stops carried per draw (the shader array size).
-const MAX_STOPS: usize = 8;
+/// Byte stride reserved per draw's uniforms (dynamic-offset alignment:
+/// a multiple of 256, at least `size_of::<DrawUniforms>()`).
+const DRAW_STRIDE: u64 = 1280;
+/// Gradient stops carried per draw — the one cap shared with the CPU
+/// rasterizer (`zelo_paint::MAX_GRADIENT_STOPS`), so gradients render
+/// identically on every backend.
+const MAX_STOPS: usize = zelo_paint::MAX_GRADIENT_STOPS;
 /// Hard cap for fallback mask surfaces (hostile sizes cannot force huge allocs).
 const MAX_MASK_DIM: u32 = 16384;
 /// Entries kept in the image/mask texture caches before a wholesale clear.
@@ -64,6 +68,8 @@ impl Default for DrawUniforms {
     }
 }
 
+const _: () = assert!(std::mem::size_of::<DrawUniforms>() <= DRAW_STRIDE as usize);
+
 fn rgba(color: Color) -> [f32; 4] {
     [
         f32::from(color.r) / 255.0,
@@ -93,6 +99,10 @@ pub struct GpuRenderer {
     mask_textures: std::collections::HashMap<u64, (wgpu::Texture, wgpu::TextureView)>,
     scratch: Option<CpuRenderer>,
     scratch_arena: zelo_paint::PaintArena,
+    /// Pooled per-frame draw list (cleared and reused every frame).
+    draws_pool: Vec<Draw>,
+    /// Pooled packed-uniform buffer (cleared and reused every frame).
+    packed_pool: Vec<u8>,
 }
 
 struct GpuDevice {
@@ -106,6 +116,10 @@ struct GpuDevice {
     uniform_buffer: Option<wgpu::Buffer>,
     uniform_capacity: u64,
     shaded_groups: Vec<wgpu::BindGroup>,
+    /// Textured bind groups cached by texture-view identity, so a frame
+    /// creates none in steady state. Cleared when the uniform buffer is
+    /// recreated (their bindings would point at the stale buffer).
+    textured_groups: std::collections::HashMap<usize, wgpu::BindGroup>,
     readback_buffer: Option<wgpu::Buffer>,
     target: wgpu::Texture,
     target_size: (u32, u32),
@@ -294,6 +308,7 @@ impl GpuRenderer {
                 uniform_buffer: None,
                 uniform_capacity: 0,
                 shaded_groups: Vec::new(),
+                textured_groups: std::collections::HashMap::new(),
                 readback_buffer: None,
                 target,
                 target_size,
@@ -307,6 +322,8 @@ impl GpuRenderer {
             mask_textures: std::collections::HashMap::new(),
             scratch: None,
             scratch_arena: zelo_paint::PaintArena::new(),
+            draws_pool: Vec::new(),
+            packed_pool: Vec::new(),
         })
     }
 
@@ -322,6 +339,8 @@ impl GpuRenderer {
             mask_textures: std::collections::HashMap::new(),
             scratch: None,
             scratch_arena: zelo_paint::PaintArena::new(),
+            draws_pool: Vec::new(),
+            packed_pool: Vec::new(),
         }
     }
 

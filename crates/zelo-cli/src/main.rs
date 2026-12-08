@@ -124,18 +124,11 @@ fn millis(duration: Duration) -> f64 {
 /// Measures the four headline frames and prints a reproducible report.
 fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let dpr = dpr.max(1.0);
-    let physical = |size: Size| {
-        (
-            (size.width * dpr).round().max(1.0) as u32,
-            (size.height * dpr).round().max(1.0) as u32,
-        )
-    };
-    let (width, height) = physical(CATALOG_VIEWPORT);
-
-    // Cold frame: the first frame, including mount, layout, and the glyph atlas.
-    let mut catalog = Runtime::new(Catalog::new(), CATALOG_VIEWPORT);
+    // Cold frame: construction (init + mount) plus the first frame at the
+    // real DPR, measured end to end through the harness Agent.
     let start = Instant::now();
-    catalog.frame(width, height);
+    let mut cold_agent = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
+    let _ = cold_agent.frame();
     let cold = start.elapsed();
 
     // Hover frame: leave and re-enter the same control, so only it repaints.
@@ -168,24 +161,27 @@ fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let hover = start.elapsed() / (samples * 2);
     let hover_dirty = dirty_fraction(agent.target());
 
-    // 100k-row list: 50 wheel scrolls, mean frame time.
-    let mut list = Runtime::new(
-        ListBench {
-            list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
-        },
-        CATALOG_VIEWPORT,
+    // 100k-row list: 50 wheel scrolls at the real DPR, mean frame time.
+    let mut list = Agent::new(
+        Runtime::new(
+            ListBench {
+                list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
+            },
+            CATALOG_VIEWPORT,
+        ),
+        dpr,
     );
-    list.frame(width, height);
+    let _ = list.frame();
     let scrolls = 50u32;
     let mut scroll = Duration::ZERO;
     for _ in 0..scrolls {
-        HarnessTarget::scroll(&mut list, 0.0, BENCH_ROW_HEIGHT * 3.0);
+        HarnessTarget::scroll(list.target_mut(), 0.0, BENCH_ROW_HEIGHT * 3.0);
         let start = Instant::now();
-        list.frame(width, height);
+        let _ = list.frame();
         scroll += start.elapsed();
     }
     let virtual_list_scroll = scroll / scrolls;
-    let list_nodes = list.arena().len();
+    let list_nodes = list.target().arena().len();
 
     // Idle frame: a settled catalog repaints nothing.
     let mut idle = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);

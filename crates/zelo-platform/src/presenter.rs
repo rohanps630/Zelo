@@ -26,6 +26,9 @@ pub trait Presenter {
 pub struct SoftbufferPresenter {
     _context: Context<Arc<Window>>,
     surface: Surface<Arc<Window>, Arc<Window>>,
+    /// Pooled packing scratch: reused across frames so presentation never
+    /// allocates a fresh `w*h` pixel vector per frame.
+    scratch: Vec<u32>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,6 +49,7 @@ impl SoftbufferPresenter {
         Ok(Self {
             _context: context,
             surface,
+            scratch: Vec::new(),
         })
     }
 }
@@ -67,7 +71,8 @@ impl Presenter for SoftbufferPresenter {
             .buffer_mut()
             .map_err(|err| PlatformError::PresentFailed(err.to_string()))?;
 
-        for (dst, packed) in buffer.iter_mut().zip(pack_rgba(rgba)) {
+        pack_rgba_into(&mut self.scratch, rgba);
+        for (dst, packed) in buffer.iter_mut().zip(self.scratch.iter().copied()) {
             *dst = packed;
         }
 
@@ -77,15 +82,18 @@ impl Presenter for SoftbufferPresenter {
     }
 }
 
-/// Packs RGBA8 bytes into softbuffer's `0x00_RR_GG_BB` u32 pixels.
+/// Packs RGBA8 bytes into softbuffer's `0x00_RR_GG_BB` u32 pixels in a
+/// reusable scratch vector (cleared, capacity retained across frames).
 /// Trailing partial pixels are dropped (zip semantics at the call site).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn pack_rgba(rgba: &[u8]) -> Vec<u32> {
+pub(crate) fn pack_rgba_into(scratch: &mut Vec<u32>, rgba: &[u8]) {
+    scratch.clear();
     let (chunks, _) = rgba.as_chunks::<4>();
-    chunks
-        .iter()
-        .map(|&[r, g, b, _]| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))
-        .collect()
+    scratch.extend(
+        chunks
+            .iter()
+            .map(|&[r, g, b, _]| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)),
+    );
 }
 
 #[cfg(test)]
@@ -123,15 +131,13 @@ mod tests {
 
     #[test]
     fn pack_rgba_drops_alpha_and_partial_pixels() {
-        assert_eq!(
-            pack_rgba(&[255, 0, 0, 128, 0, 255, 0, 255]),
-            [0x00FF_0000, 0x0000_FF00]
-        );
-        assert!(
-            pack_rgba(&[1, 2, 3]).is_empty(),
-            "partial pixels are dropped"
-        );
-        assert!(pack_rgba(&[]).is_empty());
+        let mut scratch = Vec::new();
+        pack_rgba_into(&mut scratch, &[255, 0, 0, 128, 0, 255, 0, 255]);
+        assert_eq!(scratch, [0x00FF_0000, 0x0000_FF00]);
+        pack_rgba_into(&mut scratch, &[1, 2, 3]);
+        assert!(scratch.is_empty(), "partial pixels are dropped");
+        pack_rgba_into(&mut scratch, &[]);
+        assert!(scratch.is_empty());
     }
 }
 

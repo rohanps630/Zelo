@@ -77,8 +77,12 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
 4. **Keyed rebuilds:** a rebuild folds the new view into the live arena by `NodeKey`,
    keeping every surviving `NodeId` and dirtying only properties that changed.
 5. **Steady-state shape:** per-frame `PaintIR` lives in a `bumpalo` arena reset in O(1),
-   pixel buffers are pooled, and an idle frame emits 0 dirty regions and 0 commands. Per-frame
-   *allocation counts* are not claimed: a counting allocator needs `unsafe impl`.
+   pixel buffers and presenter scratch are pooled, gradient stops sort inside the
+   arena, and an idle frame emits 0 dirty regions and 0 commands (the emit walk
+   itself is skipped). View-building and reconciliation still allocate (hash maps,
+   label strings) — "zero-alloc" is claimed only for the paint/present path.
+   Per-frame *allocation counts* are not claimed: a counting allocator needs
+   `unsafe impl`.
 6. **Paint-only pixel snapping:** layout computes in logical `f32`; only `zelo-paint` snaps
    stationary edges to physical pixels (`round(x * dpr) / dpr`).
 7. **Single semantic source of truth:** hit-testing, keyboard focus, `AccessKit`, and

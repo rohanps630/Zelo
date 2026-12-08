@@ -62,7 +62,8 @@ impl GpuRenderer {
         self.transform_stack.clear();
         self.transform_stack.push((Point::ZERO, 1.0));
 
-        let mut draws: Vec<Draw> = Vec::new();
+        let mut draws = std::mem::take(&mut self.draws_pool);
+        draws.clear();
         for cmd in paint.commands() {
             let (clip_rect, clip_radius) = *self
                 .clip_stack
@@ -378,7 +379,14 @@ impl GpuRenderer {
             }
         }
 
-        self.encode(draws, clear_color)
+        match self.encode(draws, clear_color) {
+            Ok(mut draws) => {
+                draws.clear();
+                self.draws_pool = draws;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -403,153 +411,5 @@ impl GpuRenderer {
         );
         self.resources.paths_mut().remove(id);
         surface
-    }
-
-    fn encode(&mut self, draws: Vec<Draw>, clear_color: Color) -> Result<(), String> {
-        let Some(gpu) = self.device.as_mut() else {
-            return Ok(());
-        };
-        // Pack uniforms (defaulting the geometry quad to the shading rect).
-        let mut packed: Vec<u8> = Vec::with_capacity(draws.len() * DRAW_STRIDE as usize);
-        for draw in &draws {
-            let mut uniforms = match draw {
-                Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => *u,
-            };
-            if uniforms.quad == [0.0; 4] {
-                uniforms.quad = uniforms.rect;
-            }
-            packed.extend_from_slice(bytemuck::bytes_of(&uniforms));
-            let remainder = packed.len() % DRAW_STRIDE as usize;
-            if remainder != 0 {
-                packed.resize(packed.len() + DRAW_STRIDE as usize - remainder, 0);
-            }
-        }
-        // Pooled uniform buffer, grown on demand; shaded bind groups keyed by
-        // draw index are rebuilt only when it is recreated.
-        let needed = packed.len() as u64;
-        if gpu.uniform_buffer.is_none() || gpu.uniform_capacity < needed {
-            let capacity = needed.max(32768);
-            gpu.uniform_buffer = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("zelo-gpu uniforms"),
-                size: capacity,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-            gpu.uniform_capacity = capacity;
-            gpu.shaded_groups.clear();
-        }
-        let uniform_buffer = gpu
-            .uniform_buffer
-            .as_ref()
-            .ok_or_else(|| "uniform buffer missing".to_owned())?
-            .clone();
-        gpu.queue.write_buffer(&uniform_buffer, 0, &packed);
-        while gpu.shaded_groups.len() < draws.len() {
-            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("zelo-gpu shaded draw"),
-                layout: &gpu.bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &uniform_buffer,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(std::mem::size_of::<DrawUniforms>() as u64),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&gpu.dummy_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&gpu.sampler),
-                    },
-                ],
-            });
-            gpu.shaded_groups.push(group);
-        }
-        let target_view = gpu
-            .target
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("zelo-gpu frame"),
-            });
-        {
-            let c = rgba(clear_color);
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("zelo-gpu pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target_view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(c[0]),
-                            g: f64::from(c[1]),
-                            b: f64::from(c[2]),
-                            a: f64::from(c[3]),
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&gpu.pipeline);
-            let mut textured_active = false;
-            for (index, draw) in draws.iter().enumerate() {
-                let dynamic = u32::try_from(index as u64 * DRAW_STRIDE).unwrap_or(u32::MAX);
-                match draw {
-                    Draw::Shaded(_) => {
-                        if textured_active {
-                            pass.set_pipeline(&gpu.pipeline);
-                            textured_active = false;
-                        }
-                        if let Some(group) = gpu.shaded_groups.get(index) {
-                            pass.set_bind_group(0, group, &[dynamic]);
-                        }
-                    }
-                    Draw::Textured { view, .. } => {
-                        if !textured_active {
-                            pass.set_pipeline(&gpu.textured_pipeline);
-                            textured_active = true;
-                        }
-                        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("zelo-gpu textured draw"),
-                            layout: &gpu.bind_group_layout,
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                        buffer: &uniform_buffer,
-                                        offset: 0,
-                                        size: wgpu::BufferSize::new(
-                                            std::mem::size_of::<DrawUniforms>() as u64,
-                                        ),
-                                    }),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: wgpu::BindingResource::TextureView(view),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: wgpu::BindingResource::Sampler(&gpu.sampler),
-                                },
-                            ],
-                        });
-                        pass.set_bind_group(0, &group, &[dynamic]);
-                    }
-                }
-                pass.draw(0..6, 0..1);
-            }
-        }
-        gpu.queue.submit(Some(encoder.finish()));
-        self.readback()
     }
 }

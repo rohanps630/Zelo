@@ -141,7 +141,13 @@ impl GradientStop {
     #[must_use]
     pub fn new(offset: f32, color: Color) -> Self {
         Self {
-            offset: offset.clamp(0.0, 1.0),
+            // `clamp` passes NaN through; a NaN stop offset would poison
+            // sampling, so non-finite offsets rest at the gradient start.
+            offset: if offset.is_finite() {
+                offset.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
             color,
         }
     }

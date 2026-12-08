@@ -73,11 +73,18 @@ impl<A: App> WebState<A> {
             // the whole surface into JS for a no-op blit.
             return Ok(());
         }
-        let bounds = dirty.bounding_rect();
         let scale = self.runtime.scale_factor().max(1.0);
-        let region = dirty_region(bounds, scale);
         let surface = self.runtime.renderer().surface();
-        self.presenter.present(surface, region)
+        // One cropped upload per coalesced region (the runtime coalesces
+        // after every emit), so distant changes never upload the clean
+        // span between them. Regions are disjoint, so no pixel uploads twice.
+        for region in dirty.as_slice() {
+            let Some(crop) = dirty_region(*region, scale) else {
+                continue;
+            };
+            self.presenter.present(surface, Some(crop))?;
+        }
+        Ok(())
     }
 
     fn schedule(&mut self) {
