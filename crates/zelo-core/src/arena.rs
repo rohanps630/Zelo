@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
-use crate::geometry::{Color, Rect, Size};
+use crate::geometry::{BoxShadow, Color, Rect, Size};
 use crate::layout::LayoutStyle;
-use crate::text::TextAlign;
+use crate::text::{FontWeight, TextAlign};
 
 new_key_type! {
     /// Generational handle to a UI node in [`Arena`].
@@ -97,6 +97,7 @@ pub enum SemanticRole {
 pub enum IconKind {
     Check,
     ChevronDown,
+    Close,
 }
 
 /// Retained node stored inside [`Arena`].
@@ -117,6 +118,8 @@ pub struct Node {
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
+    /// Weight of [`Node::text`], resolved by the shaping engine at measure and paint.
+    pub font_weight: FontWeight,
     /// Horizontal alignment of [`Node::text`] inside the content box.
     pub text_align: TextAlign,
     /// Centers [`Node::text`] vertically inside the content box.
@@ -133,6 +136,8 @@ pub struct Node {
     pub border_width: f32,
     pub border_color: Color,
     pub radius: f32,
+    /// Soft elevation painted behind the node's surface, if any.
+    pub shadow: Option<BoxShadow>,
     pub subscriptions: SmallVec<[SubscriptionId; 2]>,
 }
 
@@ -153,6 +158,7 @@ impl Default for Node {
             label: None,
             text: None,
             font_size: 14.0,
+            font_weight: FontWeight::Regular,
             text_align: TextAlign::Start,
             center_vertical: false,
             wrap: true,
@@ -164,6 +170,7 @@ impl Default for Node {
             border_width: 0.0,
             border_color: Color::TRANSPARENT,
             radius: 0.0,
+            shadow: None,
             subscriptions: SmallVec::new(),
         }
     }

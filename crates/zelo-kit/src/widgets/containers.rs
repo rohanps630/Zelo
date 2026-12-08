@@ -1,75 +1,182 @@
-//! Theme-aware container widgets: cards, tabs, scroll views, menus, dialogs, toasts.
+//! Theme-aware containers: cards, segmented tabs, scroll views, select menus,
+//! dialogs, and toasts.
 
-use zelo_core::{AlignItems, Color, JustifyContent, Overflow, SemanticRole, TextAlign};
+use zelo_core::{
+    AlignItems, Color, FontWeight, IconKind, JustifyContent, Overflow, SemanticRole, TextAlign,
+};
 
-use crate::{El, Theme};
+use crate::{El, InteractionState, Theme};
 
-/// Surface card with an optional title.
+/// Surface card with a hairline border, generous padding, and a semibold title.
 #[must_use]
 pub fn card(theme: &Theme, title: &str, body: El) -> El {
     let mut content = crate::col().gap(10.0);
     if !title.is_empty() {
-        content = content.child(crate::text(title).font_size(15.0).fg(theme.text));
+        content = content.child(
+            crate::text(title)
+                .font_size(14.0)
+                .font_weight(FontWeight::SemiBold)
+                .fg(theme.text),
+        );
     }
     content
         .child(body)
-        .p(theme.pad)
+        .p(18.0)
         .bg(theme.surface)
         .border(1.0, theme.border)
         .radius(theme.radius_md)
+        .shadow(theme.shadow_sm)
+        .overflow(Overflow::Hidden)
         .align(AlignItems::Stretch)
 }
 
-/// Tab strip; the selected tab is highlighted and the rest stay muted.
+/// Segmented tab strip; `state` resolves the hover/press/focus state of each tab.
+///
+/// The selected tab is an elevated pill inside a recessed strip: a soft shadow in
+/// the light theme and a crisp border in the dark one.
 #[must_use]
-pub fn tabs(theme: &Theme, labels: &[&str], selected: usize) -> El {
+pub fn tabs(
+    theme: &Theme,
+    labels: &[&str],
+    selected: usize,
+    state: impl Fn(&str) -> InteractionState,
+) -> El {
     let tabs: Vec<El> = labels
         .iter()
         .enumerate()
         .map(|(index, label)| {
             let active = index == selected;
-            let (bg, fg) = if active {
-                (theme.accent, theme.accent_text)
+            let state = state(label);
+            let fill = if active {
+                theme.surface_elevated
+            } else if state.is_pressed() {
+                theme.surface_active
+            } else if state.is_hovered() {
+                theme.surface_hover
             } else {
-                (Color::TRANSPARENT, theme.text_muted)
+                Color::TRANSPARENT
             };
-            El::new()
+            let text_color = if active || state.is_hovered() {
+                theme.text
+            } else {
+                theme.text_secondary
+            };
+            let mut tab = El::new()
                 .role(SemanticRole::Button)
                 .focusable(true)
                 .label(*label)
                 .text_display(label)
                 .text_align(TextAlign::Center)
                 .center_vertical(true)
-                .px(12.0, 6.0)
-                .h(30.0)
-                .bg(bg)
-                .fg(fg)
-                .radius(theme.radius_sm)
+                .px(14.0, 6.0)
+                .h(28.0)
+                .bg(fill)
+                .fg(text_color)
+                .font_size(12.5)
+                .font_weight(if active {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                })
+                .radius(theme.radius_sm);
+            if state.is_focused() {
+                tab = tab.border(2.0, theme.focus_ring);
+            } else if active {
+                tab = if theme.dark {
+                    tab.border(1.0, theme.border_strong)
+                } else {
+                    tab.shadow(theme.shadow_sm)
+                };
+            }
+            tab
         })
         .collect();
+
     crate::row()
-        .gap(6.0)
+        .gap(3.0)
+        .p(3.0)
         .align(AlignItems::Center)
+        .align_self(zelo_core::AlignSelf::Start)
+        .bg(theme.input_bg)
+        .border(1.0, theme.border)
+        .radius(theme.radius_md)
         .children(tabs)
 }
 
-/// Vertical scroll view that clips its content to `height`.
+/// Vertical scroll view that clips `content` to `height` and its own radius.
 #[must_use]
 pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
     crate::col()
         .h(height)
         .overflow(Overflow::Hidden)
-        .bg(theme.surface)
+        .bg(theme.input_bg)
         .border(1.0, theme.border)
-        .radius(theme.radius_sm)
+        .radius(theme.radius_md)
         .child(content)
+}
+
+/// Right-edge scrollbar thumb sized and offset in proportion to the scroll range.
+///
+/// It is an out-of-flow overlay, so adding it to a [`scroll_view`] never changes
+/// the layout of the scrolled content.
+#[must_use]
+pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El {
+    let track = (height - 8.0).max(1.0);
+    let visible = (track / (height + max_scroll.max(0.0))).clamp(0.0, 1.0);
+    let thumb = (track * visible).clamp(20.0_f32.min(track), track);
+    let progress = if max_scroll > 0.0 {
+        (offset / max_scroll).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let top = ((track - thumb) * progress).max(0.0);
+
+    crate::col()
+        .overlay()
+        .pointer_events(false)
+        .align(AlignItems::End)
+        .p(4.0)
+        .children([
+            El::new().w(1.0).h(top),
+            El::new()
+                .w(4.0)
+                .h(thumb)
+                .bg(theme.border_strong)
+                .radius(999.0),
+        ])
 }
 
 /// Select field showing the current value (or a muted placeholder).
 #[must_use]
-pub fn select(theme: &Theme, placeholder: &str, selected: Option<&str>) -> El {
+pub fn select(
+    theme: &Theme,
+    placeholder: &str,
+    selected: Option<&str>,
+    state: InteractionState,
+) -> El {
     let label = selected.unwrap_or(placeholder);
-    let color = if selected.is_some() {
+    let text_color = if selected.is_some() && state.is_enabled() {
+        theme.text
+    } else {
+        theme.text_muted
+    };
+    let fill = if !state.is_enabled() {
+        theme.surface
+    } else if state.is_pressed() {
+        theme.surface_active
+    } else if state.is_hovered() {
+        theme.surface_hover
+    } else {
+        theme.input_bg
+    };
+    let border = if state.is_focused() {
+        (2.0, theme.focus_ring)
+    } else if state.is_hovered() {
+        (1.0, theme.border_strong)
+    } else {
+        (1.0, theme.border)
+    };
+    let chevron = if state.is_hovered() {
         theme.text
     } else {
         theme.text_muted
@@ -78,66 +185,117 @@ pub fn select(theme: &Theme, placeholder: &str, selected: Option<&str>) -> El {
     crate::row()
         .gap(8.0)
         .align(AlignItems::Center)
-        .h(34.0)
-        .px(10.0, 0.0)
-        .bg(theme.surface)
-        .border(1.0, theme.border)
+        .h(36.0)
+        .px(12.0, 0.0)
+        .bg(fill)
+        .border(border.0, border.1)
         .radius(theme.radius_sm)
-        .focusable(true)
+        .focusable(state.is_enabled())
         .label(label)
         .children([
-            crate::text(label).font_size(13.0).fg(color).flex_grow(1.0),
+            crate::text(label)
+                .font_size(13.0)
+                .fg(text_color)
+                .flex_grow(1.0)
+                .text_wrap(false),
             El::new()
                 .w(12.0)
                 .h(12.0)
-                .fg(theme.text_muted)
-                .icon(zelo_core::IconKind::ChevronDown),
+                .fg(chevron)
+                .icon(IconKind::ChevronDown),
         ])
 }
 
 /// Dropdown panel for a [`select`] field, mounted by the app as a top-layer overlay.
+///
+/// `state` resolves the hover/press/focus state of each option row.
 #[must_use]
-pub fn select_menu(theme: &Theme, options: &[&str], selected: Option<&str>, width: f32) -> El {
+pub fn select_menu(
+    theme: &Theme,
+    options: &[&str],
+    selected: Option<&str>,
+    width: f32,
+    state: impl Fn(&str) -> InteractionState,
+) -> El {
     let items: Vec<El> = options
         .iter()
         .map(|option| {
-            crate::text(*option)
+            let active = Some(*option) == selected;
+            let state = state(option);
+            let fill = if active {
+                theme.accent_subtle
+            } else if state.is_pressed() {
+                theme.surface_active
+            } else if state.is_hovered() {
+                theme.surface_hover
+            } else {
+                Color::TRANSPARENT
+            };
+            let mut row = crate::row()
                 .role(SemanticRole::Button)
                 .focusable(true)
-                .font_size(13.0)
-                .fg(theme.text)
-                .px(10.0, 8.0)
+                .label(*option)
+                .gap(8.0)
+                .align(AlignItems::Center)
                 .h(30.0)
-                .bg(if Some(*option) == selected {
-                    theme.bg
-                } else {
-                    theme.surface
-                })
+                .px(10.0, 0.0)
+                .bg(fill)
+                .radius(theme.radius_sm)
+                .child(
+                    crate::text(*option)
+                        .font_size(13.0)
+                        .font_weight(if active {
+                            FontWeight::Medium
+                        } else {
+                            FontWeight::Regular
+                        })
+                        .fg(theme.text)
+                        .flex_grow(1.0),
+                );
+            if active {
+                row = row.child(
+                    El::new()
+                        .w(12.0)
+                        .h(12.0)
+                        .fg(theme.accent)
+                        .icon(IconKind::Check),
+                );
+            }
+            row
         })
         .collect();
+
     crate::col()
         .w(width.max(120.0))
-        .h(30.0 * options.len() as f32)
-        .bg(theme.surface)
+        .p(4.0)
+        .gap(2.0)
+        .bg(theme.surface_elevated)
         .border(1.0, theme.border)
-        .radius(theme.radius_sm)
+        .radius(theme.radius_md)
+        .shadow(theme.shadow_md)
+        .overflow(Overflow::Hidden)
         .children(items)
 }
 
-/// Modal dialog layer: a scrim plus a centered card with title, body, and actions.
+/// Modal dialog layer: a darkened scrim plus an elevated card with a title,
+/// body, and right-aligned actions.
 #[must_use]
 pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
-    let scrim = Color::rgba(0, 0, 0, 120);
+    let scrim = Color::rgba(0, 0, 0, 145);
     let content = crate::col()
-        .p(20.0)
+        .p(22.0)
         .gap(14.0)
         .w(360.0)
-        .bg(theme.surface)
+        .bg(theme.surface_elevated)
         .border(1.0, theme.border)
-        .radius(theme.radius_md)
+        .radius(theme.radius_lg)
+        .shadow(theme.shadow_lg)
         .align(AlignItems::Stretch)
         .children([
-            crate::text(title).font_size(17.0).fg(theme.text),
+            crate::text(title)
+                .font_size(17.0)
+                .font_weight(FontWeight::SemiBold)
+                .fg(theme.text),
             body,
             crate::row()
                 .gap(8.0)
@@ -155,7 +313,7 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
         .child(content)
 }
 
-/// Bottom-centered toast layer (non-blocking wrapper; clicking the pill dismisses it).
+/// Bottom-centered toast pill (non-blocking wrapper; clicking the pill dismisses it).
 #[must_use]
 pub fn toast(theme: &Theme, message: &str) -> El {
     crate::col()
@@ -168,16 +326,24 @@ pub fn toast(theme: &Theme, message: &str) -> El {
             .role(SemanticRole::Button)
             .focusable(true)
             .label("Dismiss toast")
-            .px(14.0, 8.0)
-            .h(36.0)
-            .bg(theme.surface)
-            .border(1.0, theme.border)
-            .radius(theme.radius_sm)
+            .gap(8.0)
             .align(AlignItems::Center)
-            .child(
+            .px(14.0, 8.0)
+            .h(38.0)
+            .bg(theme.surface_elevated)
+            .border(1.0, theme.border)
+            .radius(999.0)
+            .shadow(theme.shadow_md)
+            .children([
+                El::new().w(6.0).h(6.0).bg(theme.accent).radius(999.0),
                 crate::text(message)
                     .font_size(13.0)
                     .fg(theme.text)
                     .text_align(TextAlign::Center),
-            )])
+                El::new()
+                    .w(12.0)
+                    .h(12.0)
+                    .fg(theme.text_muted)
+                    .icon(IconKind::Close),
+            ])])
 }

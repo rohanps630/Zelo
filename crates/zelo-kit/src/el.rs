@@ -1,9 +1,9 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
 use zelo_core::{
-    AlignItems, AlignSelf, Arena, Color, Display, Edges, FlexDirection, FlexWrap, GridTemplate,
-    GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, Overflow, PhaseError, Position,
-    SemanticRole, TextAlign,
+    AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection, FlexWrap,
+    FontWeight, GridTemplate, GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, Overflow,
+    PhaseError, Position, SemanticRole, TextAlign,
 };
 
 /// Chained layout and surface styling props (`.p(16).gap(8).radius(8)`).
@@ -296,6 +296,13 @@ impl El {
         self
     }
 
+    /// Starting size before free space is distributed; `0.0` splits a row evenly.
+    #[must_use]
+    pub fn flex_basis(mut self, basis: f32) -> Self {
+        self.node.layout.flex_basis = Some(basis);
+        self
+    }
+
     #[must_use]
     pub fn flex_shrink(mut self, shrink: f32) -> Self {
         self.node.layout.flex_shrink = shrink;
@@ -330,6 +337,20 @@ impl El {
     #[must_use]
     pub fn font_size(mut self, size: f32) -> Self {
         self.node.font_size = size;
+        self
+    }
+
+    /// Weight of the element's text (regular body copy through bold headings).
+    #[must_use]
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.node.font_weight = weight;
+        self
+    }
+
+    /// Soft analytic drop shadow painted behind this element's surface.
+    #[must_use]
+    pub fn shadow(mut self, shadow: BoxShadow) -> Self {
+        self.node.shadow = Some(shadow);
         self
     }
 

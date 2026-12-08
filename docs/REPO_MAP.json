@@ -17,12 +17,12 @@
     },
     "zelo-paint": {
       "path": "crates/zelo-paint",
-      "role": "Bump-allocated PaintIR, physical-pixel snapping, DirtyRegions, Renderer trait, AccessKit sync",
+      "role": "Bump-allocated PaintIR, physical-pixel snapping, analytic BoxShadow commands, rounded clips, DirtyRegions, Renderer trait, AccessKit sync",
       "forbidden_deps": ["winit", "softbuffer", "wgpu", "zelo-cpu", "zelo-platform"]
     },
     "zelo-cpu": {
       "path": "crates/zelo-cpu",
-      "role": "Dirty-rect clipped CPU rasterizer, glyph atlas (skrifa->zeno), softbuffer presenter",
+      "role": "Dirty-rect clipped CPU rasterizer, weight-aware glyph atlas (skrifa->zeno), analytic elevation shadows, rounded clip coverage, softbuffer presenter",
       "forbidden_deps": ["wgpu", "zelo-kit"]
     },
     "zelo-platform": {
@@ -37,12 +37,12 @@
     },
     "zelo-kit": {
       "path": "crates/zelo-kit",
-      "role": "Chained Style builder, Theme tokens, overlays, virtual lists, text editing, widgets",
+      "role": "Chained Style builder, four-tier Theme tokens, interaction states, overlays, virtual lists, text editing, widgets",
       "forbidden_deps": ["winit", "softbuffer"]
     },
     "zelo": {
       "path": "crates/zelo",
-      "role": "Public facade, App/Runtime loop, gallery app, prelude, headless bridge",
+      "role": "Public facade, App/Runtime loop with animation ticks and focus identity, gallery app, prelude, headless bridge",
       "forbidden_deps": []
     },
     "zelo-cli": {

@@ -4,7 +4,9 @@ pub mod access;
 
 use bumpalo::Bump;
 use serde::{Deserialize, Serialize};
-use zelo_core::{Arena, Color, IconKind, NodeId, Overflow, Point, Rect, Size, TextAlign};
+use zelo_core::{
+    Arena, BoxShadow, Color, FontWeight, IconKind, NodeId, Overflow, Point, Rect, Size, TextAlign,
+};
 
 /// GPU-ready flat paint command emitted during the read-only paint phase.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -16,10 +18,17 @@ pub enum PaintCommand<'a> {
         border_width: f32,
         border_color: Color,
     },
+    /// Analytic drop shadow painted behind a surface (never a blur pass).
+    BoxShadow {
+        rect: Rect,
+        radius: f32,
+        shadow: BoxShadow,
+    },
     TextRun {
         origin: Point,
         text: &'a str,
         font_size: f32,
+        weight: FontWeight,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.
         frame: Size,
@@ -168,6 +177,7 @@ pub struct TextRunSpec<'a> {
     pub origin: Point,
     pub text: &'a str,
     pub font_size: f32,
+    pub weight: FontWeight,
     pub color: Color,
     /// Content box the text is laid out inside (logical pixels).
     pub frame: Size,
@@ -185,6 +195,7 @@ impl<'a> TextRunSpec<'a> {
             origin,
             text,
             font_size,
+            weight: FontWeight::Regular,
             color,
             frame: Size::ZERO,
             wrap: false,
@@ -197,6 +208,12 @@ impl<'a> TextRunSpec<'a> {
     #[must_use]
     pub const fn frame(mut self, frame: Size) -> Self {
         self.frame = frame;
+        self
+    }
+
+    #[must_use]
+    pub const fn weight(mut self, weight: FontWeight) -> Self {
+        self.weight = weight;
         self
     }
 
@@ -260,12 +277,26 @@ impl<'a> PaintList<'a> {
             origin: run.origin,
             text: bumped_text,
             font_size: run.font_size.max(6.0),
+            weight: run.weight,
             color: run.color,
             frame: Size::new(run.frame.width.max(0.0), run.frame.height.max(0.0)),
             wrap: run.wrap,
             align: run.align,
             center_vertical: run.center_vertical,
             selection: run.selection,
+        });
+    }
+
+    /// Records a soft drop shadow; it paints behind the surface emitted after it.
+    pub fn push_box_shadow(&mut self, rect: Rect, radius: f32, shadow: BoxShadow) {
+        if !shadow.is_visible() {
+            return;
+        }
+        let snapped = snap_rect_to_physical(rect, self.scale_factor);
+        self.commands.push(PaintCommand::BoxShadow {
+            rect: snapped,
+            radius,
+            shadow,
         });
     }
 
@@ -329,7 +360,26 @@ pub fn emit_arena(
     // A node repaints when it is dirty or when layout moved/resized it under a
     // changed parent, so shifted children are never left stale on screen.
     if !node.dirty.is_empty() || node.prev_bounds != node.bounds {
-        dirty.push(node.prev_bounds.union(node.bounds));
+        let mut region = node.prev_bounds.union(node.bounds);
+        if !region.is_empty()
+            && let Some(shadow) = node.shadow
+        {
+            // Elevation paints outside the surface, so its reach repaints too.
+            let reach = shadow.blur.max(0.0)
+                + shadow.spread.abs()
+                + shadow.offset_x.abs()
+                + shadow.offset_y.abs();
+            region = region.inflate(reach);
+        }
+        dirty.push(region);
+    }
+
+    // Elevation paints behind the surface and outside its own clip, so a
+    // clipped card still casts its shadow onto the canvas below it.
+    if !node.bounds.is_empty()
+        && let Some(shadow) = node.shadow
+    {
+        paint.push_box_shadow(node.bounds, node.radius, shadow);
     }
 
     // Scrolling and hidden containers clip their content to their own bounds.
@@ -369,6 +419,7 @@ pub fn emit_arena(
         let inner_h = (node.bounds.height - padding.vertical()).max(0.0);
         paint.push_text_run(
             TextRunSpec::new(origin, text, node.font_size, color)
+                .weight(node.font_weight)
                 .frame(Size::new(inner_w, inner_h))
                 .wrap(node.wrap)
                 .align(node.text_align)
@@ -417,6 +468,51 @@ mod tests {
         let snapped = snap_rect_to_physical(logical, 1.5);
         assert!(((snapped.x * 1.5) - (snapped.x * 1.5).round()).abs() < 1e-4);
         assert!(((snapped.right() * 1.5) - (snapped.right() * 1.5).round()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn elevation_extends_dirty_regions_past_its_surface() -> Result<(), zelo_core::PhaseError> {
+        use zelo_core::{BoxShadow, FramePhase, LayoutStyle, Node, compute_layout};
+
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                width: Some(200.0),
+                height: Some(120.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let card = arena.insert(Node {
+            layout: LayoutStyle {
+                width: Some(100.0),
+                height: Some(60.0),
+                ..LayoutStyle::default()
+            },
+            shadow: Some(BoxShadow::new(0.0, 4.0, 10.0, 0.0, Color::BLACK)),
+            ..Node::default()
+        })?;
+        arena.append_child(root, card)?;
+
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(200.0, 120.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        let mut paint = PaintArena::new();
+        let mut list = paint.begin_frame(1.0);
+        let dirty = emit_arena_regions(&arena, root, &mut list);
+        let region = dirty.bounding_rect();
+        assert!(
+            region.height >= 60.0 + 4.0 + 10.0,
+            "the shadow band repaints: {region:?}"
+        );
+        assert!(
+            list.commands()
+                .iter()
+                .any(|command| matches!(command, PaintCommand::BoxShadow { .. })),
+            "the shadow itself is painted"
+        );
+        Ok(())
     }
 
     #[test]

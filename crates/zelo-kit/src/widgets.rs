@@ -3,12 +3,13 @@
 //! The sixteen widgets are: `Button` (primary/secondary/ghost/disabled),
 //! `Toggle`, `Checkbox`, `Radio`, `Switch`, `Slider`, `Progress`, `Badge`,
 //! `Card`, `Tabs`, `TextInput`, `Textarea`, `Select`, `ScrollView`,
-//! `VirtualList`, and `Dialog` & `Toast`.
+//! `VirtualList`, and `Dialog` & `Toast`, each rendering hover, press, focus,
+//! and disabled states from an `InteractionState`.
 
 pub mod containers;
 pub mod controls;
 
-pub use containers::{card, dialog, scroll_view, select, select_menu, tabs, toast};
+pub use containers::{card, dialog, scroll_view, scrollbar, select, select_menu, tabs, toast};
 pub use controls::{
     ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
 };

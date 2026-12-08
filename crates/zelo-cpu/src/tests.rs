@@ -1,0 +1,163 @@
+//! CPU renderer behaviour: clipping, text shaping, and analytic elevation.
+
+use super::*;
+use zelo_core::{BoxShadow, Point, Size, TextAlign};
+use zelo_paint::{PaintArena, TextRunSpec};
+
+/// Returns the bounding box of every pixel brighter than `threshold`, in pixels.
+fn ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    for y in 0..surface.height() {
+        for x in 0..surface.width() {
+            let bright = surface.pixel_at(x, y).is_some_and(|px| px.r > threshold);
+            if bright {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    (min_x != u32::MAX).then_some((min_x, min_y, max_x, max_y))
+}
+
+#[test]
+fn centered_text_is_horizontally_and_vertically_symmetric() {
+    let mut renderer = CpuRenderer::new(240, 80);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    list.push_text_run(
+        TextRunSpec::new(Point::new(10.0, 10.0), "Center", 20.0, Color::WHITE)
+            .frame(Size::new(220.0, 60.0))
+            .align(TextAlign::Center)
+            .center_vertical(true),
+    );
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+
+    let (min_x, min_y, max_x, max_y) = ink_bounds(renderer.surface(), 128).unwrap_or((0, 0, 0, 0));
+    let center_x = (min_x + max_x) as f32 * 0.5;
+    let center_y = (min_y + max_y) as f32 * 0.5;
+    // Horizontal centering is exact to the shaped advance; vertical centering is
+    // by line box, so the ink of a descender-free word sits slightly above it.
+    assert!((center_x - 120.0).abs() < 3.0, "center_x={center_x}");
+    assert!((center_y - 40.0).abs() < 4.0, "center_y={center_y}");
+}
+
+#[test]
+fn measure_text_wraps_and_reuses_the_cached_font() {
+    let mut engine = TextEngine::new();
+    let single = engine.measure_text("Hello Zelo", 16.0, None, 2.0);
+    let wrapped = engine.measure_text("Hello Zelo", 16.0, Some(24.0), 2.0);
+    assert!(single.width > wrapped.width);
+    assert!(wrapped.height > single.height);
+
+    let mut renderer = CpuRenderer::new(200, 80);
+    let mut paint_arena = PaintArena::new();
+    for _ in 0..2 {
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(8.0, 8.0), "Zelo", 18.0, Color::WHITE)
+                .frame(Size::new(120.0, 40.0)),
+        );
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+    }
+    assert_eq!(renderer.text_engine().atlas().cached_fonts(), 1);
+    assert!(!renderer.text_engine().atlas().is_empty());
+}
+
+#[test]
+fn cpu_renderer_draws_rounded_rect_and_shapes_real_text() {
+    let mut renderer = CpuRenderer::new(256, 128);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(2.0);
+    list.push_rounded_rect(
+        Rect::new(8.0, 8.0, 112.0, 48.0),
+        6.0,
+        Color::rgb(40, 120, 240),
+        0.0,
+        Color::TRANSPARENT,
+    );
+    list.push_text_run(
+        TextRunSpec::new(Point::new(16.0, 16.0), "Zelo", 16.0, Color::WHITE)
+            .frame(Size::new(96.0, 40.0))
+            .wrap(true),
+    );
+
+    let dirty = DirtyRegions::new();
+    assert_eq!(
+        renderer.render(&list, &dirty, Color::rgb(20, 20, 24)),
+        Ok(())
+    );
+    assert_eq!(
+        renderer.surface().pixel_at(2, 2),
+        Some(Color::rgb(20, 20, 24))
+    );
+}
+
+#[test]
+fn rounded_clip_keeps_clipped_corners_clear() {
+    let mut renderer = CpuRenderer::new(120, 80);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    // A square child inside a rounded container is clipped to the container radius.
+    list.push_clip(Rect::new(20.0, 20.0, 80.0, 40.0), 12.0);
+    list.push_rounded_rect(
+        Rect::new(20.0, 20.0, 80.0, 40.0),
+        0.0,
+        Color::rgb(220, 40, 40),
+        0.0,
+        Color::TRANSPARENT,
+    );
+    list.pop_clip();
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
+
+    assert_eq!(
+        renderer.surface().pixel_at(60, 40),
+        Some(Color::rgb(220, 40, 40)),
+        "the centre paints through the clip"
+    );
+    assert_eq!(
+        renderer.surface().pixel_at(21, 21),
+        Some(Color::BLACK),
+        "the square corner is clipped away"
+    );
+}
+
+#[test]
+fn elevation_paints_behind_the_surface_it_belongs_to() {
+    let mut renderer = CpuRenderer::new(160, 120);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    list.push_box_shadow(
+        Rect::new(40.0, 20.0, 80.0, 40.0),
+        10.0,
+        BoxShadow::new(0.0, 8.0, 10.0, 0.0, Color::BLACK),
+    );
+    list.push_rounded_rect(
+        Rect::new(40.0, 20.0, 80.0, 40.0),
+        10.0,
+        Color::rgb(40, 120, 240),
+        0.0,
+        Color::TRANSPARENT,
+    );
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+
+    assert_eq!(
+        renderer.surface().pixel_at(80, 40),
+        Some(Color::rgb(40, 120, 240)),
+        "the shadow never covers its own surface"
+    );
+    let below = renderer.surface().pixel_at(80, 64).unwrap_or(Color::WHITE);
+    assert!(
+        below.r < 250,
+        "the shadow darkens below the surface: {below:?}"
+    );
+    assert_eq!(renderer.surface().pixel_at(2, 2), Some(Color::WHITE));
+}

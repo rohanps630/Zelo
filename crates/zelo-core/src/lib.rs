@@ -15,7 +15,7 @@ pub use arena::{
     Arena, DirtyFlags, EntityId, FramePhase, IconKind, Node, NodeId, PhaseError, SemanticRole,
     SubscriptionId,
 };
-pub use geometry::{Color, Edges, Point, Rect, Size};
+pub use geometry::{BoxShadow, Color, Edges, Point, Rect, Size};
 pub use hit_test::{
     collect_focusable, focus_next, focus_prev, hit_test, next_focusable, set_focus,
 };
@@ -27,7 +27,7 @@ pub use layout::{
 };
 pub use motion::{MotionRegistry, SpringConfig, SpringTrack};
 pub use reactivity::{Entity, EntityStore};
-pub use text::{ApproxTextMeasure, TextAlign, TextMeasure};
+pub use text::{ApproxTextMeasure, FontWeight, TextAlign, TextMeasure};
 
 #[cfg(test)]
 mod tests {

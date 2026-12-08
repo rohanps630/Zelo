@@ -1,0 +1,109 @@
+//! Platform adapters: winit events, frames, titles, and AccessKit actions.
+
+use accesskit::ActionRequest;
+
+use super::{App, AppEvent, Runtime};
+use zelo_core::{KeyChord, NodeId};
+use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent};
+
+impl<A: App> PlatformApp for Runtime<A> {
+    fn on_event(&mut self, event: PlatformEvent) -> bool {
+        let handled = match event {
+            PlatformEvent::Resized { size, scale_factor } => {
+                self.viewport = size;
+                self.scale_factor = scale_factor;
+                self.needs_redraw = true;
+                let update = self.dispatch(AppEvent::Resized { size, scale_factor });
+                let _ = self.apply(update);
+                true
+            }
+            PlatformEvent::LiveResizeChanged(_) => false,
+            PlatformEvent::PointerMoved(position) => {
+                self.update_cursor(position);
+                let update = self.dispatch(AppEvent::PointerMoved(position));
+                self.apply(update)
+            }
+            PlatformEvent::PointerDown { button, position } => {
+                let update = self.dispatch(AppEvent::PointerDown { button, position });
+                self.apply(update)
+            }
+            PlatformEvent::PointerUp { button, position } => {
+                let update = self.dispatch(AppEvent::PointerUp { button, position });
+                self.apply(update)
+            }
+            PlatformEvent::Scroll { delta_x, delta_y } => {
+                let update = self.dispatch(AppEvent::Scroll { delta_x, delta_y });
+                self.apply(update)
+            }
+            PlatformEvent::KeyDown {
+                key,
+                modifiers,
+                repeat: _,
+            } => self.handle_key(KeyChord::with_modifiers(key, modifiers), true),
+            PlatformEvent::KeyUp { key, modifiers } => {
+                self.handle_key(KeyChord::with_modifiers(key, modifiers), false)
+            }
+            PlatformEvent::ImePreedit { cursor, .. } => {
+                let update = self.dispatch(AppEvent::ImePreedit { cursor });
+                self.apply(update)
+            }
+            PlatformEvent::TextCommitted(text) => {
+                let update = self.dispatch(AppEvent::Text(text));
+                self.apply(update)
+            }
+            PlatformEvent::FocusChanged(focused) => {
+                let update = self.dispatch(AppEvent::FocusChanged(focused));
+                self.apply(update)
+            }
+            PlatformEvent::CloseRequested => false,
+        };
+        handled || self.needs_redraw || self.motion.is_active()
+    }
+
+    fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8] {
+        self.scale_factor = scale_factor;
+        self.frame(physical_width, physical_height);
+        self.renderer.surface().pixels()
+    }
+
+    fn take_title_update(&mut self) -> Option<String> {
+        let title = self.app.title()?;
+        if self.applied_title.as_ref() == Some(&title) {
+            return None;
+        }
+        self.applied_title = Some(title.clone());
+        Some(title)
+    }
+
+    fn cursor_icon(&self) -> CursorIcon {
+        self.cursor_icon
+    }
+
+    fn wants_animation(&self) -> bool {
+        self.needs_redraw
+            || self.motion.is_active()
+            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+    }
+
+    fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
+        let root = self.root?;
+        Some(zelo_paint::access::build_tree_update(
+            &self.arena,
+            root,
+            scale_factor,
+            self.arena.focused(),
+        ))
+    }
+
+    fn on_access_action(&mut self, request: ActionRequest) -> bool {
+        if request.action != accesskit::Action::Click {
+            return false;
+        }
+        let node = NodeId::from_raw(request.target_node.0);
+        if self.arena.get(node).is_none() {
+            return false;
+        }
+        let update = self.dispatch(AppEvent::AccessClick { node });
+        self.apply(update)
+    }
+}

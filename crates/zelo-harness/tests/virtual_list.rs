@@ -148,7 +148,8 @@ fn selected_text_input_renders_a_highlight_and_glyphs() -> Result<(), Box<dyn st
     for y in 0..surface.height() {
         for x in 0..surface.width() {
             if let Some(px) = surface.pixel_at(x, y) {
-                if px.b > 200 && px.g > 140 && px.r < 200 {
+                // The highlight is the only blue-dominant band in the well.
+                if px.b > 110 && px.b > px.r.saturating_add(40) && px.g > px.r {
                     highlighted += 1;
                 }
                 if px.r > 200 && px.g > 200 && px.b > 200 {

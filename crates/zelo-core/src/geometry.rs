@@ -80,6 +80,46 @@ impl Edges {
     }
 }
 
+/// Soft analytic drop shadow painted behind a rounded surface.
+///
+/// The blur is a smooth Gaussian falloff derived from the signed distance to the
+/// rounded box, so elevation never costs a full-screen blur pass: one cheap
+/// analytic kernel per covered pixel, crisp at every device-pixel ratio.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BoxShadow {
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+}
+
+impl BoxShadow {
+    /// No elevation at all.
+    pub const NONE: Self = Self::new(0.0, 0.0, 0.0, 0.0, Color::TRANSPARENT);
+
+    #[must_use]
+    pub const fn new(offset_x: f32, offset_y: f32, blur: f32, spread: f32, color: Color) -> Self {
+        Self {
+            offset_x,
+            offset_y,
+            blur,
+            spread,
+            color,
+        }
+    }
+
+    /// True when the shadow would paint at least one pixel.
+    #[must_use]
+    pub fn is_visible(self) -> bool {
+        self.color.a > 0
+            && (self.blur > 0.0
+                || self.spread > 0.0
+                || self.offset_x != 0.0
+                || self.offset_y != 0.0)
+    }
+}
+
 /// Axis-aligned rectangle in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
@@ -135,6 +175,17 @@ impl Rect {
             && self.right() > other.x
             && self.y < other.bottom()
             && self.bottom() > other.y
+    }
+
+    /// Grows the rect by `amount` on every side (negative values shrink it).
+    #[must_use]
+    pub fn inflate(self, amount: f32) -> Self {
+        Self::new(
+            self.x - amount,
+            self.y - amount,
+            self.width + 2.0 * amount,
+            self.height + 2.0 * amount,
+        )
     }
 
     #[must_use]

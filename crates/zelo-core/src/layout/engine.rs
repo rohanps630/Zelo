@@ -127,7 +127,8 @@ impl LayoutEngine {
                             AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
                         });
                 let max_width = if node.wrap { available_width } else { None };
-                let size = measure.measure_text(text, node.font_size, max_width);
+                let size =
+                    measure.measure_text_styled(text, node.font_size, node.font_weight, max_width);
                 measured_ref.insert(id, size);
                 let content = TaffySize {
                     width: size.width.max(0.0),

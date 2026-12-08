@@ -2,6 +2,7 @@
 
 pub mod el;
 pub mod grapheme;
+pub mod interaction;
 pub mod overlay;
 pub mod text_edit;
 pub mod theme;
@@ -10,6 +11,7 @@ pub mod widgets;
 
 pub use el::{El, Style};
 pub use grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
+pub use interaction::InteractionState;
 pub use overlay::{OverlayHost, OverlayKind};
 pub use text_edit::TextEdit;
 pub use theme::Theme;

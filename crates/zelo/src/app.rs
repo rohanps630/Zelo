@@ -1,6 +1,10 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
-use accesskit::ActionRequest;
+mod platform;
+
+#[cfg(test)]
+mod tests;
+
 use zelo_core::{
     ActionId, AlignItems, Arena, Color, DirtyFlags, EntityStore, FramePhase, KeyChord, Keymap,
     LayoutEngine, MotionRegistry, NodeId, Point, SemanticRole, Size, hit_test,
@@ -9,8 +13,7 @@ use zelo_cpu::{CpuRenderer, EngineMeasure};
 use zelo_kit::El;
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena_regions};
 use zelo_platform::{
-    Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PointerButton, WindowOptions,
-    run_winit_app,
+    Clipboard, CursorIcon, PlatformError, PointerButton, WindowOptions, run_winit_app,
 };
 
 /// What the runtime should do after an event was handled.
@@ -67,6 +70,10 @@ pub struct Cx<'a> {
     pub entities: &'a mut EntityStore,
     pub keymap: &'a mut Keymap,
     pub clipboard: &'a mut Clipboard,
+    /// Label of the element that held keyboard focus when this frame started.
+    ///
+    /// Views use it to draw focus rings without tracking focus themselves.
+    pub focused_label: Option<String>,
     pub viewport: Size,
     pub scale_factor: f32,
 }
@@ -90,6 +97,16 @@ pub trait App: Sized + 'static {
     /// Handles an action resolved from the keymap or an assistive technology.
     fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
         let _ = (action, cx);
+        Update::None
+    }
+
+    /// Advances app-owned animation by `dt_secs` before layout runs.
+    ///
+    /// Returning [`Update::Rebuild`] while a spring is still travelling keeps the
+    /// frame loop alive; returning [`Update::None`] once it has settled lets the
+    /// runtime fall back to a fully idle frame.
+    fn on_tick(&mut self, dt_secs: f32, cx: &mut Cx<'_>) -> Update {
+        let _ = (dt_secs, cx);
         Update::None
     }
 
@@ -185,6 +202,13 @@ impl<A: App> Runtime<A> {
         self.root
     }
 
+    /// Label of the node holding keyboard focus, kept across rebuilds.
+    #[must_use]
+    pub fn focused_label(&self) -> Option<String> {
+        let focused = self.arena.focused()?;
+        self.arena.get(focused).and_then(|node| node.label.clone())
+    }
+
     #[must_use]
     pub fn app(&self) -> &A {
         &self.app
@@ -244,11 +268,7 @@ impl<A: App> Runtime<A> {
             .collect();
         // Focus follows the same labelled element across a rebuild, so typing into
         // a focused field survives the app's state updates.
-        let focused_label = self
-            .arena
-            .focused()
-            .and_then(|focused| self.arena.get(focused))
-            .and_then(|node| node.label.clone());
+        let focused_label = self.focused_label();
         if let Some(previous) = self.root {
             let _ = self.arena.remove_subtree(previous);
         }
@@ -261,6 +281,7 @@ impl<A: App> Runtime<A> {
             entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
+            focused_label: focused_label.clone(),
             viewport,
             scale_factor,
         };
@@ -300,6 +321,23 @@ impl<A: App> Runtime<A> {
             .motion
             .tick(&mut self.arena, 1.0 / 120.0)
             .unwrap_or(false);
+        let focused_label = self.focused_label();
+        let mut cx = Cx {
+            arena: &mut self.arena,
+            entities: &mut self.entities,
+            keymap: &mut self.keymap,
+            clipboard: &mut self.clipboard,
+            focused_label,
+            viewport: self.viewport,
+            scale_factor: self.scale_factor,
+        };
+        // App-owned springs animate here, at 120 Hz, and only rebuild while active.
+        let app_animating = self.app.on_tick(1.0 / 120.0, &mut cx) == Update::Rebuild;
+        let _ = self.apply(if app_animating {
+            Update::Rebuild
+        } else {
+            Update::None
+        });
         if self.needs_rebuild {
             self.rebuild();
         }
@@ -342,15 +380,17 @@ impl<A: App> Runtime<A> {
         let _ = self.arena.transition_phase(FramePhase::InputMutation);
         let _ = self.arena.commit_paint();
         let _ = self.arena.clear_all_dirty();
-        self.needs_redraw = was_animating || self.motion.is_active();
+        self.needs_redraw = was_animating || self.motion.is_active() || app_animating;
     }
 
     pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
+        let focused_label = self.focused_label();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
+            focused_label,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };
@@ -364,11 +404,13 @@ impl<A: App> Runtime<A> {
     }
 
     pub(crate) fn dispatch_action(&mut self, action: ActionId) -> Update {
+        let focused_label = self.focused_label();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
+            focused_label,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };
@@ -424,109 +466,6 @@ impl<A: App> Runtime<A> {
         self.apply(update)
     }
 }
-
-impl<A: App> PlatformApp for Runtime<A> {
-    fn on_event(&mut self, event: PlatformEvent) -> bool {
-        let handled = match event {
-            PlatformEvent::Resized { size, scale_factor } => {
-                self.viewport = size;
-                self.scale_factor = scale_factor;
-                self.needs_redraw = true;
-                let update = self.dispatch(AppEvent::Resized { size, scale_factor });
-                let _ = self.apply(update);
-                true
-            }
-            PlatformEvent::LiveResizeChanged(_) => false,
-            PlatformEvent::PointerMoved(position) => {
-                self.update_cursor(position);
-                let update = self.dispatch(AppEvent::PointerMoved(position));
-                self.apply(update)
-            }
-            PlatformEvent::PointerDown { button, position } => {
-                let update = self.dispatch(AppEvent::PointerDown { button, position });
-                self.apply(update)
-            }
-            PlatformEvent::PointerUp { button, position } => {
-                let update = self.dispatch(AppEvent::PointerUp { button, position });
-                self.apply(update)
-            }
-            PlatformEvent::Scroll { delta_x, delta_y } => {
-                let update = self.dispatch(AppEvent::Scroll { delta_x, delta_y });
-                self.apply(update)
-            }
-            PlatformEvent::KeyDown {
-                key,
-                modifiers,
-                repeat: _,
-            } => self.handle_key(KeyChord::with_modifiers(key, modifiers), true),
-            PlatformEvent::KeyUp { key, modifiers } => {
-                self.handle_key(KeyChord::with_modifiers(key, modifiers), false)
-            }
-            PlatformEvent::ImePreedit { cursor, .. } => {
-                let update = self.dispatch(AppEvent::ImePreedit { cursor });
-                self.apply(update)
-            }
-            PlatformEvent::TextCommitted(text) => {
-                let update = self.dispatch(AppEvent::Text(text));
-                self.apply(update)
-            }
-            PlatformEvent::FocusChanged(focused) => {
-                let update = self.dispatch(AppEvent::FocusChanged(focused));
-                self.apply(update)
-            }
-            PlatformEvent::CloseRequested => false,
-        };
-        handled || self.needs_redraw || self.motion.is_active()
-    }
-
-    fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8] {
-        self.scale_factor = scale_factor;
-        self.frame(physical_width, physical_height);
-        self.renderer.surface().pixels()
-    }
-
-    fn take_title_update(&mut self) -> Option<String> {
-        let title = self.app.title()?;
-        if self.applied_title.as_ref() == Some(&title) {
-            return None;
-        }
-        self.applied_title = Some(title.clone());
-        Some(title)
-    }
-
-    fn cursor_icon(&self) -> CursorIcon {
-        self.cursor_icon
-    }
-
-    fn wants_animation(&self) -> bool {
-        self.motion.is_active() || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
-    }
-
-    fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
-        let root = self.root?;
-        Some(zelo_paint::access::build_tree_update(
-            &self.arena,
-            root,
-            scale_factor,
-            self.arena.focused(),
-        ))
-    }
-
-    fn on_access_action(&mut self, request: ActionRequest) -> bool {
-        if request.action != accesskit::Action::Click {
-            return false;
-        }
-        let node = NodeId::from_raw(request.target_node.0);
-        if self.arena.get(node).is_none() {
-            return false;
-        }
-        let update = self.dispatch(AppEvent::AccessClick { node });
-        self.apply(update)
-    }
-}
-
-#[cfg(test)]
-mod tests;
 
 /// Convenience helpers used by apps that want the same defaults as the gallery.
 #[must_use]

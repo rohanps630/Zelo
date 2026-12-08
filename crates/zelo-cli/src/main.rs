@@ -4,11 +4,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use zelo_core::{AlignItems, Arena, FramePhase, NodeId, SemanticRole, Size, compute_layout};
+use zelo_core::{
+    AlignItems, Arena, FontWeight, FramePhase, NodeId, SemanticRole, Size, compute_layout,
+};
 use zelo_harness::{HeadlessSession, check_invariants};
 use zelo_kit::{
-    ButtonVariant, TextEdit, Theme, badge, button_styled, card, checkbox, col, dialog, progress,
-    radio, row, scroll_view, select, select_menu, slider, switch, tabs, text, toggle,
+    ButtonVariant, InteractionState, TextEdit, Theme, badge, button_styled, card, checkbox, col,
+    dialog, progress, radio, row, scroll_view, select, select_menu, slider, switch, tabs, text,
+    toggle,
 };
 
 #[derive(Debug, Parser)]
@@ -36,26 +39,30 @@ enum Command {
 const VIEWPORT: Size = Size::new(900.0, 640.0);
 
 /// Builds one page exercising the whole widget suite for a theme.
+///
+/// The page also shows off hover, press, focus, and disabled states so the PNG
+/// matrix proves every interaction style paints correctly in both themes.
 fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::PhaseError> {
+    let idle = InteractionState::IDLE;
     let mut input = TextEdit::single_line().with_placeholder("Type here…");
     input.insert("Zelo");
     let mut area = TextEdit::multiline().with_placeholder("Message");
     area.insert("multi\nline");
 
     let controls = row().gap(10.0).children([
-        button_styled(theme, "Primary", ButtonVariant::Primary, true),
-        button_styled(theme, "Secondary", ButtonVariant::Secondary, true),
-        button_styled(theme, "Ghost", ButtonVariant::Ghost, true),
-        button_styled(theme, "Disabled", ButtonVariant::Primary, false),
-        toggle(theme, "Toggle", true),
-        switch(theme, true, 1.0),
+        button_styled(theme, "Primary", ButtonVariant::Primary, idle.focus()),
+        button_styled(theme, "Secondary", ButtonVariant::Secondary, idle.hover()),
+        button_styled(theme, "Ghost", ButtonVariant::Ghost, idle),
+        button_styled(theme, "Disabled", ButtonVariant::Primary, idle.disable()),
+        toggle(theme, "Toggle", true, idle),
+        switch(theme, "Switch", true, 1.0, idle),
     ]);
 
     let choices = row().gap(12.0).align(AlignItems::Center).children([
-        checkbox(theme, "Checked", true),
-        radio(theme, "A", true),
-        radio(theme, "B", false),
-        slider(theme, 0.4, 160.0),
+        checkbox(theme, "Checked", true, idle.hover()),
+        radio(theme, "A", true, idle),
+        radio(theme, "B", false, idle),
+        slider(theme, 0.4, 160.0, idle.press()),
     ]);
 
     let root = col()
@@ -68,11 +75,12 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
             row().gap(10.0).align(AlignItems::Center).children([
                 text("Zelo matrix check")
                     .font_size(22.0)
+                    .font_weight(FontWeight::Bold)
                     .fg(theme.text)
                     .flex_grow(1.0),
                 badge(theme, "headless", true),
             ]),
-            tabs(theme, &["One", "Two", "Three"], 0),
+            tabs(theme, &["One", "Two", "Three"], 0, |_| idle),
             card(
                 theme,
                 "Controls",
@@ -85,8 +93,8 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
                     theme,
                     "Select & progress",
                     col().gap(8.0).children([
-                        select(theme, "Choose…", Some("A")),
-                        select_menu(theme, &["A", "B"], Some("A"), 160.0),
+                        select(theme, "Choose…", Some("Red"), idle),
+                        select_menu(theme, &["Red", "Blue"], Some("Red"), 160.0, |_| idle),
                         progress(theme, 0.5, 160.0),
                     ]),
                 )
@@ -109,7 +117,7 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
                 text("Overlay with focus trap")
                     .font_size(12.0)
                     .fg(theme.text_muted),
-                button_styled(theme, "Close", ButtonVariant::Secondary, true),
+                button_styled(theme, "Close", ButtonVariant::Secondary, idle),
             ),
         ]);
 

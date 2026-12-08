@@ -1,8 +1,9 @@
 //! Runtime tests: idle frames, rebuilds, springs, AccessKit, and titles.
 
 use super::*;
-use zelo_core::{DirtyFlags, FramePhase, MotionRegistry, Node, SpringConfig, TextAlign};
+use zelo_core::{DirtyFlags, FramePhase, MotionRegistry, Node, Point, SpringConfig, TextAlign};
 use zelo_kit::{Theme, button, col, text};
+use zelo_platform::{PlatformApp, PlatformEvent, PointerButton};
 
 /// Minimal counter app exercising the public runtime surface.
 struct Counter {

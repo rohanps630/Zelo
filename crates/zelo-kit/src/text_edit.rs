@@ -3,7 +3,7 @@
 use zelo_core::{Arena, Color, Edges, NodeId, PhaseError, Rect, SemanticRole, TextAlign};
 
 use crate::grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
-use crate::{El, Theme};
+use crate::{El, InteractionState, Theme};
 
 /// One undo step: text plus cursor and selection anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -386,12 +386,24 @@ impl TextEdit {
     /// Builds the input element for this edit state (unfocused visual style).
     #[must_use]
     pub fn view(&self, theme: &Theme) -> El {
-        self.view_focused(theme, false)
+        self.view_state(theme, InteractionState::IDLE)
     }
 
-    /// Builds the input element with an accent focus ring and exact Parley-positioned caret.
+    /// Builds the input element with an accent focus ring.
     #[must_use]
     pub fn view_focused(&self, theme: &Theme, focused: bool) -> El {
+        let state = if focused {
+            InteractionState::IDLE.focus()
+        } else {
+            InteractionState::IDLE
+        };
+        self.view_state(theme, state)
+    }
+
+    /// Builds the input element in `state`: recessed well, hairline border, and a
+    /// crisp 2px accent ring while focused.
+    #[must_use]
+    pub fn view_state(&self, theme: &Theme, state: InteractionState) -> El {
         let placeholder = self.is_placeholder();
         let color: Color = if placeholder {
             theme.text_muted
@@ -399,11 +411,19 @@ impl TextEdit {
             theme.text
         };
         let height = if self.multiline { 96.0 } else { 34.0 };
-        let (border_w, border_color) = if focused {
-            (2.0, theme.accent)
+        let (border_w, border_color) = if state.is_focused() {
+            (2.0, theme.focus_ring)
+        } else if state.is_hovered() {
+            (1.0, theme.border_strong)
         } else {
             (1.0, theme.border)
         };
+        let fill = if !state.is_enabled() {
+            theme.surface
+        } else {
+            theme.input_bg
+        };
+        let focused = state.is_focused();
         let selection_or_caret = self.paint_selection().or_else(|| {
             focused.then(|| {
                 let pos = if placeholder { 0 } else { self.cursor };
@@ -418,7 +438,7 @@ impl TextEdit {
             .text_align(TextAlign::Start)
             .center_vertical(!self.multiline)
             .font_size(self.font_size)
-            .bg(theme.surface)
+            .bg(fill)
             .fg(color)
             .border(border_w, border_color)
             .radius(theme.radius_sm)

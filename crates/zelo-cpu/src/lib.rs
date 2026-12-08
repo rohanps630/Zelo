@@ -1,12 +1,18 @@
 //! Dirty-rect clipped CPU rasterizer backing both production windows and headless tests.
 
+mod shadow;
 pub mod text;
+
+#[cfg(test)]
+mod tests;
 
 use std::convert::Infallible;
 
 use zelo_core::{Color, IconKind, Point, Rect};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 use zeno::{Cap, Command, Format, Join, Mask, Origin, Stroke, Style, Vector};
+
+use crate::shadow::draw_box_shadow;
 
 pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
 
@@ -104,6 +110,10 @@ pub(crate) struct DrawContext {
     pub(crate) scale: f32,
     pub(crate) opacity: f32,
     pub(crate) clip: [u32; 4],
+    /// Un-intersected rounded clip rect in physical pixels (never shrunk by dirty rects).
+    pub(crate) clip_box: [f32; 4],
+    /// Corner radius of the active clip in physical pixels (0 = square clip).
+    pub(crate) clip_radius: f32,
 }
 
 /// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`] and [`TextEngine`].
@@ -189,18 +199,24 @@ impl CpuRenderer {
                 if outer_cov <= 0.0 {
                     continue;
                 }
+                // Rounded containers clip their children to their own corners.
+                let clipped = ctx.clip_coverage(x, y);
+                if clipped <= 0.0 {
+                    continue;
+                }
 
                 if bw > 0.0 && border_color.a > 0 {
                     let inner_cov = (0.5 - (dist + bw)).clamp(0.0, 1.0) * ctx.opacity;
                     if fill.a > 0 && inner_cov > 0.0 {
-                        self.surface.blend_pixel(x, y, fill, inner_cov);
+                        self.surface.blend_pixel(x, y, fill, inner_cov * clipped);
                     }
                     let border_cov = (outer_cov - inner_cov).max(0.0);
                     if border_cov > 0.0 {
-                        self.surface.blend_pixel(x, y, border_color, border_cov);
+                        self.surface
+                            .blend_pixel(x, y, border_color, border_cov * clipped);
                     }
                 } else if fill.a > 0 {
-                    self.surface.blend_pixel(x, y, fill, outer_cov);
+                    self.surface.blend_pixel(x, y, fill, outer_cov * clipped);
                 }
             }
         }
@@ -226,6 +242,12 @@ impl CpuRenderer {
                 Command::MoveTo(Vector::new(w * 0.22, h * 0.36)),
                 Command::LineTo(Vector::new(w * 0.50, h * 0.64)),
                 Command::LineTo(Vector::new(w * 0.78, h * 0.36)),
+            ],
+            IconKind::Close => vec![
+                Command::MoveTo(Vector::new(w * 0.28, h * 0.28)),
+                Command::LineTo(Vector::new(w * 0.72, h * 0.72)),
+                Command::MoveTo(Vector::new(w * 0.72, h * 0.28)),
+                Command::LineTo(Vector::new(w * 0.28, h * 0.72)),
             ],
         };
 
@@ -256,7 +278,9 @@ impl CpuRenderer {
                 if alpha_u8 == 0 {
                     continue;
                 }
-                let coverage = (f32::from(alpha_u8) / 255.0) * ctx.opacity;
+                let coverage = (f32::from(alpha_u8) / 255.0)
+                    * ctx.opacity
+                    * ctx.clip_coverage(px as u32, py as u32);
                 self.surface
                     .blend_pixel(px as u32, py as u32, color, coverage);
             }
@@ -290,11 +314,21 @@ impl Renderer for CpuRenderer {
 
         self.clear_region(active_clip, clear_color);
 
-        let mut clip_stack = vec![active_clip];
+        let full_box = [
+            0.0_f32,
+            0.0_f32,
+            self.surface.width() as f32,
+            self.surface.height() as f32,
+        ];
+        let mut clip_stack = vec![(active_clip, full_box, 0.0_f32)];
         let mut transform_stack = vec![(Point::ZERO, 1.0_f32)];
 
         for cmd in paint.commands() {
-            let current_clip = clip_stack.last().copied().unwrap_or(active_clip);
+            let (current_clip, current_box, clip_radius) =
+                clip_stack
+                    .last()
+                    .copied()
+                    .unwrap_or((active_clip, full_box, 0.0));
             let (offset, opacity) = transform_stack
                 .last()
                 .copied()
@@ -303,6 +337,8 @@ impl Renderer for CpuRenderer {
                 scale,
                 opacity,
                 clip: current_clip,
+                clip_box: current_box,
+                clip_radius,
             };
 
             match *cmd {
@@ -328,10 +364,24 @@ impl Renderer for CpuRenderer {
                         draw_ctx,
                     );
                 }
+                PaintCommand::BoxShadow {
+                    rect,
+                    radius,
+                    shadow,
+                } => {
+                    let translated = Rect::new(
+                        rect.x + offset.x,
+                        rect.y + offset.y,
+                        rect.width,
+                        rect.height,
+                    );
+                    draw_box_shadow(&mut self.surface, translated, radius, shadow, draw_ctx);
+                }
                 PaintCommand::TextRun {
                     origin,
                     text,
                     font_size,
+                    weight,
                     color,
                     frame,
                     wrap,
@@ -344,6 +394,7 @@ impl Renderer for CpuRenderer {
                         origin: translated,
                         text,
                         font_size,
+                        weight,
                         color,
                         frame,
                         wrap,
@@ -353,16 +404,22 @@ impl Renderer for CpuRenderer {
                     };
                     self.text.draw_text_run(&mut self.surface, &draw, draw_ctx);
                 }
-                PaintCommand::PushClip { rect, .. } => {
-                    let nx0 = (((rect.x + offset.x) * scale).floor().max(0.0) as u32)
-                        .max(current_clip[0]);
-                    let ny0 = (((rect.y + offset.y) * scale).floor().max(0.0) as u32)
-                        .max(current_clip[1]);
-                    let nx1 = (((rect.right() + offset.x) * scale).ceil().max(0.0) as u32)
-                        .min(current_clip[2]);
-                    let ny1 = (((rect.bottom() + offset.y) * scale).ceil().max(0.0) as u32)
-                        .min(current_clip[3]);
-                    clip_stack.push([nx0, ny0, nx1, ny1]);
+                PaintCommand::PushClip { rect, radius } => {
+                    let rx0 = (rect.x + offset.x) * scale;
+                    let ry0 = (rect.y + offset.y) * scale;
+                    let rx1 = (rect.right() + offset.x) * scale;
+                    let ry1 = (rect.bottom() + offset.y) * scale;
+                    let nx0 = (rx0.floor().max(0.0) as u32).max(current_clip[0]);
+                    let ny0 = (ry0.floor().max(0.0) as u32).max(current_clip[1]);
+                    let nx1 = (rx1.ceil().max(0.0) as u32).min(current_clip[2]);
+                    let ny1 = (ry1.ceil().max(0.0) as u32).min(current_clip[3]);
+                    let r = (radius * scale).max(0.0);
+                    let (next_box, next_radius) = if r > 0.0 {
+                        ([rx0, ry0, rx1, ry1], r)
+                    } else {
+                        (current_box, clip_radius)
+                    };
+                    clip_stack.push(([nx0, ny0, nx1, ny1], next_box, next_radius));
                 }
                 PaintCommand::PopClip => {
                     if clip_stack.len() > 1 {
@@ -396,108 +453,5 @@ impl Renderer for CpuRenderer {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use zelo_core::{Point, Size, TextAlign};
-    use zelo_paint::{PaintArena, TextRunSpec};
-
-    /// Returns the bounding box of every pixel brighter than `threshold`, in pixels.
-    fn ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
-        let mut min_x = u32::MAX;
-        let mut min_y = u32::MAX;
-        let mut max_x = 0u32;
-        let mut max_y = 0u32;
-        for y in 0..surface.height() {
-            for x in 0..surface.width() {
-                let bright = surface.pixel_at(x, y).is_some_and(|px| px.r > threshold);
-                if bright {
-                    min_x = min_x.min(x);
-                    min_y = min_y.min(y);
-                    max_x = max_x.max(x);
-                    max_y = max_y.max(y);
-                }
-            }
-        }
-        (min_x != u32::MAX).then_some((min_x, min_y, max_x, max_y))
-    }
-
-    #[test]
-    fn centered_text_is_horizontally_and_vertically_symmetric() {
-        let mut renderer = CpuRenderer::new(240, 80);
-        let mut paint_arena = PaintArena::new();
-        let mut list = paint_arena.begin_frame(1.0);
-        list.push_text_run(
-            TextRunSpec::new(Point::new(10.0, 10.0), "Center", 20.0, Color::WHITE)
-                .frame(Size::new(220.0, 60.0))
-                .align(TextAlign::Center)
-                .center_vertical(true),
-        );
-        let dirty = DirtyRegions::new();
-        assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
-
-        let (min_x, min_y, max_x, max_y) =
-            ink_bounds(renderer.surface(), 128).unwrap_or((0, 0, 0, 0));
-        let center_x = (min_x + max_x) as f32 * 0.5;
-        let center_y = (min_y + max_y) as f32 * 0.5;
-        // Horizontal centering is exact to the shaped advance; vertical centering is
-        // by line box, so the ink of a descender-free word sits slightly above it.
-        assert!((center_x - 120.0).abs() < 3.0, "center_x={center_x}");
-        assert!((center_y - 40.0).abs() < 4.0, "center_y={center_y}");
-    }
-
-    #[test]
-    fn measure_text_wraps_and_reuses_the_cached_font() {
-        let mut engine = TextEngine::new();
-        let single = engine.measure_text("Hello Zelo", 16.0, None, 2.0);
-        let wrapped = engine.measure_text("Hello Zelo", 16.0, Some(24.0), 2.0);
-        assert!(single.width > wrapped.width);
-        assert!(wrapped.height > single.height);
-
-        let mut renderer = CpuRenderer::new(200, 80);
-        let mut paint_arena = PaintArena::new();
-        for _ in 0..2 {
-            let mut list = paint_arena.begin_frame(1.0);
-            list.push_text_run(
-                TextRunSpec::new(Point::new(8.0, 8.0), "Zelo", 18.0, Color::WHITE)
-                    .frame(Size::new(120.0, 40.0)),
-            );
-            let dirty = DirtyRegions::new();
-            assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
-        }
-        assert_eq!(renderer.text_engine().atlas().cached_fonts(), 1);
-        assert!(!renderer.text_engine().atlas().is_empty());
-    }
-
-    #[test]
-    fn cpu_renderer_draws_rounded_rect_and_shapes_real_text() {
-        let mut renderer = CpuRenderer::new(256, 128);
-        let mut paint_arena = PaintArena::new();
-        let mut list = paint_arena.begin_frame(2.0);
-        list.push_rounded_rect(
-            Rect::new(8.0, 8.0, 112.0, 48.0),
-            6.0,
-            Color::rgb(40, 120, 240),
-            0.0,
-            Color::TRANSPARENT,
-        );
-        list.push_text_run(
-            TextRunSpec::new(Point::new(16.0, 16.0), "Zelo", 16.0, Color::WHITE)
-                .frame(Size::new(96.0, 40.0))
-                .wrap(true),
-        );
-
-        let dirty = DirtyRegions::new();
-        assert_eq!(
-            renderer.render(&list, &dirty, Color::rgb(20, 20, 24)),
-            Ok(())
-        );
-        assert_eq!(
-            renderer.surface().pixel_at(2, 2),
-            Some(Color::rgb(20, 20, 24))
-        );
     }
 }
