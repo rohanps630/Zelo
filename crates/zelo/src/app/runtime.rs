@@ -5,7 +5,7 @@ use zelo_core::{
     Point, Size,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure};
-use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena_regions};
+use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{click_count, cursor_at, hover_label};
@@ -360,23 +360,25 @@ impl<A: App> Runtime<A> {
         // The paint list borrows the bump arena for its whole life, so everything
         // that touches the rest of the runtime is collected and replayed after it.
         let mut render_error = None;
-        let (dirty, commands) = {
+        self.last_dirty.clear();
+        let commands = {
             let mut list = self.paint.begin_frame(self.scale_factor);
-            let root = self.root;
-            let dirty = match root {
-                Some(root) => emit_arena_regions(&self.arena, root, &mut list),
-                None => DirtyRegions::new(),
-            };
-            if !self.surface_valid || !dirty.is_empty() {
-                if let Err(error) = self.renderer.render(&list, &dirty, self.app.background()) {
+            if let Some(root) = self.root {
+                emit_arena(&self.arena, root, &mut list, &mut self.last_dirty);
+                self.last_dirty.coalesce();
+            }
+            if !self.surface_valid || !self.last_dirty.is_empty() {
+                if let Err(error) =
+                    self.renderer
+                        .render(&list, &self.last_dirty, self.app.background())
+                {
                     render_error = Some(format!("render: {error}"));
                 }
                 self.surface_valid = true;
             }
-            (dirty, list.commands().len())
+            list.commands().len()
         };
         self.last_commands = commands;
-        self.last_dirty = dirty;
         if let Some(error) = render_error {
             self.last_error = Some(error);
         }

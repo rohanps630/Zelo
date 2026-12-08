@@ -52,20 +52,54 @@ fn reconcile_children(
     planned: Vec<PlannedNode>,
     stats: &mut ReconcileStats,
 ) -> Result<(), PhaseError> {
-    // Index the live children by key once, so matching is O(N) instead of the
-    // O(N²) label scan that made a 4,000-node rebuild superlinear.
-    let mut live: HashMap<NodeKey, NodeId> = HashMap::new();
+    let existing_len = arena.get(parent).map_or(0, |node| node.children.len());
+    if planned.is_empty() && existing_len == 0 {
+        return Ok(());
+    }
+
+    // For small containers (<= 4 children) avoid allocating a HashMap; larger
+    // lists index by key once so matching stays O(N).
+    let mut small_live: Vec<(NodeKey, NodeId)> = Vec::new();
+    let mut map_live: HashMap<NodeKey, NodeId> = HashMap::new();
+    let mut stale: Vec<NodeId> = Vec::new();
+    let use_map = existing_len > 4;
     if let Some(node) = arena.get(parent) {
+        if use_map {
+            map_live.reserve(existing_len);
+        } else {
+            small_live.reserve(existing_len);
+        }
         for &child in &node.children {
-            if let Some(key) = arena.get(child).and_then(|node| node.key) {
-                let _ = live.insert(key, child);
+            match arena.get(child).and_then(|node| node.key) {
+                Some(key) if use_map => {
+                    if let Some(duplicate) = map_live.insert(key, child) {
+                        stale.push(duplicate);
+                    }
+                }
+                Some(key) => {
+                    if let Some((_, existing)) = small_live.iter_mut().find(|(k, _)| *k == key) {
+                        stale.push(*existing);
+                        *existing = child;
+                    } else {
+                        small_live.push((key, child));
+                    }
+                }
+                None => stale.push(child),
             }
         }
     }
 
     let mut order: Vec<NodeId> = Vec::with_capacity(planned.len());
     for child in planned {
-        match live.remove(&child.key) {
+        let matched = if use_map {
+            map_live.remove(&child.key)
+        } else {
+            small_live
+                .iter()
+                .position(|(k, _)| *k == child.key)
+                .map(|pos| small_live.swap_remove(pos).1)
+        };
+        match matched {
             Some(id) => {
                 if let Some(node) = arena.get_mut(id)? {
                     let flags = node.reuse(child.node);
@@ -85,9 +119,14 @@ fn reconcile_children(
         }
     }
 
-    // Whatever is left in `live` is gone from the view: unmount it entirely,
-    // which also releases every scoped subscription inside it.
-    for (_, id) in live {
+    // Unmount removed, duplicate-keyed, or unkeyed children so no zombie nodes leak.
+    for id in stale {
+        stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
+    }
+    for (_, id) in small_live {
+        stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
+    }
+    for (_, id) in map_live {
         stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
     }
 
@@ -161,6 +200,29 @@ mod tests {
         assert_eq!(stats.removed, 2, "the two dropped children are unmounted");
         assert_eq!(stats.reused, 2, "the root and First survive");
         assert_eq!(arena.len(), 2);
+
+        // Inserting a new child wires its parent link and preserves arena.root().
+        let grown = El::col()
+            .children([text("First").key("a"), text("Added").key("b")])
+            .into_plan();
+        let _ = reconcile(&mut arena, root, grown)?;
+        assert_eq!(arena.root(), Some(root));
+        let children = arena
+            .get(root)
+            .map(|n| n.children.clone())
+            .unwrap_or_default();
+        assert_eq!(children.len(), 2);
+        for child in &children {
+            assert_eq!(arena.get(*child).and_then(|n| n.parent), Some(root));
+        }
+
+        // Reordering keyed children bumps structure_epoch so LayoutEngine updates order.
+        let epoch_before = arena.structure_epoch();
+        let swapped = El::col()
+            .children([text("Added").key("b"), text("First").key("a")])
+            .into_plan();
+        let _ = reconcile(&mut arena, root, swapped)?;
+        assert_ne!(arena.structure_epoch(), epoch_before);
         Ok(())
     }
 }

@@ -34,6 +34,17 @@ impl NodeKey {
         Self(mix(hasher.finish()))
     }
 
+    /// Scopes an explicit key under its parent so identical local keys inside
+    /// different subtrees (e.g. `"width"/"plus"` vs `"height"/"plus"`) stay
+    /// globally distinct across the arena.
+    #[must_use]
+    pub const fn scoped(parent: Option<Self>, local: Self) -> Self {
+        match parent {
+            Some(parent) => Self(mix(parent.0 ^ local.0)),
+            None => local,
+        }
+    }
+
     /// Positional fallback for an element without an explicit key.
     ///
     /// Pairing the parent's key with the child's index keeps an unkeyed list
@@ -80,6 +91,11 @@ mod tests {
             NodeKey::child(Some(parent), 0),
             NodeKey::child(None, 0),
             "the parent takes part in the key"
+        );
+        assert_ne!(
+            NodeKey::scoped(Some(NodeKey::of("width")), NodeKey::of("plus")),
+            NodeKey::scoped(Some(NodeKey::of("height")), NodeKey::of("plus")),
+            "explicit keys under different parents stay distinct"
         );
     }
 

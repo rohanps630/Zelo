@@ -461,18 +461,19 @@ impl El {
 
     /// Turns the view into a reconcilable plan, assigning stable keys.
     ///
-    /// An explicit `El::key(..)` wins; anything else falls back to its parent's
-    /// key plus its position, so an unkeyed view still matches by position.
+    /// An explicit `El::key(..)` is scoped under its parent's key so sibling
+    /// containers can reuse the same local key without colliding; anything else
+    /// falls back to its parent's key plus its position.
     #[must_use]
     pub fn into_plan(self) -> PlannedNode {
         self.into_plan_at(None, 0)
     }
 
     fn into_plan_at(mut self, parent: Option<NodeKey>, index: usize) -> PlannedNode {
-        let key = self
-            .node
-            .key
-            .unwrap_or_else(|| NodeKey::child(parent, index));
+        let key = match self.node.key {
+            Some(local) => NodeKey::scoped(parent, local),
+            None => NodeKey::child(parent, index),
+        };
         self.node.key = Some(key);
         let children = self
             .children

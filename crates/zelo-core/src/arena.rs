@@ -195,6 +195,7 @@ impl Node {
         let parent = self.parent;
         let bounds = self.bounds;
         let prev_bounds = self.prev_bounds;
+        let text_size = self.text_size;
         let key = self.key;
         let focused = self.focused;
         // Pending dirt from this frame is kept: `mark_dirty` adds the new flags.
@@ -205,6 +206,7 @@ impl Node {
         self.parent = parent;
         self.bounds = bounds;
         self.prev_bounds = prev_bounds;
+        self.text_size = text_size;
         self.key = key;
         self.focused = focused;
         self.dirty = dirty;
@@ -378,10 +380,13 @@ impl Arena {
         }
         parent_node.children.clear();
         parent_node.children.extend(order.iter().copied());
-        parent_node.dirty.insert(DirtyFlags::LAYOUT);
-        self.dirty_queue.push(parent);
-        self.layout_epoch = self.layout_epoch.wrapping_add(1);
-        Ok(())
+        for &child in order {
+            if let Some(child_node) = self.nodes.get_mut(child) {
+                child_node.parent = Some(parent);
+            }
+        }
+        self.structure_epoch = self.structure_epoch.wrapping_add(1);
+        self.mark_dirty(parent, DirtyFlags::LAYOUT)
     }
 
     pub fn mark_dirty(&mut self, id: NodeId, flags: DirtyFlags) -> Result<(), PhaseError> {
