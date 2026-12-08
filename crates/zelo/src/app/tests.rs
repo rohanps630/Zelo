@@ -130,3 +130,93 @@ fn title_updates_only_when_it_changes() {
     );
     assert_eq!(runtime.take_title_update(), None);
 }
+
+/// Center of the first visible node carrying `label`, in logical pixels.
+fn label_center(runtime: &Runtime<Counter>, label: &str) -> Option<Point> {
+    let (_, node) = runtime
+        .arena()
+        .iter()
+        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))?;
+    Some(Point::new(
+        node.bounds.x + node.bounds.width * 0.5,
+        node.bounds.y + node.bounds.height * 0.5,
+    ))
+}
+
+#[test]
+fn hover_press_and_focus_are_tracked_by_the_runtime() -> Result<(), zelo_core::PhaseError> {
+    let mut runtime = runtime();
+    runtime.frame(840, 520);
+    runtime.clear_dirty();
+    runtime.frame(840, 520);
+    assert!(runtime.last_dirty().is_empty());
+    let button =
+        label_center(&runtime, "Click me").ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+
+    // Hovering the control rebuilds once, and only because the target changed.
+    assert!(runtime.send(AppEvent::PointerMoved(button)));
+    assert_eq!(runtime.hovered_label(), Some("Click me"));
+    runtime.frame(840, 520);
+    assert!(!runtime.last_dirty().is_empty(), "the hover paint lands");
+    runtime.clear_dirty();
+    runtime.frame(840, 520);
+    assert!(
+        runtime.last_dirty().is_empty(),
+        "a settled hover repaints nothing"
+    );
+    assert!(
+        runtime
+            .arena()
+            .iter()
+            .all(|(_, node)| node.dirty.is_empty())
+    );
+
+    // Moving inside the very same control rebuilds nothing at all.
+    let nudged = Point::new(button.x + 1.0, button.y);
+    assert!(!runtime.send(AppEvent::PointerMoved(nudged)));
+    runtime.frame(840, 520);
+    assert!(
+        runtime.last_dirty().is_empty(),
+        "the same hovered control repaints nothing"
+    );
+
+    // Pressing captures the pressed label; releasing clears it again.
+    let press = AppEvent::PointerDown {
+        button: PointerButton::Primary,
+        position: button,
+    };
+    assert!(runtime.send(press));
+    assert_eq!(runtime.pressed_label(), Some("Click me"));
+    runtime.frame(840, 520);
+    assert!(!runtime.last_dirty().is_empty(), "the pressed fill paints");
+    assert!(runtime.send(AppEvent::PointerUp {
+        button: PointerButton::Primary,
+        position: button,
+    }));
+    assert_eq!(runtime.pressed_label(), None);
+    runtime.frame(840, 520);
+
+    // Losing window focus clears both hover and press, and rebuilds once.
+    assert!(runtime.send(AppEvent::PointerMoved(Point::new(4.0, 4.0))));
+    assert_eq!(runtime.hovered_label(), None);
+    assert!(runtime.send(AppEvent::PointerMoved(button)));
+    assert!(runtime.send(AppEvent::PointerDown {
+        button: PointerButton::Primary,
+        position: button,
+    }));
+    assert!(runtime.send(AppEvent::FocusChanged(false)));
+    assert_eq!(runtime.hovered_label(), None);
+    assert_eq!(runtime.pressed_label(), None);
+    assert!(
+        !runtime.send(AppEvent::FocusChanged(false)),
+        "a second focus loss changes nothing"
+    );
+    runtime.frame(840, 520);
+    runtime.clear_dirty();
+    runtime.frame(840, 520);
+    assert!(
+        runtime.last_dirty().is_empty(),
+        "the frame returns to zero dirty rects at idle"
+    );
+    Ok(())
+}

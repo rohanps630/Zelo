@@ -1,4 +1,5 @@
-//! Interactive live-window Zelo example: hover, clicks, and a theme toggle on the CPU.
+//! Interactive live-window Zelo example: hover, clicks, and a theme toggle on
+//! the CPU, with no hand-written interaction bookkeeping.
 
 use std::process::ExitCode;
 
@@ -9,7 +10,6 @@ use zelo::prelude::*;
 struct HelloApp {
     dark: bool,
     clicks: u32,
-    hovered: Option<&'static str>,
 }
 
 impl HelloApp {
@@ -17,7 +17,6 @@ impl HelloApp {
         Self {
             dark: true,
             clicks: 0,
-            hovered: None,
         }
     }
 
@@ -31,17 +30,19 @@ impl HelloApp {
 }
 
 impl App for HelloApp {
-    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = self.theme();
-        let hovered = self.hovered;
-
-        let primary = match hovered {
-            Some("click") => Color::rgb(52, 118, 232),
-            _ => Color::rgb(32, 92, 200),
+        // The runtime tracks hover and focus, so each button paints itself from
+        // one state call instead of an app-owned `hovered` field.
+        let primary = if cx.state_of("Click me").is_hovered() {
+            Color::rgb(52, 118, 232)
+        } else {
+            Color::rgb(32, 92, 200)
         };
-        let secondary = match hovered {
-            Some("reset") => Color::rgb(62, 66, 78),
-            _ => theme.surface,
+        let secondary = if cx.state_of("Reset").is_hovered() {
+            Color::rgb(62, 66, 78)
+        } else {
+            theme.surface
         };
         let subtitle = if self.clicks == 0 {
             "Click a button to test reactive layout and native text."
@@ -90,30 +91,20 @@ impl App for HelloApp {
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        let Some(root) = cx.arena.root() else {
+        let AppEvent::PointerDown { position, .. } = event else {
             return Update::None;
         };
-        match event {
-            AppEvent::PointerMoved(position) => {
-                let next = hovered_label(cx.arena, root, position);
-                if next != self.hovered {
-                    self.hovered = next;
-                    Update::Rebuild
-                } else {
-                    Update::None
-                }
-            }
-            AppEvent::PointerDown { position, .. } => {
-                match hovered_label(cx.arena, root, position) {
-                    Some("click") => self.clicks = self.clicks.saturating_add(1),
-                    Some("reset") => self.clicks = 0,
-                    Some("theme") => self.dark = !self.dark,
-                    _ => return Update::None,
-                }
-                Update::Rebuild
-            }
-            _ => Update::None,
+        let Some((label, node)) = cx.hit_label(position) else {
+            return Update::None;
+        };
+        cx.focus_node(Some(node));
+        match label.as_str() {
+            "Click me" => self.clicks = self.clicks.saturating_add(1),
+            "Reset" => self.clicks = 0,
+            "Light theme" | "Dark theme" => self.dark = !self.dark,
+            _ => return Update::None,
         }
+        Update::Rebuild
     }
 
     fn background(&self) -> Color {
@@ -122,18 +113,6 @@ impl App for HelloApp {
 
     fn title(&self) -> Option<String> {
         Some(format!("Zelo — Hello ({})", self.clicks))
-    }
-}
-
-/// Maps the label of the button under `position` onto the app's hover keys.
-fn hovered_label(arena: &Arena, root: NodeId, position: Point) -> Option<&'static str> {
-    let hit = hit_test(arena, root, position)?;
-    let label = arena.get(hit)?.label.as_deref()?;
-    match label {
-        "Click me" => Some("click"),
-        "Reset" => Some("reset"),
-        "Light theme" | "Dark theme" => Some("theme"),
-        _ => None,
     }
 }
 

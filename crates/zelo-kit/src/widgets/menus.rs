@@ -1,0 +1,166 @@
+//! Floating menu and tooltip layers positioned by the app around an anchor.
+//!
+//! Both are out-of-flow layers (`El::at`), so opening a menu or hinting a badge
+//! never moves the layout underneath it.
+
+use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
+
+use crate::{El, InteractionState, Theme};
+
+/// Compact floating hint anchored just below `anchor`.
+///
+/// The pill never takes input, so hovering the trigger keeps working while the
+/// hint floats above the surrounding layout.
+#[must_use]
+pub fn tooltip(theme: &Theme, hint: &str, anchor: Rect) -> El {
+    crate::text(hint)
+        .at(anchor.bottom() + 6.0, anchor.x)
+        .pointer_events(false)
+        .font_size(11.5)
+        .font_weight(FontWeight::Medium)
+        .fg(theme.text)
+        .center_vertical(true)
+        .px(9.0, 3.0)
+        .h(22.0)
+        .bg(theme.surface_elevated)
+        .border(1.0, theme.border)
+        .radius(theme.radius_sm)
+        .shadow(theme.shadow_sm)
+}
+
+/// One command row inside a [`menu`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuItem<'a> {
+    pub label: &'a str,
+    /// Right-aligned hint such as `⌘K`, or [`None`] for no hint.
+    pub shortcut: Option<&'a str>,
+    /// Destructive commands paint in the danger colour.
+    pub destructive: bool,
+    /// Disabled commands are skipped by the pointer and by focus traversal.
+    pub disabled: bool,
+}
+
+impl<'a> MenuItem<'a> {
+    #[must_use]
+    pub const fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            shortcut: None,
+            destructive: false,
+            disabled: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn shortcut(mut self, shortcut: &'a str) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    #[must_use]
+    pub const fn destructive(mut self) -> Self {
+        self.destructive = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn disabled(mut self) -> Self {
+        self.disabled = true;
+        self
+    }
+
+    /// Hairline separating two groups of commands (an item with no label).
+    #[must_use]
+    pub const fn divider() -> Self {
+        Self::new("")
+    }
+
+    #[must_use]
+    pub const fn is_divider(self) -> bool {
+        self.label.is_empty()
+    }
+}
+
+/// Floating command menu; `state` resolves the hover/press state of each row.
+///
+/// The panel is an out-of-flow layer the app positions with [`El::at`], so
+/// opening a menu never moves the layout underneath it.
+#[must_use]
+pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> InteractionState) -> El {
+    let rows: Vec<El> = items
+        .iter()
+        .copied()
+        .map(|item| {
+            if item.is_divider() {
+                crate::divider(theme)
+            } else {
+                menu_row(theme, item, state(item.label))
+            }
+        })
+        .collect();
+
+    crate::col()
+        .w(200.0)
+        .p(4.0)
+        .gap(2.0)
+        .bg(theme.surface_elevated)
+        .border(1.0, theme.border)
+        .radius(theme.radius_md)
+        .shadow(theme.shadow_md)
+        .overflow(Overflow::Hidden)
+        .children(rows)
+}
+
+/// One command row: label, optional right-aligned shortcut, and its states.
+fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
+    let enabled = !item.disabled;
+    let fill = if !enabled {
+        Color::TRANSPARENT
+    } else if state.is_pressed() {
+        theme.surface_active
+    } else if state.is_hovered() {
+        theme.surface_hover
+    } else {
+        Color::TRANSPARENT
+    };
+    let fg = if !enabled {
+        theme.text_muted
+    } else if item.destructive {
+        theme.danger
+    } else {
+        theme.text
+    };
+
+    let mut row = crate::row()
+        .role(SemanticRole::Button)
+        .focusable(enabled)
+        .pointer_events(enabled)
+        .label(item.label)
+        .gap(8.0)
+        .align(AlignItems::Center)
+        .h(28.0)
+        .px(10.0, 0.0)
+        .bg(fill)
+        .radius(theme.radius_sm)
+        .child(
+            crate::text(item.label)
+                .font_size(12.5)
+                .font_weight(FontWeight::Regular)
+                .fg(fg)
+                .flex_grow(1.0)
+                .text_wrap(false),
+        );
+    if state.is_focused() {
+        row = row.border(2.0, theme.focus_ring);
+    }
+    if let Some(shortcut) = item.shortcut {
+        row = row.child(
+            crate::text(shortcut)
+                .font_size(11.0)
+                .font_weight(FontWeight::Regular)
+                .fg(theme.text_muted)
+                .text_wrap(false),
+        );
+    }
+    row
+}

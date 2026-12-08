@@ -2,7 +2,7 @@
 
 use zelo::app::Runtime;
 use zelo::gallery::Gallery;
-use zelo_core::{Key, Modifiers, Point, Size};
+use zelo_core::{Key, Modifiers, Point, Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessError, HarnessTarget, InvariantViolation, check_invariants};
 
 const VIEWPORT: Size = Size::new(900.0, 680.0);
@@ -282,5 +282,196 @@ fn gallery_survives_resizing_between_dprs() -> Result<(), Box<dyn std::error::Er
         let png = agent.encode_png()?;
         assert!(png.starts_with(&[137, 80, 78, 71]));
     }
+    Ok(())
+}
+
+/// Bounds of the first visible node carrying `label`, in logical pixels.
+fn label_bounds(agent: &Agent<Runtime<Gallery>>, label: &str) -> Option<Rect> {
+    agent
+        .arena()
+        .iter()
+        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+        .map(|(_, node)| node.bounds)
+}
+
+/// Painted value of the single-line text input.
+fn input_text(agent: &Agent<Runtime<Gallery>>) -> Option<String> {
+    agent.arena().iter().find_map(|(_, node)| {
+        (node.role == SemanticRole::TextInput && node.label.as_deref() == Some("Type your name…"))
+            .then(|| node.text.clone())
+            .flatten()
+    })
+}
+
+/// Painted value of the multi-line textarea on the Containers tab.
+fn textarea_text(agent: &Agent<Runtime<Gallery>>) -> Option<String> {
+    agent.arena().iter().find_map(|(_, node)| {
+        (node.role == SemanticRole::TextInput
+            && node.label.as_deref() == Some("Write something longer…"))
+        .then(|| node.text.clone())
+        .flatten()
+    })
+}
+
+/// True when a focusable control carrying `label` is mounted.
+fn has_button(agent: &Agent<Runtime<Gallery>>, label: &str) -> bool {
+    agent.arena().iter().any(|(_, node)| {
+        node.visible && node.role == SemanticRole::Button && node.label.as_deref() == Some(label)
+    })
+}
+
+#[test]
+fn containers_tab_scrolls_and_runs_menu_commands() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = gallery(2.0);
+    agent.wait_until_quiescent(8)?;
+    agent.click_label("Containers")?;
+    assert_clean(&agent, "containers tab");
+
+    // Hovering a row and wheeling scrolls the card instead of clipping it away.
+    let row = agent
+        .label_center("Scrolled row 2")
+        .ok_or_else(|| missing("Scrolled row 2"))?;
+    let before = label_bounds(&agent, "Scrolled row 0").ok_or_else(|| missing("Scrolled row 0"))?;
+    agent.target_mut().pointer_move(row);
+    assert_clean(&agent, "hovering a scrolled row");
+    agent.scroll(0.0, 72.0)?;
+    assert_clean(&agent, "scrolled card");
+    let after = label_bounds(&agent, "Scrolled row 0").ok_or_else(|| missing("Scrolled row 0"))?;
+    assert!(
+        (after.y - (before.y - 72.0)).abs() < 1.0,
+        "the rows ride the offset: {} -> {}",
+        before.y,
+        after.y
+    );
+
+    // The scroll offset clamps at the end of the content instead of escaping it.
+    agent.scroll(0.0, 10_000.0)?;
+    assert_clean(&agent, "clamped scroll");
+    let clamped =
+        label_bounds(&agent, "Scrolled row 0").ok_or_else(|| missing("Scrolled row 0"))?;
+    assert!(clamped.y < after.y, "the last scroll stops at the end");
+
+    // Hovering the CPU badge floats a hint; moving away removes it again.
+    let badge = agent.label_center("CPU").ok_or_else(|| missing("CPU"))?;
+    agent.target_mut().pointer_move(badge);
+    agent.wait_until_quiescent(8)?;
+    assert_clean(&agent, "tooltip");
+    assert!(
+        agent.label_center("CPU-first: one core, 0% idle").is_some(),
+        "the hint floats under the badge"
+    );
+    agent.click_label("Containers")?;
+    assert_clean(&agent, "tooltip dismissed");
+    assert!(
+        agent.label_center("CPU-first: one core, 0% idle").is_none(),
+        "the hint leaves with the pointer"
+    );
+
+    // The Menu trigger opens a command menu that Escape dismisses.
+    agent.click_label("Menu")?;
+    assert_clean(&agent, "menu open");
+    assert!(has_button(&agent, "Rename") && has_button(&agent, "Duplicate"));
+    agent.press_key(Key::Escape)?;
+    assert_clean(&agent, "menu dismissed");
+    assert!(!has_button(&agent, "Rename"), "Escape closes the menu");
+
+    // Picking a command runs it, closes the menu, and raises a toast.
+    agent.click_label("Menu")?;
+    assert!(has_button(&agent, "Delete"));
+    agent.click_label("Delete")?;
+    assert_clean(&agent, "menu command");
+    assert!(!has_button(&agent, "Delete"), "the menu closed");
+    assert!(
+        has_button(&agent, "Dismiss toast"),
+        "the destructive command ran"
+    );
+
+    // A press on the scrim (here, empty canvas) dismisses the menu as well.
+    agent.click_label("Menu")?;
+    assert!(has_button(&agent, "Rename"));
+    agent.click_at(Point::new(6.0, 6.0))?;
+    assert_clean(&agent, "menu dismissed by a press outside");
+    assert!(!has_button(&agent, "Rename"));
+    Ok(())
+}
+
+#[test]
+fn clicking_places_the_caret_and_double_click_selects_a_word()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = gallery(2.0);
+    agent.wait_until_quiescent(8)?;
+    agent.click_label("Type your name…")?;
+    agent.type_text("alpha beta")?;
+    assert_clean(&agent, "typed input");
+    assert_eq!(input_text(&agent).as_deref(), Some("alpha beta"));
+
+    let bounds =
+        label_bounds(&agent, "Type your name…").ok_or_else(|| missing("Type your name…"))?;
+    let middle = bounds.y + bounds.height * 0.5;
+    let left = Point::new(bounds.x + 11.0, middle);
+    let right = Point::new(bounds.right() - 4.0, middle);
+
+    // A click past the run puts the caret at the very end.
+    agent.click_at(right)?;
+    agent.type_text("2")?;
+    assert_clean(&agent, "click at the end");
+    assert_eq!(input_text(&agent).as_deref(), Some("alpha beta2"));
+
+    // A click at the first character puts the caret back at the start.
+    agent.click_at(left)?;
+    agent.type_text("1")?;
+    assert_clean(&agent, "click at the start");
+    assert_eq!(input_text(&agent).as_deref(), Some("1alpha beta2"));
+
+    // Select all through the keyboard, then double click to replace one word.
+    agent.press_key_with(Key::Character('a'), Modifiers::META)?;
+    agent.type_text("Zelo gallery")?;
+    assert_eq!(input_text(&agent).as_deref(), Some("Zelo gallery"));
+    agent.target_mut().pointer_move(left);
+    agent.target_mut().pointer_down(left);
+    agent.target_mut().pointer_up(left);
+    agent.wait_until_quiescent(8)?;
+    agent.target_mut().pointer_down(left);
+    agent.target_mut().pointer_up(left);
+    agent.wait_until_quiescent(8)?;
+    agent.type_text("Q")?;
+    assert_clean(&agent, "double click selects the word");
+    assert_eq!(
+        input_text(&agent).as_deref(),
+        Some("Q gallery"),
+        "a double click replaces exactly one word"
+    );
+
+    // Dragging from the end back to the start selects everything, so typing replaces it all.
+    agent.target_mut().pointer_move(right);
+    agent.target_mut().pointer_down(right);
+    agent.target_mut().pointer_move(left);
+    agent.target_mut().pointer_up(left);
+    agent.wait_until_quiescent(8)?;
+    assert_clean(&agent, "drag selection");
+    agent.type_text("Zelo")?;
+    assert_clean(&agent, "drag replaced");
+    assert_eq!(input_text(&agent).as_deref(), Some("Zelo"));
+
+    // The textarea keeps newlines and walks them with ArrowUp and ArrowDown.
+    agent.click_label("Containers")?;
+    agent.click_label("Write something longer…")?;
+    agent.type_text("one\ntwo")?;
+    assert_clean(&agent, "typed textarea");
+    assert_eq!(textarea_text(&agent).as_deref(), Some("one\ntwo"));
+    agent.press_key(Key::ArrowUp)?;
+    agent.type_text("X")?;
+    assert_clean(&agent, "textarea line jump");
+    assert_eq!(
+        textarea_text(&agent).as_deref(),
+        Some("oneX\ntwo"),
+        "ArrowUp keeps the column across lines"
+    );
+    agent.press_key_with(Key::Backspace, Modifiers::ALT)?;
+    assert_eq!(
+        textarea_text(&agent).as_deref(),
+        Some("\ntwo"),
+        "Option+Backspace deletes the whole word, not one character"
+    );
     Ok(())
 }

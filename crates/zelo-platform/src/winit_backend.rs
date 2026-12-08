@@ -30,6 +30,7 @@ struct ActiveWindow {
     cursor: Point,
     modifiers: zelo_core::Modifiers,
     live_resize: bool,
+    last_ime_area: Option<Rect>,
 }
 
 impl PlatformWindow for ActiveWindow {
@@ -216,6 +217,7 @@ impl<A: PlatformApp> ApplicationHandler for WinitRunner<A> {
             cursor: Point::ZERO,
             modifiers: zelo_core::Modifiers::NONE,
             live_resize: false,
+            last_ime_area: None,
         });
     }
 
@@ -356,6 +358,16 @@ impl<A: PlatformApp> ApplicationHandler for WinitRunner<A> {
         let is_redraw = matches!(&event, WindowEvent::RedrawRequested);
         if is_redraw {
             self.present_frame();
+            // Layout and caret geometry are now fresh; re-anchor the IME popup if moved.
+            let ime_area = self.app.ime_cursor_area();
+            if let Some(active) = self.active.as_mut()
+                && ime_area != active.last_ime_area
+            {
+                active.last_ime_area = ime_area;
+                if let Some(area) = ime_area {
+                    active.set_ime_cursor_area(area);
+                }
+            }
         }
 
         let mut request_redraw = false;

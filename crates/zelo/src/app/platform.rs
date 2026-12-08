@@ -1,19 +1,17 @@
-//! Platform adapters: winit events, frames, titles, and AccessKit actions.
+//! Platform adapters: winit events, frames, titles, IME anchors, and AccessKit.
 
 use accesskit::ActionRequest;
 
 use super::{App, AppEvent, Runtime};
-use zelo_core::{KeyChord, NodeId};
+use zelo_core::{Arena, KeyChord, NodeId, Rect, SemanticRole, caret_rect};
 use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent};
 
 impl<A: App> PlatformApp for Runtime<A> {
     fn on_event(&mut self, event: PlatformEvent) -> bool {
         let handled = match event {
             PlatformEvent::Resized { size, scale_factor } => {
-                self.viewport = size;
-                self.scale_factor = scale_factor;
+                self.set_viewport(size, scale_factor);
                 self.surface_valid = false;
-                self.needs_redraw = true;
                 let update = self.dispatch(AppEvent::Resized { size, scale_factor });
                 let _ = self.apply(update);
                 true
@@ -63,17 +61,17 @@ impl<A: App> PlatformApp for Runtime<A> {
 
     fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8] {
         let scale = scale_factor.max(1.0);
-        self.scale_factor = scale;
-        self.viewport = zelo_core::Size::new(
+        let size = zelo_core::Size::new(
             physical_width as f32 / scale,
             physical_height as f32 / scale,
         );
+        self.set_viewport(size, scale);
         self.frame(physical_width, physical_height);
-        self.renderer.surface().pixels()
+        self.renderer().surface().pixels()
     }
 
     fn take_title_update(&mut self) -> Option<String> {
-        let title = self.app.title()?;
+        let title = self.app().title()?;
         if self.applied_title.as_ref() == Some(&title) {
             return None;
         }
@@ -85,19 +83,24 @@ impl<A: App> PlatformApp for Runtime<A> {
         self.cursor_icon
     }
 
+    fn ime_cursor_area(&self) -> Option<Rect> {
+        let focused = self.arena().focused()?;
+        ime_area(self.arena(), focused)
+    }
+
     fn wants_animation(&self) -> bool {
         self.needs_redraw
             || self.motion.is_active()
-            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+            || !self.arena().iter().all(|(_, node)| node.dirty.is_empty())
     }
 
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
-        let root = self.root?;
+        let root = self.root()?;
         Some(zelo_paint::access::build_tree_update(
-            &self.arena,
+            self.arena(),
             root,
             scale_factor,
-            self.arena.focused(),
+            self.arena().focused(),
         ))
     }
 
@@ -106,10 +109,34 @@ impl<A: App> PlatformApp for Runtime<A> {
             return false;
         }
         let node = NodeId::from_raw(request.target_node.0);
-        if self.arena.get(node).is_none() {
+        if self.arena().get(node).is_none() {
             return false;
         }
         let update = self.dispatch(AppEvent::AccessClick { node });
         self.apply(update)
     }
+}
+
+/// Caret rect of the focused text input, in logical pixels.
+///
+/// The native IME anchors its candidate window here, so a CJK or emoji
+/// composition popup opens right next to the text being edited instead of in
+/// the window corner.
+fn ime_area(arena: &Arena, focused: NodeId) -> Option<Rect> {
+    let node = arena.get(focused)?;
+    if node.role != SemanticRole::TextInput || node.bounds.is_empty() {
+        return None;
+    }
+    let caret = node.selection.map_or_else(
+        || node.text.as_ref().map_or(0, String::len),
+        |(start, _)| start,
+    );
+    let text = node.text.as_deref().unwrap_or("");
+    Some(caret_rect(
+        text,
+        caret,
+        node.bounds,
+        node.font_size,
+        node.layout.padding,
+    ))
 }

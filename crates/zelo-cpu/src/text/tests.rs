@@ -76,3 +76,65 @@ fn tracking_and_line_height_follow_the_type_scale() {
     assert!(TextEngine::line_height(24.0) < TextEngine::line_height(14.0));
     assert!(TextEngine::line_height(14.0) < TextEngine::line_height(11.0));
 }
+
+#[test]
+fn hit_test_index_lands_on_the_character_under_the_point() {
+    let mut engine = TextEngine::new();
+    let origin = Point::new(10.0, 10.0);
+    let probe = |x: f32| {
+        TextHitRequest::new("Zelo", 16.0, origin, Point::new(10.0 + x, 16.0))
+            .dpr(2.0)
+            .max_width(Some(150.0))
+    };
+
+    assert_eq!(
+        engine.hit_test_index(&probe(-40.0)),
+        0,
+        "a click left of the run stays at the start"
+    );
+
+    let mut last = 0;
+    for x in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 200.0] {
+        let index = engine.hit_test_index(&probe(x));
+        assert!(index >= last, "indices grow monotonically: {x}px");
+        assert!("Zelo".is_char_boundary(index));
+        last = index;
+    }
+    assert_eq!(last, "Zelo".len(), "past the run clamps to its end");
+
+    // The middle of the run lands inside the word, never on either edge.
+    let width = engine
+        .measure_text_styled("Zelo", 16.0, FontWeight::Regular, None, 2.0)
+        .width;
+    let middle = engine.hit_test_index(&probe(width * 0.5));
+    assert!(middle > 0 && middle < "Zelo".len(), "middle hit: {middle}");
+}
+
+#[test]
+fn hit_test_index_follows_wrapped_line_metrics() {
+    let mut engine = TextEngine::new();
+    let text = "one two three four five six";
+    let wrapped = engine.measure_text_styled(text, 14.0, FontWeight::Regular, Some(48.0), 1.0);
+    assert!(
+        wrapped.height > 14.0 * 2.0,
+        "the run wraps onto several lines"
+    );
+
+    let first = TextHitRequest::new(text, 14.0, Point::ZERO, Point::new(1.0, 4.0))
+        .max_width(Some(48.0))
+        .dpr(1.0);
+    let last_line = TextHitRequest::new(
+        text,
+        14.0,
+        Point::ZERO,
+        Point::new(1.0, wrapped.height - 2.0),
+    )
+    .max_width(Some(48.0))
+    .dpr(1.0);
+
+    let start = engine.hit_test_index(&first);
+    let end = engine.hit_test_index(&last_line);
+    assert_eq!(start, 0, "the first line starts the buffer");
+    assert!(end > start, "the last line sits past the first: {end}");
+    assert!(text.is_char_boundary(end));
+}

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::Size;
+use crate::geometry::{Edges, Point, Rect, Size};
 
 /// Horizontal alignment of text inside a node's content box.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -78,6 +78,95 @@ pub trait TextMeasure {
         let _ = weight;
         self.measure_text(text, font_size, max_width)
     }
+}
+
+/// One point-to-caret query against a shaped text run.
+///
+/// The engine shapes exactly the run the painter will draw, so clicking inside
+/// a single-line input or a multi-line textarea lands on the character under
+/// the pointer instead of on a rough column estimate.
+#[derive(Debug, Clone, Copy)]
+pub struct TextHitRequest<'a> {
+    /// Text the run paints (the buffer, the live composition, or a placeholder).
+    pub text: &'a str,
+    pub font_size: f32,
+    pub weight: FontWeight,
+    /// Width the run wraps at, or [`None`] for a single unwrapped line.
+    pub max_width: Option<f32>,
+    /// Content-box origin of the run, in logical pixels.
+    pub origin: Point,
+    /// Logical point to hit-test, in the same space as `origin`.
+    pub point: Point,
+    /// Device-pixel ratio the run is shaped and painted at.
+    pub dpr: f32,
+}
+
+impl<'a> TextHitRequest<'a> {
+    #[must_use]
+    pub const fn new(text: &'a str, font_size: f32, origin: Point, point: Point) -> Self {
+        Self {
+            text,
+            font_size,
+            weight: FontWeight::Regular,
+            max_width: None,
+            origin,
+            point,
+            dpr: 1.0,
+        }
+    }
+
+    #[must_use]
+    pub const fn weight(mut self, weight: FontWeight) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn max_width(mut self, max_width: Option<f32>) -> Self {
+        self.max_width = max_width;
+        self
+    }
+
+    #[must_use]
+    pub const fn dpr(mut self, dpr: f32) -> Self {
+        self.dpr = dpr;
+        self
+    }
+}
+
+/// Maps a point onto a caret position inside shaped text.
+///
+/// `zelo-core` never links a shaping engine; the CPU text engine (or any other
+/// backend) injects itself when the runtime owns one.
+pub trait TextHitTest {
+    /// Byte index of the character cluster under [`TextHitRequest::point`].
+    ///
+    /// The index always sits on a character boundary, so a caret can be placed
+    /// there without splitting a grapheme.
+    fn hit_test_index(&mut self, request: &TextHitRequest<'_>) -> usize;
+}
+
+/// Approximate caret rect for `caret` inside `bounds`, using fallback metrics.
+///
+/// The native IME anchors its candidate window with this, and the headless
+/// harness uses it to prove the caret tracks lines and columns.
+#[must_use]
+pub fn caret_rect(text: &str, caret: usize, bounds: Rect, font_size: f32, padding: Edges) -> Rect {
+    let advance = font_size * ApproxTextMeasure::ADVANCE_RATIO;
+    let line_height = font_size * ApproxTextMeasure::LINE_HEIGHT_RATIO;
+    let mut caret = caret.min(text.len());
+    while caret > 0 && !text.is_char_boundary(caret) {
+        caret -= 1;
+    }
+    let line_start = text[..caret].rfind('\n').map_or(0, |index| index + 1);
+    let column = text[line_start..caret].chars().count() as f32;
+    let line = text[..line_start].matches('\n').count() as f32;
+    Rect::new(
+        bounds.x + padding.left + column * advance,
+        bounds.y + padding.top + line * line_height,
+        2.0,
+        line_height,
+    )
 }
 
 /// Deterministic fallback metrics used when no shaping engine is attached.
@@ -203,5 +292,31 @@ mod tests {
         let wrapped =
             measure.measure_text_styled("Semibold label", 16.0, FontWeight::Bold, Some(fitted));
         assert!(wrapped.height > bold.height);
+    }
+
+    #[test]
+    fn caret_rect_tracks_lines_columns_and_snaps_breakable_text() {
+        let bounds = Rect::new(10.0, 20.0, 200.0, 96.0);
+        let padding = Edges::xy(10.0, 8.0);
+        let first = caret_rect("one\ntwo 🎉", 0, bounds, 14.0, padding);
+        let second = caret_rect("one\ntwo 🎉", 8, bounds, 14.0, padding);
+        let third = caret_rect("one\ntwo 🎉", 4, bounds, 14.0, padding);
+
+        assert!(
+            first.x < second.x && first.y < second.y,
+            "later lines sit below"
+        );
+        assert!(
+            third.y > first.y && third.x < second.x,
+            "newlines start a line"
+        );
+        assert!((second.height - 14.0 * ApproxTextMeasure::LINE_HEIGHT_RATIO).abs() < 1e-3);
+
+        // A caret inside a multi-byte emoji never splits it.
+        let snapped = caret_rect("one\ntwo 🎉", 10, bounds, 14.0, padding);
+        assert!((snapped.x - second.x).abs() < 1e-3 || snapped.x > second.x);
+        assert!((snapped.y - second.y).abs() < 1e-3);
+        let past_end = caret_rect("ab", 99, bounds, 14.0, padding);
+        assert!(past_end.x > bounds.x + padding.left);
     }
 }

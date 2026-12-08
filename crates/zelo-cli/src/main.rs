@@ -5,13 +5,13 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use zelo_core::{
-    AlignItems, Arena, FontWeight, FramePhase, NodeId, SemanticRole, Size, compute_layout,
+    AlignItems, Arena, FontWeight, FramePhase, NodeId, Rect, SemanticRole, Size, compute_layout,
 };
 use zelo_harness::{HeadlessSession, check_invariants};
 use zelo_kit::{
-    ButtonVariant, InteractionState, TextEdit, Theme, badge, button_styled, card, checkbox, col,
-    dialog, progress, radio, row, scroll_view, select, select_menu, slider, switch, tabs, text,
-    toggle,
+    ButtonVariant, InteractionState, MenuItem, ScrollState, TextEdit, Theme, badge, button_styled,
+    card, checkbox, col, dialog, divider, divider_vertical, menu, progress, radio, row,
+    scroll_view_stateful, select, select_menu, slider, switch, tabs, text, toggle, tooltip,
 };
 
 #[derive(Debug, Parser)]
@@ -38,10 +38,24 @@ enum Command {
 
 const VIEWPORT: Size = Size::new(900.0, 640.0);
 
+/// Commands rendered by the always-open context menu in the matrix page.
+const MENU_ITEMS: [MenuItem<'static>; 5] = [
+    MenuItem::new("Duplicate").shortcut("⌘D"),
+    MenuItem::new("Rename").shortcut("⌘R"),
+    MenuItem::divider(),
+    MenuItem::new("Delete").shortcut("⌫").destructive(),
+    MenuItem::new("Disabled").disabled(),
+];
+
+/// Fixed anchors for the always-open overlay layers, so the page stays static.
+const MENU_ANCHOR: Rect = Rect::new(640.0, 190.0, 0.0, 0.0);
+const TOOLTIP_ANCHOR: Rect = Rect::new(150.0, 104.0, 0.0, 0.0);
+
 /// Builds one page exercising the whole widget suite for a theme.
 ///
 /// The page also shows off hover, press, focus, and disabled states so the PNG
-/// matrix proves every interaction style paints correctly in both themes.
+/// matrix proves every interaction style paints correctly in both themes, and
+/// renders a divider, a tooltip, and an open menu for the primitive sweep.
 fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::PhaseError> {
     let idle = InteractionState::IDLE;
     let mut input = TextEdit::single_line().with_placeholder("Type here…");
@@ -65,6 +79,9 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
         slider(theme, 0.4, 160.0, idle.press()),
     ]);
 
+    let mut scroll = ScrollState::new(320.0).with_viewport(120.0);
+    scroll.scroll_to(48.0);
+
     let root = col()
         .p(18.0)
         .gap(12.0)
@@ -79,12 +96,16 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
                     .fg(theme.text)
                     .flex_grow(1.0),
                 badge(theme, "headless", true),
+                divider_vertical(theme),
+                button_styled(theme, "Menu", ButtonVariant::Secondary, idle.hover()),
             ]),
             tabs(theme, &["One", "Two", "Three"], 0, |_| idle),
             card(
                 theme,
                 "Controls",
-                col().gap(10.0).children([controls, choices]),
+                col()
+                    .gap(10.0)
+                    .children([controls, divider(theme), choices]),
             ),
             row().gap(12.0).children([
                 card(theme, "Input", col().gap(8.0).child(input.view(theme))).flex_grow(1.0),
@@ -100,9 +121,10 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
                 )
                 .flex_grow(1.0),
             ]),
-            scroll_view(
+            scroll_view_stateful(
                 theme,
                 120.0,
+                &scroll,
                 col().gap(2.0).children((0..8).map(|index| {
                     text(format!("Row {index}"))
                         .font_size(12.0)
@@ -119,6 +141,8 @@ fn build_page(arena: &mut Arena, theme: &Theme) -> Result<NodeId, zelo_core::Pha
                     .fg(theme.text_muted),
                 button_styled(theme, "Close", ButtonVariant::Secondary, idle),
             ),
+            tooltip(theme, "0% idle CPU", TOOLTIP_ANCHOR),
+            menu(theme, &MENU_ITEMS, |_| idle).at(MENU_ANCHOR.y, MENU_ANCHOR.x),
         ]);
 
     root.mount(arena)

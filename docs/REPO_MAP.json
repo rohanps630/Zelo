@@ -12,7 +12,7 @@
   "crates": {
     "zelo-core": {
       "path": "crates/zelo-core",
-      "role": "Retained NodeId arena, DirtyFlags, FramePhase, SpringTrack, reactivity, incremental layout",
+      "role": "Retained NodeId arena, DirtyFlags, FramePhase, SpringTrack, reactivity, incremental layout, shared hit-label helpers, TextMeasure/TextHitTest seams",
       "forbidden_deps": ["winit", "softbuffer", "wgpu", "zelo-cpu", "zelo-platform"]
     },
     "zelo-paint": {
@@ -22,12 +22,12 @@
     },
     "zelo-cpu": {
       "path": "crates/zelo-cpu",
-      "role": "Dirty-rect clipped CPU rasterizer, weight-aware glyph atlas (skrifa->zeno), analytic elevation shadows, rounded clip coverage, softbuffer presenter",
+      "role": "Dirty-rect clipped CPU rasterizer, weight-aware glyph atlas (skrifa->zeno) with Parley cluster hit-testing, analytic elevation shadows, rounded clip coverage, softbuffer presenter",
       "forbidden_deps": ["wgpu", "zelo-kit"]
     },
     "zelo-platform": {
       "path": "crates/zelo-platform",
-      "role": "Narrow PlatformWindow trait and isolated OS/winit adapters",
+      "role": "Narrow PlatformWindow trait, PlatformApp callbacks (IME anchor area), and isolated OS/winit adapters",
       "forbidden_deps": ["zelo-kit", "zelo-harness"]
     },
     "zelo-harness": {
@@ -37,12 +37,12 @@
     },
     "zelo-kit": {
       "path": "crates/zelo-kit",
-      "role": "Chained Style builder, four-tier Theme tokens, interaction states, overlays, virtual lists, text editing, widgets",
+      "role": "Chained Style builder, four-tier Theme tokens, interaction states, overlays, virtual lists, ScrollState, pointer-aware text editing, widgets plus Divider/Tooltip/Menu",
       "forbidden_deps": ["winit", "softbuffer"]
     },
     "zelo": {
       "path": "crates/zelo",
-      "role": "Public facade, App/Runtime loop with animation ticks and focus identity, gallery app, prelude, headless bridge",
+      "role": "Public facade, App/Runtime loop owning hover/press/focus interaction and IME anchoring, gallery app, prelude, headless bridge",
       "forbidden_deps": []
     },
     "zelo-cli": {

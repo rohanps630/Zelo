@@ -12,7 +12,9 @@ use parley::layout::AlignmentOptions;
 use parley::style::FontWeight as ParleyWeight;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
 use parley::{Alignment, FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
-use zelo_core::{Color, FontWeight, Point, Size, TextAlign, TextMeasure};
+use zelo_core::{
+    Color, FontWeight, Point, Size, TextAlign, TextHitRequest, TextHitTest, TextMeasure,
+};
 
 use crate::{DrawContext, SurfaceBuffer};
 pub use atlas::GlyphAtlas;
@@ -258,6 +260,32 @@ impl TextEngine {
                     }
                 }
             }
+        }
+    }
+}
+
+impl TextHitTest for TextEngine {
+    fn hit_test_index(&mut self, request: &TextHitRequest<'_>) -> usize {
+        if request.text.is_empty() {
+            return 0;
+        }
+        let scale = request.dpr.max(1.0);
+        let layout = self.build_layout(
+            request.text,
+            request.font_size,
+            request.weight,
+            scale,
+            request.max_width,
+        );
+        let x = (request.point.x - request.origin.x) * scale;
+        let y = ((request.point.y - request.origin.y) * scale).clamp(0.0, layout.height().max(0.0));
+        let Some((cluster, side)) = parley::Cluster::from_point(&layout, x, y) else {
+            return 0;
+        };
+        let range = cluster.text_range();
+        match side {
+            parley::ClusterSide::Left => range.start,
+            _ => range.end,
         }
     }
 }

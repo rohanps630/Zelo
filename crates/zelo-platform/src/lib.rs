@@ -122,6 +122,14 @@ pub trait PlatformApp {
         CursorIcon::Default
     }
 
+    /// Area the native IME should anchor its candidate window on, in logical pixels.
+    ///
+    /// The adapter re-applies it whenever focus or layout changes, so a CJK or
+    /// emoji composition popup opens next to the text being edited.
+    fn ime_cursor_area(&self) -> Option<Rect> {
+        None
+    }
+
     /// True while springs or transitions still need paced animation frames.
     fn wants_animation(&self) -> bool {
         false

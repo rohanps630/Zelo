@@ -1,11 +1,12 @@
-//! Theme-aware containers: cards, segmented tabs, scroll views, select menus,
-//! dialogs, and toasts.
+//! Theme-aware containers: cards, segmented tabs, scroll views, dividers,
+//! tooltips, menus, select menus, dialogs, and toasts.
 
 use zelo_core::{
-    AlignItems, Color, FontWeight, IconKind, JustifyContent, Overflow, SemanticRole, TextAlign,
+    AlignItems, AlignSelf, Color, FontWeight, IconKind, JustifyContent, Overflow, SemanticRole,
+    TextAlign,
 };
 
-use crate::{El, InteractionState, Theme};
+use crate::{El, InteractionState, ScrollState, Theme};
 
 /// Surface card with a hairline border, generous padding, and a semibold title.
 #[must_use]
@@ -113,6 +114,26 @@ pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
         .border(1.0, theme.border)
         .radius(theme.radius_md)
         .child(content)
+}
+
+/// Scroll view driven by a [`ScrollState`]: scrolls, clips, and grows a scrollbar.
+///
+/// The content is shifted by the state's offset rather than re-laid out, so
+/// wheel scrolling stays a paint-only operation, and the proportional scrollbar
+/// only appears once there is something to scroll.
+#[must_use]
+pub fn scroll_view_stateful(theme: &Theme, height: f32, state: &ScrollState, content: El) -> El {
+    let mut view = crate::col()
+        .h(height)
+        .overflow(Overflow::Hidden)
+        .bg(theme.input_bg)
+        .border(1.0, theme.border)
+        .radius(theme.radius_md)
+        .child(content.scroll_offset(-state.offset()));
+    if state.is_scrollable() {
+        view = view.child(scrollbar(theme, height, state.offset(), state.max_scroll()));
+    }
+    view
 }
 
 /// Right-edge scrollbar thumb sized and offset in proportion to the scroll range.
@@ -346,4 +367,106 @@ pub fn toast(theme: &Theme, message: &str) -> El {
                     .fg(theme.text_muted)
                     .icon(IconKind::Close),
             ])])
+}
+
+/// Crisp 1px horizontal hairline separating groups of content.
+///
+/// It never shrinks, so a hairline stays exactly one pixel inside a squeezed
+/// column instead of collapsing to nothing.
+#[must_use]
+pub fn divider(theme: &Theme) -> El {
+    El::new()
+        .h(1.0)
+        .flex_shrink(0.0)
+        .bg(theme.border)
+        .pointer_events(false)
+}
+
+/// Crisp 1px vertical hairline for toolbars and split headers.
+#[must_use]
+pub fn divider_vertical(theme: &Theme) -> El {
+    El::new()
+        .w(1.0)
+        .flex_shrink(0.0)
+        .align_self(AlignSelf::Stretch)
+        .bg(theme.border)
+        .pointer_events(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zelo_core::{Arena, FramePhase, Size, compute_layout};
+
+    /// Mounts and lays out a stateful scroll view, returning its viewport node.
+    fn mounted(state: &ScrollState) -> Result<(Arena, zelo_core::NodeId), zelo_core::PhaseError> {
+        let theme = Theme::dark();
+        let content = crate::col().gap(4.0).children(
+            (0..10)
+                .map(|index| crate::text(format!("Row {index}")).font_size(12.0).h(36.0))
+                .collect::<Vec<_>>(),
+        );
+        let mut arena = Arena::new();
+        let root = crate::col()
+            .w(300.0)
+            .h(200.0)
+            .child(scroll_view_stateful(&theme, 120.0, state, content))
+            .mount(&mut arena)?;
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(300.0, 200.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+        let view = arena
+            .get(root)
+            .and_then(|node| node.children.first().copied())
+            .ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+        Ok((arena, view))
+    }
+
+    #[test]
+    fn stateful_scroll_view_offsets_clips_and_grows_a_scrollbar()
+    -> Result<(), zelo_core::PhaseError> {
+        let mut state = ScrollState::new(400.0).with_viewport(120.0);
+        assert!(state.scroll_to(90.0));
+        let (arena, view) = mounted(&state)?;
+        let viewport = arena
+            .get(view)
+            .ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+        assert_eq!(viewport.layout.overflow, Overflow::Hidden);
+        assert_eq!(viewport.bounds.height, 120.0);
+
+        let scrolled = viewport
+            .children
+            .first()
+            .and_then(|id| arena.get(*id))
+            .ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+        assert_eq!(
+            scrolled.bounds.y,
+            viewport.bounds.y - 90.0,
+            "the rows ride the scroll offset"
+        );
+        assert_eq!(
+            viewport.children.len(),
+            2,
+            "the proportional scrollbar overlays the rows"
+        );
+        let bar = viewport
+            .children
+            .get(1)
+            .and_then(|id| arena.get(*id))
+            .ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+        assert!(
+            !bar.pointer_events,
+            "the scrollbar never steals the pointer"
+        );
+        assert_eq!(bar.bounds.width, viewport.bounds.width);
+
+        // Content that already fits never grows a scrollbar.
+        let short = ScrollState::new(80.0).with_viewport(120.0);
+        let (arena, view) = mounted(&short)?;
+        let viewport = arena
+            .get(view)
+            .ok_or(zelo_core::PhaseError::MutationDuringPaint)?;
+        assert_eq!(viewport.children.len(), 1, "no scrollbar without overflow");
+        Ok(())
+    }
 }

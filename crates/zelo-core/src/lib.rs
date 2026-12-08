@@ -17,7 +17,8 @@ pub use arena::{
 };
 pub use geometry::{BoxShadow, Color, Edges, Point, Rect, Size};
 pub use hit_test::{
-    collect_focusable, focus_next, focus_prev, hit_test, next_focusable, set_focus,
+    collect_focusable, focus_next, focus_prev, hit_interactive, hit_label, hit_test,
+    next_focusable, set_focus,
 };
 pub use input::{Key, KeyChord, Modifiers};
 pub use layout::{
@@ -27,7 +28,9 @@ pub use layout::{
 };
 pub use motion::{MotionRegistry, SpringConfig, SpringTrack};
 pub use reactivity::{Entity, EntityStore};
-pub use text::{ApproxTextMeasure, FontWeight, TextAlign, TextMeasure};
+pub use text::{
+    ApproxTextMeasure, FontWeight, TextAlign, TextHitRequest, TextHitTest, TextMeasure, caret_rect,
+};
 
 #[cfg(test)]
 mod tests {

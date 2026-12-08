@@ -1,18 +1,24 @@
-//! The v0.1 widget suite: theme-aware, composable, and built on the `El` API.
+//! The v0.2 widget suite: theme-aware, composable, and built on the `El` API.
 //!
-//! The sixteen widgets are: `Button` (primary/secondary/ghost/disabled),
-//! `Toggle`, `Checkbox`, `Radio`, `Switch`, `Slider`, `Progress`, `Badge`,
-//! `Card`, `Tabs`, `TextInput`, `Textarea`, `Select`, `ScrollView`,
-//! `VirtualList`, and `Dialog` & `Toast`, each rendering hover, press, focus,
-//! and disabled states from an `InteractionState`.
+//! The controls are `Button` (primary/secondary/ghost/disabled), `Toggle`,
+//! `Checkbox`, `Radio`, `Switch`, `Slider`, `Progress`, `Badge`, `Card`, `Tabs`,
+//! `TextInput`, `Textarea`, `Select`, `ScrollView`, `VirtualList`, `Dialog` &
+//! `Toast`, plus the primitives every real app needs: `Divider`, `Tooltip`, and
+//! `Menu`, each rendering hover, press, focus, and disabled states from an
+//! `InteractionState`.
 
 pub mod containers;
 pub mod controls;
+pub mod menus;
 
-pub use containers::{card, dialog, scroll_view, scrollbar, select, select_menu, tabs, toast};
+pub use containers::{
+    card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, select,
+    select_menu, tabs, toast,
+};
 pub use controls::{
     ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
 };
+pub use menus::{MenuItem, menu, tooltip};
 
 use crate::{El, TextEdit, Theme};
 

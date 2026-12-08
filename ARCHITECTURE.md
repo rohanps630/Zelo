@@ -7,13 +7,13 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
 
 ## Strict Crate Dependency DAG
 
-- `zelo-core` — Generational `NodeId` arena, `Entity<T>` + `Cx`, scoped reactive signals, 3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame pipeline, spring tracks, incremental layout (`taffy` + `parley`), typed `Action` keymaps. Zero OS or rendering dependencies.
+- `zelo-core` — Generational `NodeId` arena, `Entity<T>` + `Cx`, scoped reactive signals, 3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame pipeline, spring tracks, incremental layout (`taffy` + `parley`), typed `Action` keymaps, shared `hit_interactive`/`hit_label` hit-test helpers, and the `TextMeasure`/`TextHitTest` seams. Zero OS or rendering dependencies.
 - `zelo-paint` — Bump-allocated `PaintIR`, paint-only physical-pixel snapping, analytic `BoxShadow` commands, rounded clip scopes, dirty-rect diffing, `Renderer` trait, and direct `NodeId` -> `AccessKit` tree sync.
 - `zelo-cpu` — Dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas (`skrifa` -> `zeno`), analytic SDF elevation shadows, rounded clip coverage, and `softbuffer` presenter.
-- `zelo-platform` — Narrow `PlatformWindow` trait (`winit` default adapter; opt-in native macOS/Win32 adapters later without workspace forks).
+- `zelo-platform` — Narrow `PlatformWindow` trait (`winit` default adapter; opt-in native macOS/Win32 adapters later without workspace forks) plus the `PlatformApp` callbacks, including the native IME anchor area.
 - `zelo-harness` — Deterministic virtual-clock runner, `wait_until_quiescent()`, JSON geometry-invariant checker (`ClippedText`, `OccludedHitTarget`, `ZeroSizedVisible`, `OffscreenFocus`), and PNG export.
-- `zelo-kit` — Pure-Rust chained styling API (`.p(16).gap(8)`), four-tier semantic themes with elevation tokens, `InteractionState` hover/press/focus/disabled resolution, focus traversal, overlays, virtualized lists, text editing, and the 16-widget suite.
-- `zelo` — Public facade plus the `App`/`Runtime` loop (`zelo::run`), the gallery app, and the prelude.
+- `zelo-kit` — Pure-Rust chained styling API (`.p(16).gap(8)`), four-tier semantic themes with elevation tokens, `InteractionState` hover/press/focus/disabled resolution, overlay stack, virtualized lists, `ScrollState` + stateful scroll views, pointer-aware text editing, and the widget suite (16 widgets plus `Divider`, `Tooltip`, and `Menu`).
+- `zelo` — Public facade plus the `App`/`Runtime` loop (`zelo::run`) that owns pointer interaction, so apps read `Cx::state_of`, `Cx::hit_label`, and `Cx::advance_focus` instead of hand-writing control state; also the gallery app and the prelude.
 - `zelo-cli` — `zelo check` (theme x DPR matrix sweep with optional PNG export) and `zelo doctor`.
 
 ## Non-Negotiable Invariants

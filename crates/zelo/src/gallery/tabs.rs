@@ -1,15 +1,16 @@
-//! Gallery tab views: Controls, Containers, and the 100k-row VirtualList tab.
+//! Gallery tab views: the Controls tab and the 100k-row VirtualList tab.
 
+use crate::app::Cx;
 use zelo_core::{AlignItems, AlignSelf, FlexWrap, FontWeight, SemanticRole, TextAlign};
 use zelo_kit::{
     ButtonVariant, El, InteractionState, Theme, badge, button_styled, card, checkbox, col,
-    progress, radio, row, scroll_view, scrollbar, select, slider, switch, text, toggle,
+    progress, radio, row, scroll_view, scrollbar, slider, switch, text, toggle,
 };
 
-use super::{ControlStates, Gallery, LIST_HEIGHT, LIST_ROWS, ROW_HEIGHT};
+use super::{Gallery, INPUT_HINT, LIST_HEIGHT, LIST_ROWS, ROW_HEIGHT};
 
 impl Gallery {
-    pub(super) fn controls_tab(&mut self, theme: &Theme, states: &ControlStates) -> El {
+    pub(super) fn controls_tab(&mut self, theme: &Theme, cx: &Cx<'_>) -> El {
         let buttons = card(
             theme,
             "Buttons",
@@ -18,15 +19,15 @@ impl Gallery {
                     theme,
                     "Primary",
                     ButtonVariant::Primary,
-                    states.of("Primary"),
+                    cx.state_of("Primary"),
                 ),
                 button_styled(
                     theme,
                     "Secondary",
                     ButtonVariant::Secondary,
-                    states.of("Secondary"),
+                    cx.state_of("Secondary"),
                 ),
-                button_styled(theme, "Ghost", ButtonVariant::Ghost, states.of("Ghost")),
+                button_styled(theme, "Ghost", ButtonVariant::Ghost, cx.state_of("Ghost")),
                 button_styled(
                     theme,
                     "Disabled",
@@ -40,13 +41,13 @@ impl Gallery {
             theme,
             "Toggle & Switch",
             row().gap(12.0).align(AlignItems::Center).children([
-                toggle(theme, "Toggle", self.toggled, states.of("Toggle")),
+                toggle(theme, "Toggle", self.toggled, cx.state_of("Toggle")),
                 switch(
                     theme,
                     "Switch",
                     self.switch_on,
                     self.switch_spring.value,
-                    states.of("Switch"),
+                    cx.state_of("Switch"),
                 ),
             ]),
         );
@@ -59,10 +60,10 @@ impl Gallery {
                 .align(AlignItems::Center)
                 .wrap(FlexWrap::Wrap)
                 .children([
-                    checkbox(theme, "Checkbox", self.checked, states.of("Checkbox")),
-                    radio(theme, "Radio A", self.radio == 0, states.of("Radio A")),
-                    radio(theme, "Radio B", self.radio == 1, states.of("Radio B")),
-                    radio(theme, "Radio C", self.radio == 2, states.of("Radio C")),
+                    checkbox(theme, "Checkbox", self.checked, cx.state_of("Checkbox")),
+                    radio(theme, "Radio A", self.radio == 0, cx.state_of("Radio A")),
+                    radio(theme, "Radio B", self.radio == 1, cx.state_of("Radio B")),
+                    radio(theme, "Radio C", self.radio == 2, cx.state_of("Radio C")),
                 ]),
         );
 
@@ -70,7 +71,7 @@ impl Gallery {
             theme,
             "Slider & Progress",
             col().gap(12.0).children([
-                slider(theme, self.slider, 220.0, states.of("Slider")),
+                slider(theme, self.slider, 220.0, cx.state_of("Slider")),
                 progress(theme, self.progress, 220.0),
             ]),
         );
@@ -79,7 +80,7 @@ impl Gallery {
             theme,
             "Text input",
             col().gap(8.0).children([
-                self.input.view_state(theme, states.of("Type your name…")),
+                self.input.view_state(theme, cx.state_of(INPUT_HINT)),
                 badge(theme, "IME ready", false).align_self(AlignSelf::Start),
             ]),
         );
@@ -97,60 +98,7 @@ impl Gallery {
         ])
     }
 
-    pub(super) fn containers_tab(&mut self, theme: &Theme, states: &ControlStates) -> El {
-        let selected = self
-            .selected_option
-            .map(|index| ["Option A", "Option B", "Option C"][index]);
-
-        let list = scroll_view(
-            theme,
-            120.0,
-            col().gap(6.0).p(10.0).children((0..6).map(|index| {
-                text(format!("Scrolled row {index}"))
-                    .font_size(13.0)
-                    .fg(theme.text)
-                    .h(22.0)
-            })),
-        );
-
-        col().gap(12.0).children([
-            row().gap(12.0).children([
-                card(
-                    theme,
-                    "Badges & Toast",
-                    row().gap(8.0).align(AlignItems::Center).children([
-                        badge(theme, "new", true),
-                        badge(theme, "idle", false),
-                        button_styled(theme, "Toast", ButtonVariant::Secondary, states.of("Toast")),
-                    ]),
-                )
-                .flex_grow(1.0)
-                .flex_basis(0.0),
-                card(
-                    theme,
-                    "Select",
-                    select(theme, "Choose…", selected, states.of("Select")).label("Select"),
-                )
-                .flex_grow(1.0)
-                .flex_basis(0.0),
-            ]),
-            row().gap(12.0).children([
-                card(theme, "Scroll view", list)
-                    .flex_grow(1.0)
-                    .flex_basis(0.0),
-                card(
-                    theme,
-                    "Textarea",
-                    self.area
-                        .view_state(theme, states.of("Write something longer…")),
-                )
-                .flex_grow(1.0)
-                .flex_basis(0.0),
-            ]),
-        ])
-    }
-
-    pub(super) fn list_tab(&mut self, theme: &Theme, states: &ControlStates) -> El {
+    pub(super) fn list_tab(&mut self, theme: &Theme, cx: &Cx<'_>) -> El {
         let range = self.list.visible_range();
         let content = col()
             .gap(0.0)
@@ -159,7 +107,7 @@ impl Gallery {
                 (range.start..range.end)
                     .map(|index| {
                         let label = format!("Row {index}");
-                        let state = states.of(&label);
+                        let state = cx.state_of(&label);
                         let fill = if state.is_pressed() {
                             theme.surface_active
                         } else if state.is_hovered() {

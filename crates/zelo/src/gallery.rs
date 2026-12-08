@@ -1,50 +1,44 @@
-//! Polished interactive gallery: every widget, a live theme toggle, and a
-//! 100,000-row virtual list tab, all rendered by the CPU pipeline.
+//! Polished interactive gallery: every widget, a live theme toggle, a scrolling
+//! card, a tooltip, a command menu, and a 100,000-row virtual list tab.
 
 use crate::app::{App, AppEvent, Cx, Update};
-use zelo_core::{
-    AlignItems, Arena, Color, FontWeight, NodeId, Point, SemanticRole, SpringConfig, SpringTrack,
-    hit_test,
-};
+use zelo_core::{AlignItems, Color, FontWeight, Point, Rect, SpringConfig, SpringTrack};
+mod containers;
 mod events;
 mod tabs;
 
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, OverlayHost, TextEdit, Theme, VirtualList, badge,
-    button_styled, col, dialog, row, select_menu, tabs as tab_strip, text, toast,
+    ButtonVariant, El, MenuItem, OverlayHost, ScrollState, TextEdit, Theme, VirtualList, badge,
+    button_styled, col, dialog, menu, row, select_menu, tabs as tab_strip, text, toast, tooltip,
 };
 
 const LIST_ROWS: usize = 100_000;
 const ROW_HEIGHT: f32 = 28.0;
 const LIST_HEIGHT: f32 = 320.0;
 
+/// Rows mounted inside the Containers-tab scroll view.
+const SCROLL_ROWS: usize = 12;
+const SCROLL_ROW_HEIGHT: f32 = 24.0;
+const SCROLL_HEIGHT: f32 = 132.0;
+const SCROLL_GAP: f32 = 4.0;
+const SCROLL_PAD: f32 = 10.0;
+
 /// Labels of the three gallery tabs.
 const TAB_LABELS: [&str; 3] = ["Controls", "Containers", "Rows"];
 
-/// Hover, press, and focus snapshot applied to every control in one view pass.
-#[derive(Debug, Clone, Default)]
-struct ControlStates {
-    hovered: Option<String>,
-    pressed: Option<String>,
-    focused: Option<String>,
-}
+/// Placeholder of the single-line input, which doubles as its semantic label.
+const INPUT_HINT: &str = "Type your name…";
+/// Placeholder of the multi-line textarea, which doubles as its semantic label.
+const AREA_HINT: &str = "Write something longer…";
 
-impl ControlStates {
-    /// State of the control labelled `label` in this frame.
-    fn of(&self, label: &str) -> InteractionState {
-        let mut state = InteractionState::IDLE;
-        if self.hovered.as_deref() == Some(label) {
-            state = state.hover();
-        }
-        if self.pressed.as_deref() == Some(label) {
-            state = state.press();
-        }
-        if self.focused.as_deref() == Some(label) {
-            state = state.focus();
-        }
-        state
-    }
-}
+/// Commands offered by the Containers-tab context menu.
+const MENU_ITEMS: [MenuItem<'static>; 5] = [
+    MenuItem::new("Duplicate").shortcut("⌘D"),
+    MenuItem::new("Rename").shortcut("⌘R"),
+    MenuItem::divider(),
+    MenuItem::new("Delete").shortcut("⌫").destructive(),
+    MenuItem::new("Disabled").disabled(),
+];
 
 #[derive(Debug)]
 pub struct Gallery {
@@ -56,20 +50,24 @@ pub struct Gallery {
     switch_spring: SpringTrack,
     slider: f32,
     dragging_slider: bool,
-    slider_bounds: zelo_core::Rect,
+    slider_bounds: Rect,
     progress: f32,
     checked: bool,
     radio: usize,
     toggled: bool,
     focused_input: Option<bool>,
-    hovered_label: Option<String>,
-    pressed_label: Option<String>,
     select_open: bool,
-    select_anchor: zelo_core::Rect,
+    select_anchor: Rect,
     selected_option: Option<usize>,
+    menu_open: bool,
+    menu_anchor: Rect,
+    tooltip_visible: bool,
+    tooltip_anchor: Rect,
+    last_pointer: Point,
     dialog_open: bool,
     toast_message: Option<String>,
     list: VirtualList,
+    scroll: ScrollState,
     overlays: OverlayHost,
 }
 
@@ -81,26 +79,30 @@ impl Gallery {
         let mut gallery = Self {
             dark: true,
             tab: 0,
-            input: TextEdit::single_line().with_placeholder("Type your name…"),
-            area: TextEdit::multiline().with_placeholder("Write something longer…"),
+            input: TextEdit::single_line().with_placeholder(INPUT_HINT),
+            area: TextEdit::multiline().with_placeholder(AREA_HINT),
             switch_on: false,
             switch_spring: SpringTrack::new(0.0, SpringConfig::SNAPPY),
             slider: 0.62,
             dragging_slider: false,
-            slider_bounds: zelo_core::Rect::ZERO,
+            slider_bounds: Rect::ZERO,
             progress: 0.62,
             checked: true,
             radio: 1,
             toggled: false,
             focused_input: None,
-            hovered_label: None,
-            pressed_label: None,
             select_open: false,
-            select_anchor: zelo_core::Rect::ZERO,
+            select_anchor: Rect::ZERO,
             selected_option: None,
+            menu_open: false,
+            menu_anchor: Rect::ZERO,
+            tooltip_visible: false,
+            tooltip_anchor: Rect::ZERO,
+            last_pointer: Point::ZERO,
             dialog_open: false,
             toast_message: None,
             list,
+            scroll: ScrollState::new(scroll_content_height()).with_viewport(SCROLL_HEIGHT),
             overlays: OverlayHost::new(),
         };
         gallery.overlays.close_all();
@@ -118,58 +120,6 @@ impl Gallery {
     /// Label of the theme toggle: the mode it switches to.
     fn theme_label(&self) -> &'static str {
         if self.dark { "Light" } else { "Dark" }
-    }
-
-    /// Finds the interactive ancestor of the node under `point`.
-    ///
-    /// Clicks land on inner text, so the nearest labelled button, toggle, or
-    /// input ancestor wins over whatever glyph was actually hit.
-    fn label_of(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
-        let root = arena.root()?;
-        let hit = hit_test(arena, root, point)?;
-        let mut cursor = Some(hit);
-        let mut first_labelled: Option<(String, NodeId)> = None;
-        while let Some(id) = cursor {
-            let Some(node) = arena.get(id) else {
-                break;
-            };
-            if let Some(ref label) = node.label {
-                let interactive = node.focusable
-                    || matches!(
-                        node.role,
-                        SemanticRole::Button | SemanticRole::TextInput | SemanticRole::Dialog
-                    );
-                if interactive {
-                    return Some((label.clone(), id));
-                }
-                if first_labelled.is_none() {
-                    first_labelled = Some((label.clone(), id));
-                }
-            }
-            cursor = node.parent;
-        }
-        first_labelled
-    }
-
-    /// Label of the nearest interactive node under `point` (the hover target).
-    fn hover_label(arena: &Arena, point: Point) -> Option<String> {
-        let root = arena.root()?;
-        let mut cursor = hit_test(arena, root, point);
-        while let Some(id) = cursor {
-            let Some(node) = arena.get(id) else {
-                break;
-            };
-            let interactive = node.focusable
-                || matches!(
-                    node.role,
-                    SemanticRole::Button | SemanticRole::TextInput | SemanticRole::Dialog
-                );
-            if interactive && let Some(label) = node.label.as_deref() {
-                return Some(label.to_owned());
-            }
-            cursor = node.parent;
-        }
-        None
     }
 
     fn activate(&mut self, label: &str) -> Update {
@@ -198,6 +148,15 @@ impl Gallery {
                     self.overlays.close_top();
                 }
             }
+            "Menu" => {
+                self.menu_open = !self.menu_open;
+                if self.menu_open {
+                    self.overlays.open_menu();
+                } else {
+                    self.overlays.close_top();
+                }
+            }
+            "Duplicate" | "Rename" | "Delete" => self.show_toast(label),
             "Primary" => self.show_toast("Primary clicked"),
             "Secondary" => self.show_toast("Secondary clicked"),
             "Ghost" => self.show_toast("Ghost clicked"),
@@ -252,6 +211,20 @@ impl Gallery {
             Update::Rebuild
         }
     }
+
+    /// True when `label` is one of the commands the context menu offers.
+    fn is_menu_command(label: &str) -> bool {
+        MENU_ITEMS
+            .iter()
+            .any(|item| !item.is_divider() && !item.disabled && item.label == label)
+    }
+}
+
+/// Full height of the Containers-tab scroll view content, in logical pixels.
+fn scroll_content_height() -> f32 {
+    SCROLL_PAD * 2.0
+        + SCROLL_ROWS as f32 * SCROLL_ROW_HEIGHT
+        + (SCROLL_ROWS.saturating_sub(1)) as f32 * SCROLL_GAP
 }
 
 impl Default for Gallery {
@@ -263,11 +236,6 @@ impl Default for Gallery {
 impl App for Gallery {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = self.theme();
-        let states = ControlStates {
-            hovered: self.hovered_label.clone(),
-            pressed: self.pressed_label.clone(),
-            focused: cx.focused_label.clone(),
-        };
         let selected = self
             .selected_option
             .map(|index| ["Option A", "Option B", "Option C"][index]);
@@ -290,20 +258,19 @@ impl App for Gallery {
                     &theme,
                     "Dialog",
                     ButtonVariant::Secondary,
-                    states.of("Dialog"),
-                )
-                .label("Dialog"),
-                button_styled(&theme, mode, ButtonVariant::Primary, states.of(mode)),
+                    cx.state_of("Dialog"),
+                ),
+                button_styled(&theme, mode, ButtonVariant::Primary, cx.state_of(mode)),
             ]),
         );
 
-        let strip = tab_strip(&theme, &TAB_LABELS, self.tab, |label| states.of(label));
+        let strip = tab_strip(&theme, &TAB_LABELS, self.tab, |label| cx.state_of(label));
         root = root.child(strip);
 
         let content = match self.tab {
-            1 => self.containers_tab(&theme, &states),
-            2 => self.list_tab(&theme, &states),
-            _ => self.controls_tab(&theme, &states),
+            1 => self.containers_tab(&theme, cx),
+            2 => self.list_tab(&theme, cx),
+            _ => self.controls_tab(&theme, cx),
         };
         root = root.child(
             col()
@@ -322,10 +289,24 @@ impl App for Gallery {
                     &["Option A", "Option B", "Option C"],
                     selected,
                     anchor.width,
-                    |option| states.of(option),
+                    |option| cx.state_of(option),
                 )
                 .at(anchor.y + anchor.height + 2.0, anchor.x),
             );
+        }
+
+        if self.menu_open {
+            let anchor = self.menu_anchor;
+            root = root.child(
+                menu(&theme, &MENU_ITEMS, |label| cx.state_of(label))
+                    .at(anchor.y + anchor.height + 2.0, anchor.x),
+            );
+        }
+
+        if self.tooltip_visible && !self.dialog_open {
+            let mut anchor = self.tooltip_anchor;
+            anchor.x = anchor.x.min((cx.viewport.width - 210.0).max(8.0));
+            root = root.child(tooltip(&theme, "CPU-first: one core, 0% idle", anchor));
         }
 
         if self.dialog_open {
@@ -340,13 +321,13 @@ impl App for Gallery {
                         &theme,
                         "Close",
                         ButtonVariant::Secondary,
-                        states.of("Close"),
+                        cx.state_of("Close"),
                     ),
                     button_styled(
                         &theme,
                         "Confirm",
                         ButtonVariant::Primary,
-                        states.of("Confirm"),
+                        cx.state_of("Confirm"),
                     ),
                 ]),
             ));

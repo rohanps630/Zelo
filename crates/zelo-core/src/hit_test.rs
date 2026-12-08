@@ -1,7 +1,61 @@
 //! Hit-testing and keyboard focus traversal reading directly from the post-layout [`Arena`].
 
-use crate::arena::{Arena, NodeId, PhaseError};
+use crate::arena::{Arena, Node, NodeId, PhaseError, SemanticRole};
 use crate::geometry::Point;
+
+/// True when `node` behaves as an interactive control for hover and press state.
+fn is_interactive(node: &Node) -> bool {
+    node.focusable
+        || matches!(
+            node.role,
+            SemanticRole::Button | SemanticRole::TextInput | SemanticRole::Dialog
+        )
+}
+
+/// Nearest interactive ancestor of the topmost node under `point`, with its label.
+///
+/// The runtime uses this for hover and press tracking, so an app never writes
+/// the same walk from a raw [`hit_test`] over and over.
+#[must_use]
+pub fn hit_interactive(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
+    let root = arena.root()?;
+    let mut cursor = hit_test(arena, root, point);
+    while let Some(id) = cursor {
+        let node = arena.get(id)?;
+        if is_interactive(node)
+            && let Some(label) = node.label.as_deref()
+        {
+            return Some((label.to_owned(), id));
+        }
+        cursor = node.parent;
+    }
+    None
+}
+
+/// Nearest labelled node under `point`, preferring an interactive ancestor.
+///
+/// A press often lands on inner text (a card title, a caption) or on a wrapper
+/// that owns the meaning of the click, so apps get the closest labelled owner
+/// instead of whatever glyph happened to be hit.
+#[must_use]
+pub fn hit_label(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
+    let root = arena.root()?;
+    let mut cursor = hit_test(arena, root, point);
+    let mut fallback: Option<(String, NodeId)> = None;
+    while let Some(id) = cursor {
+        let node = arena.get(id)?;
+        if let Some(label) = node.label.as_deref() {
+            if is_interactive(node) {
+                return Some((label.to_owned(), id));
+            }
+            if fallback.is_none() {
+                fallback = Some((label.to_owned(), id));
+            }
+        }
+        cursor = node.parent;
+    }
+    fallback
+}
 
 /// Finds the topmost visible node containing `point` (back-to-front paint order).
 #[must_use]
@@ -172,6 +226,58 @@ mod tests {
             arena.get(root).map(|n| n.bounds),
             Some(Rect::new(0.0, 0.0, 400.0, 40.0))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn labelled_hits_prefer_interactive_ancestors() -> Result<(), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                height: Some(100.0),
+                width: Some(200.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let title = arena.insert(Node {
+            label: Some("Card title".to_owned()),
+            text: Some("Card title".to_owned()),
+            layout: LayoutStyle {
+                height: Some(20.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let action = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            label: Some("Action".to_owned()),
+            layout: LayoutStyle {
+                height: Some(30.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        arena.append_child(root, title)?;
+        arena.append_child(root, action)?;
+
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(200.0, 100.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        // Inner text is not a control, so hover tracking ignores it.
+        assert_eq!(hit_interactive(&arena, Point::new(20.0, 10.0)), None);
+        assert_eq!(
+            hit_label(&arena, Point::new(20.0, 10.0)).map(|(label, _)| label),
+            Some("Card title".to_owned()),
+            "a press on card text still finds its owner"
+        );
+        assert_eq!(
+            hit_interactive(&arena, Point::new(20.0, 30.0)).map(|(label, _)| label),
+            Some("Action".to_owned())
+        );
+        assert_eq!(hit_label(&arena, Point::new(20.0, 95.0)), None);
         Ok(())
     }
 }

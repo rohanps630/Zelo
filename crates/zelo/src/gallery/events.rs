@@ -1,189 +1,85 @@
 //! Gallery event handling: hover, press, focus, clicks, scrolling, and typing.
+//!
+//! Hover and press are tracked by the runtime, so this module only resolves what
+//! a press *means*: it never keeps its own hover snapshot.
 
-use zelo_core::{Key, SemanticRole, focus_next, focus_prev, set_focus};
+use zelo_core::{Key, SemanticRole};
+use zelo_kit::OverlayKind;
 
 use crate::app::{AppEvent, Cx, Update};
 
-use super::Gallery;
+use super::{AREA_HINT, Gallery};
 
 impl Gallery {
     pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
         match event.clone() {
-            AppEvent::KeyDown { key } if key.key == Key::Escape => {
-                if self.overlays.handle_escape() {
-                    if self.dialog_open {
-                        self.dialog_open = false;
-                    } else if self.select_open {
-                        self.select_open = false;
-                    } else {
-                        self.toast_message = None;
-                    }
-                    return Update::Rebuild;
-                }
-                Update::None
-            }
+            AppEvent::KeyDown { key } if key.key == Key::Escape => self.dismiss_top_overlay(),
             AppEvent::KeyDown { key } if key.key == Key::Tab => {
                 let scope = if self.dialog_open {
                     cx.arena
                         .iter()
                         .find(|(_, node)| node.visible && node.role == SemanticRole::Dialog)
                         .map(|(id, _)| id)
-                        .or_else(|| cx.arena.root())
                 } else {
                     cx.arena.root()
                 };
-                if let Some(root) = scope {
-                    let current = cx.arena.focused();
-                    let next = if key.modifiers.shift {
-                        focus_prev(cx.arena, root, current).ok().flatten()
-                    } else {
-                        focus_next(cx.arena, root, current).ok().flatten()
-                    };
-                    self.focused_input = next.and_then(|id| {
-                        let node = cx.arena.get(id)?;
-                        (node.role == SemanticRole::TextInput)
-                            .then(|| node.label.as_deref() == Some("Write something longer…"))
-                    });
-                }
+                let next = cx.advance_focus(scope, key.modifiers.shift);
+                self.focused_input = next.and_then(|id| {
+                    let node = cx.arena.get(id)?;
+                    (node.role == SemanticRole::TextInput)
+                        .then(|| node.label.as_deref() == Some(AREA_HINT))
+                });
                 Update::Rebuild
             }
             AppEvent::KeyDown { key }
                 if matches!(key.key, Key::Enter | Key::Space) && self.focused_input.is_none() =>
             {
-                if let Some(label) = cx.focused_label.as_deref() {
-                    self.activate(label)
-                } else {
-                    Update::None
+                match cx.focused_label.clone() {
+                    Some(label) => {
+                        if label == "Menu"
+                            && let Some(bounds) = cx.bounds_of(&label)
+                        {
+                            self.menu_anchor = bounds;
+                        } else if matches!(label.as_str(), "Select" | "Choose…")
+                            && let Some(bounds) = cx.bounds_of(&label)
+                        {
+                            self.select_anchor = bounds;
+                        }
+                        self.activate(&label)
+                    }
+                    None => Update::None,
                 }
             }
-            AppEvent::PointerDown { position, .. } => {
-                // The pressed fill is resolved before the click so the rebuild
-                // that follows already paints the pressed state.
-                self.pressed_label = Self::hover_label(cx.arena, position);
-                if self.dialog_open {
-                    if let Some((label, node)) = Self::label_of(cx.arena, position) {
-                        let is_dialog = cx
-                            .arena
-                            .get(node)
-                            .is_some_and(|n| n.role == SemanticRole::Dialog);
-                        return if is_dialog {
-                            self.dialog_open = false;
-                            self.overlays.close_top();
-                            Update::Rebuild
-                        } else {
-                            self.activate(&label)
-                        };
-                    }
-                    // A press on the scrim dismisses the dialog.
-                    self.dialog_open = false;
-                    self.overlays.close_top();
-                    return Update::Rebuild;
-                }
-
-                if let Some((label, node)) = Self::label_of(cx.arena, position) {
-                    if self.select_open
-                        && !matches!(
-                            label.as_str(),
-                            "Select" | "Choose…" | "Option A" | "Option B" | "Option C"
-                        )
-                    {
-                        self.select_open = false;
-                        self.overlays.close_top();
-                    }
-                    let is_text_input = cx
-                        .arena
-                        .get(node)
-                        .is_some_and(|n| n.role == SemanticRole::TextInput);
-                    self.focused_input =
-                        is_text_input.then(|| label.as_str() == "Write something longer…");
-                    if label == "Slider"
-                        && let Some(bounds) = cx.arena.get(node).map(|node| node.bounds)
-                    {
-                        self.dragging_slider = true;
-                        self.slider_bounds = bounds;
-                        let inner = (bounds.width - 16.0).max(1.0);
-                        let ratio = ((position.x - bounds.x - 8.0) / inner).clamp(0.0, 1.0);
-                        self.slider = ratio;
-                        self.progress = ratio;
-                        let _ = set_focus(cx.arena, Some(node));
-                        return Update::Rebuild;
-                    }
-                    if matches!(label.as_str(), "Select" | "Choose…")
-                        && let Some(bounds) = cx.arena.get(node).map(|node| node.bounds)
-                    {
-                        self.select_anchor = bounds;
-                    }
-                    let _ = set_focus(cx.arena, Some(node));
-                    let update = self.activate(&label);
-                    if update == Update::None {
-                        return Update::Rebuild;
-                    }
-                    return update;
-                }
-
-                self.focused_input = None;
-                if self.select_open {
-                    self.select_open = false;
-                    self.overlays.close_top();
-                    return Update::Rebuild;
-                }
-                // A press on empty space drops focus, so no ring is left behind.
-                let had_focus = cx.arena.focused().is_some();
-                let _ = set_focus(cx.arena, None);
-                if had_focus {
-                    Update::Rebuild
-                } else {
-                    Update::None
-                }
-            }
-            AppEvent::PointerMoved(position) => {
-                if self.dragging_slider && !self.slider_bounds.is_empty() {
-                    let inner = (self.slider_bounds.width - 16.0).max(1.0);
-                    let ratio = ((position.x - self.slider_bounds.x - 8.0) / inner).clamp(0.0, 1.0);
-                    if (ratio - self.slider).abs() > 0.002 {
-                        self.slider = ratio;
-                        self.progress = ratio;
-                        return Update::Rebuild;
-                    }
-                    return Update::None;
-                }
-                // Hovering rebuilds only when the hovered control actually
-                // changes, never on every pixel of pointer movement.
-                let hovered = Self::hover_label(cx.arena, position);
-                if hovered == self.hovered_label {
-                    return Update::None;
-                }
-                self.hovered_label = hovered;
-                Update::Rebuild
-            }
+            AppEvent::PointerDown { position, .. } => self.press_at(position, cx),
+            AppEvent::PointerMoved(position) => self.move_to(position, cx),
             AppEvent::PointerUp { .. } => {
                 self.dragging_slider = false;
-                if self.pressed_label.take().is_some() {
-                    Update::Rebuild
-                } else {
-                    Update::None
-                }
+                self.input.pointer_up();
+                self.area.pointer_up();
+                Update::None
             }
             AppEvent::FocusChanged(false) => {
                 self.dragging_slider = false;
-                let changed =
-                    self.hovered_label.take().is_some() | self.pressed_label.take().is_some();
-                if changed {
-                    Update::Rebuild
-                } else {
-                    Update::None
-                }
+                self.input.pointer_up();
+                self.area.pointer_up();
+                Update::None
             }
             AppEvent::Resized { .. } => {
-                if self.select_open {
+                self.tooltip_visible = false;
+                if self.select_open || self.menu_open {
                     self.select_open = false;
-                    self.overlays.close_top();
+                    self.menu_open = false;
+                    self.overlays.close_all();
                     Update::Rebuild
                 } else {
                     Update::None
                 }
             }
-            AppEvent::Scroll { delta_y, .. } => self.scroll_list(delta_y),
+            AppEvent::Scroll { delta_y, .. } => match self.tab {
+                2 => self.scroll_list(delta_y),
+                1 => self.scroll_containers(delta_y, cx),
+                _ => Update::None,
+            },
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } | AppEvent::KeyDown { .. } => {
                 self.type_into_focus(&event, cx)
             }
@@ -191,11 +87,201 @@ impl Gallery {
         }
     }
 
+    /// Closes the top-most overlay, mirroring it back onto the gallery's own flags.
+    fn dismiss_top_overlay(&mut self) -> Update {
+        let kind = self.overlays.top_kind();
+        if !self.overlays.handle_escape() {
+            return Update::None;
+        }
+        match kind {
+            Some(OverlayKind::Dialog) => self.dialog_open = false,
+            Some(OverlayKind::Menu) => {
+                self.select_open = false;
+                self.menu_open = false;
+            }
+            Some(OverlayKind::Toast) | None => self.toast_message = None,
+        }
+        Update::Rebuild
+    }
+
+    fn press_at(&mut self, position: zelo_core::Point, cx: &mut Cx<'_>) -> Update {
+        self.last_pointer = position;
+        // Any press dismisses the command menu; a press on a command still runs it.
+        if self.menu_open {
+            self.menu_open = false;
+            self.overlays.close_top();
+            let on_command = cx
+                .hit_label(position)
+                .is_some_and(|(label, _)| Self::is_menu_command(&label));
+            if !on_command {
+                return Update::Rebuild;
+            }
+        }
+
+        if self.dialog_open {
+            let Some((label, node)) = cx.hit_label(position) else {
+                // A press on the scrim dismisses the dialog.
+                self.dialog_open = false;
+                self.overlays.close_top();
+                return Update::Rebuild;
+            };
+            let is_dialog = cx
+                .arena
+                .get(node)
+                .is_some_and(|target| target.role == SemanticRole::Dialog);
+            if is_dialog {
+                self.dialog_open = false;
+                self.overlays.close_top();
+                return Update::Rebuild;
+            }
+            return self.activate(&label);
+        }
+
+        let Some((label, node)) = cx.hit_label(position) else {
+            self.focused_input = None;
+            if self.select_open {
+                self.select_open = false;
+                self.overlays.close_top();
+                return Update::Rebuild;
+            }
+            // A press on empty space drops focus, so no ring is left behind.
+            let had_focus = cx.focused_label.is_some();
+            cx.focus_node(None);
+            return if had_focus {
+                Update::Rebuild
+            } else {
+                Update::None
+            };
+        };
+
+        if self.select_open
+            && !matches!(
+                label.as_str(),
+                "Select" | "Choose…" | "Option A" | "Option B" | "Option C"
+            )
+        {
+            self.select_open = false;
+            self.overlays.close_top();
+        }
+
+        let role = cx.arena.get(node).map(|target| target.role);
+        let is_text_input = role == Some(SemanticRole::TextInput);
+        self.focused_input = is_text_input.then(|| label == AREA_HINT);
+        if is_text_input {
+            if let Some(index) = cx.hit_test_text(node, position) {
+                let clicks = cx.clicks;
+                let edit = if label == AREA_HINT {
+                    &mut self.area
+                } else {
+                    &mut self.input
+                };
+                edit.pointer_down(index, clicks);
+            }
+            cx.focus_node(Some(node));
+            return Update::Rebuild;
+        }
+
+        let bounds = cx.arena.get(node).map(|target| target.bounds);
+        if label == "Slider"
+            && let Some(bounds) = bounds
+        {
+            self.dragging_slider = true;
+            self.slider_bounds = bounds;
+            self.slider = slider_ratio(bounds, position);
+            self.progress = self.slider;
+            cx.focus_node(Some(node));
+            return Update::Rebuild;
+        }
+        if matches!(label.as_str(), "Select" | "Choose…" | "Menu")
+            && let Some(bounds) = bounds
+        {
+            if label == "Menu" {
+                self.menu_anchor = bounds;
+            } else {
+                self.select_anchor = bounds;
+            }
+        }
+        cx.focus_node(Some(node));
+        let update = self.activate(&label);
+        if update == Update::None {
+            return Update::Rebuild;
+        }
+        update
+    }
+
+    fn move_to(&mut self, position: zelo_core::Point, cx: &mut Cx<'_>) -> Update {
+        self.last_pointer = position;
+        if self.dragging_slider && !self.slider_bounds.is_empty() {
+            let ratio = slider_ratio(self.slider_bounds, position);
+            if (ratio - self.slider).abs() > 0.002 {
+                self.slider = ratio;
+                self.progress = ratio;
+                return Update::Rebuild;
+            }
+            return Update::None;
+        }
+
+        // Only shape/hit-test text while actively drag-selecting (never on hover).
+        let dragging_text = cx.arena.focused().and_then(|focused| {
+            let node = cx.arena.get(focused)?;
+            if node.role != SemanticRole::TextInput {
+                return None;
+            }
+            let multiline = node.label.as_deref() == Some(AREA_HINT);
+            let dragging = if multiline {
+                self.area.is_dragging()
+            } else {
+                self.input.is_dragging()
+            };
+            dragging.then_some((focused, multiline))
+        });
+        if let Some((focused, multiline)) = dragging_text
+            && let Some(index) = cx.hit_test_text(focused, position)
+        {
+            let edit = if multiline {
+                &mut self.area
+            } else {
+                &mut self.input
+            };
+            if edit.pointer_drag(index) {
+                return Update::Rebuild;
+            }
+        }
+
+        // The CPU badge is a label, not a control, so its hint is resolved here;
+        // hovering a real control is already tracked by the runtime.
+        let over_badge = cx
+            .hit_label(position)
+            .is_some_and(|(label, _)| label == "CPU");
+        if over_badge && let Some(anchor) = cx.bounds_of("CPU") {
+            self.tooltip_anchor = anchor;
+        }
+        if over_badge != self.tooltip_visible {
+            self.tooltip_visible = over_badge;
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+
+    fn scroll_containers(&mut self, delta: f32, cx: &Cx<'_>) -> Update {
+        let over_scroller = cx
+            .bounds_of("Scroll view box")
+            .is_some_and(|bounds| bounds.contains(self.last_pointer))
+            || cx
+                .hovered_label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Scrolled row"));
+        if !over_scroller || !self.scroll.scroll_by(delta) {
+            return Update::None;
+        }
+        Update::Rebuild
+    }
+
     fn type_into_focus(&mut self, event: &AppEvent, cx: &mut Cx<'_>) -> Update {
         let arena_focus = cx.arena.focused().and_then(|focus| {
             let node = cx.arena.get(focus)?;
             if node.role == SemanticRole::TextInput {
-                Some(node.label.as_deref() == Some("Write something longer…"))
+                Some(node.label.as_deref() == Some(AREA_HINT))
             } else {
                 None
             }
@@ -213,16 +299,45 @@ impl Gallery {
             AppEvent::Text(text) => edit.insert(text),
             AppEvent::ImePreedit { cursor } => edit.set_preedit(None, *cursor),
             AppEvent::KeyDown { key } if key.key == Key::Enter && multiline => edit.insert("\n"),
-            AppEvent::KeyDown { key } if key.key == Key::Backspace => edit.backspace(),
+            AppEvent::KeyDown { key } if key.key == Key::Enter => return Update::None,
+            AppEvent::KeyDown { key } if key.key == Key::Backspace => {
+                if key.modifiers.alt || key.modifiers.ctrl {
+                    edit.delete_word_backward();
+                } else {
+                    edit.backspace();
+                }
+            }
             AppEvent::KeyDown { key } if key.key == Key::Delete => edit.delete_forward(),
             AppEvent::KeyDown { key } if key.key == Key::ArrowLeft => {
-                edit.move_left(key.modifiers.shift);
+                if key.modifiers.meta {
+                    edit.move_line_start(key.modifiers.shift);
+                } else if key.modifiers.alt || key.modifiers.ctrl {
+                    edit.move_word_left(key.modifiers.shift);
+                } else {
+                    edit.move_left(key.modifiers.shift);
+                }
             }
             AppEvent::KeyDown { key } if key.key == Key::ArrowRight => {
-                edit.move_right(key.modifiers.shift);
+                if key.modifiers.meta {
+                    edit.move_line_end(key.modifiers.shift);
+                } else if key.modifiers.alt || key.modifiers.ctrl {
+                    edit.move_word_right(key.modifiers.shift);
+                } else {
+                    edit.move_right(key.modifiers.shift);
+                }
             }
-            AppEvent::KeyDown { key } if key.key == Key::Home => edit.move_line_start(false),
-            AppEvent::KeyDown { key } if key.key == Key::End => edit.move_line_end(false),
+            AppEvent::KeyDown { key } if key.key == Key::ArrowUp && multiline => {
+                edit.move_line_up(key.modifiers.shift);
+            }
+            AppEvent::KeyDown { key } if key.key == Key::ArrowDown && multiline => {
+                edit.move_line_down(key.modifiers.shift);
+            }
+            AppEvent::KeyDown { key } if key.key == Key::Home => {
+                edit.move_line_start(key.modifiers.shift);
+            }
+            AppEvent::KeyDown { key } if key.key == Key::End => {
+                edit.move_line_end(key.modifiers.shift);
+            }
             AppEvent::KeyDown { key }
                 if key.key == Key::Character('a') && (key.modifiers.meta || key.modifiers.ctrl) =>
             {
@@ -268,4 +383,10 @@ impl Gallery {
         }
         Update::Rebuild
     }
+}
+
+/// Slider value under `position`, using the same 8px thumb inset as the widget.
+fn slider_ratio(bounds: zelo_core::Rect, position: zelo_core::Point) -> f32 {
+    let inner = (bounds.width - 16.0).max(1.0);
+    ((position.x - bounds.x - 8.0) / inner).clamp(0.0, 1.0)
 }

@@ -1,0 +1,95 @@
+//! Painted input element: recessed well, focus ring, and IME caret geometry.
+
+use zelo_core::{
+    Arena, Color, Edges, NodeId, Overflow, PhaseError, Rect, SemanticRole, TextAlign, caret_rect,
+};
+
+use crate::{El, InteractionState, Theme};
+
+use super::TextEdit;
+
+/// Padding of the input well, in logical pixels.
+const PADDING: Edges = Edges::xy(10.0, 8.0);
+
+impl TextEdit {
+    /// Approximate IME/caret rect in logical pixels, relative to `bounds`.
+    #[must_use]
+    pub fn ime_caret_rect(&self, bounds: Rect) -> Rect {
+        caret_rect(&self.text, self.cursor, bounds, self.font_size, PADDING)
+    }
+
+    /// Builds the input element for this edit state (unfocused visual style).
+    #[must_use]
+    pub fn view(&self, theme: &Theme) -> El {
+        self.view_state(theme, InteractionState::IDLE)
+    }
+
+    /// Builds the input element with an accent focus ring.
+    #[must_use]
+    pub fn view_focused(&self, theme: &Theme, focused: bool) -> El {
+        let state = if focused {
+            InteractionState::IDLE.focus()
+        } else {
+            InteractionState::IDLE
+        };
+        self.view_state(theme, state)
+    }
+
+    /// Builds the input element in `state`: recessed well, hairline border, and a
+    /// crisp 2px accent ring while focused.
+    ///
+    /// The well clips its own text, so a long value or a wide composition is
+    /// scrolled out of sight instead of painting over the surrounding card.
+    #[must_use]
+    pub fn view_state(&self, theme: &Theme, state: InteractionState) -> El {
+        let placeholder = self.is_placeholder();
+        let color: Color = if placeholder {
+            theme.text_muted
+        } else {
+            theme.text
+        };
+        let height = if self.multiline { 96.0 } else { 34.0 };
+        let (border_w, border_color) = if state.is_focused() {
+            (2.0, theme.focus_ring)
+        } else if state.is_hovered() {
+            (1.0, theme.border_strong)
+        } else {
+            (1.0, theme.border)
+        };
+        let fill = if !state.is_enabled() {
+            theme.surface
+        } else {
+            theme.input_bg
+        };
+        let focused = state.is_focused();
+        let selection_or_caret = self.paint_selection().or_else(|| {
+            focused.then(|| {
+                let pos = if placeholder { 0 } else { self.cursor };
+                (pos, pos)
+            })
+        });
+        El::new()
+            .role(SemanticRole::TextInput)
+            .focusable(true)
+            .focused(focused)
+            .label(self.placeholder.clone())
+            .text_align(TextAlign::Start)
+            .text_wrap(self.multiline)
+            .center_vertical(!self.multiline)
+            .font_size(self.font_size)
+            .bg(fill)
+            .fg(color)
+            .border(border_w, border_color)
+            .radius(theme.radius_sm)
+            .overflow(Overflow::Hidden)
+            .px(PADDING.left, PADDING.top)
+            .h(height)
+            .selection(selection_or_caret)
+            .text_display(self.display_text())
+    }
+
+    /// Mounts the input element into `arena`, returning its node id.
+    pub fn mount(&self, arena: &mut Arena, theme: &Theme) -> Result<NodeId, PhaseError> {
+        self.view(theme).mount(arena)
+    }
+}

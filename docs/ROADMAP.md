@@ -45,3 +45,11 @@
 - [x] Exhaustive headless gallery tests (`crates/zelo/tests/gallery_headless.rs`) driving the real runtime across themes and DPRs
 - [x] `zelo check` matrix sweep (dark/light x 1x/1.5x/2x, optional `--png-dir`) and `zelo doctor`
 - [ ] Automated perf regression suite, layout/editor fuzzing, opt-in native macOS/Win32 window adapters, `crates.io` publish
+
+## Phase 7 — v0.2.0 Ergonomics & Real-App Readiness
+- [x] Runtime-owned interaction: `Runtime` resolves `hovered_label`/`pressed_label`/click count, and `Cx::state_of`, `Cx::hit_label`, `Cx::bounds_of`, `Cx::focus_node`, `Cx::advance_focus` replace per-app `ControlStates`, `label_of`, and `hover_label` boilerplate
+- [x] Desktop-grade `TextEdit`: `TextEngine::hit_test_index` click-to-place caret, drag-to-select, double-click word select, Option+Arrow word jumps, Option+Backspace word deletion, multiline ArrowUp/ArrowDown, and clipped (`overflow: hidden`) wells
+- [x] Native IME anchoring: `PlatformApp::ime_cursor_area` re-applied whenever focus or layout changes
+- [x] `ScrollState` + `scroll_view_stateful` with a proportional overlay scrollbar; the gallery's Containers card really scrolls
+- [x] `Divider`, `Tooltip`, and `Menu` primitives (shortcut hints, group dividers, destructive/disabled rows, `shadow_md`)
+- [x] Exit gate: `./run check` green and `zelo check --png-dir …` reports `status: ok` with `violations: 0` across dark/light x 1x/1.5x/2x

@@ -1,0 +1,145 @@
+//! Borrowed view context: interaction state, hit-testing, focus, and text hits.
+//!
+//! Apps read hover, press, and focus from the runtime-owned snapshot instead of
+//! tracking control states themselves, so a control's visuals stay
+//! `cx.state_of("Primary")` rather than a hand-written state struct.
+
+use zelo_core::{
+    Arena, EntityStore, Keymap, NodeId, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next,
+    focus_prev, hit_interactive, hit_label, set_focus,
+};
+use zelo_kit::InteractionState;
+use zelo_platform::Clipboard;
+
+/// Borrowed access to the retained state available while building a view.
+pub struct Cx<'a> {
+    pub arena: &'a mut Arena,
+    pub entities: &'a mut EntityStore,
+    pub keymap: &'a mut Keymap,
+    pub clipboard: &'a mut Clipboard,
+    /// Renderer-owned text hit tester, or [`None`] when the runtime has none.
+    pub text: Option<&'a mut dyn TextHitTest>,
+    /// Label of the element that held keyboard focus when this frame started.
+    ///
+    /// Views use it to draw focus rings without tracking focus themselves.
+    pub focused_label: Option<String>,
+    /// Label of the interactive control under the pointer (runtime-owned).
+    pub hovered_label: Option<String>,
+    /// Label of the interactive control the pointer pressed (runtime-owned).
+    pub pressed_label: Option<String>,
+    /// Click count of the current press: `2` is a double click.
+    pub clicks: u32,
+    pub viewport: Size,
+    pub scale_factor: f32,
+}
+
+impl std::fmt::Debug for Cx<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cx")
+            .field("focused_label", &self.focused_label)
+            .field("hovered_label", &self.hovered_label)
+            .field("pressed_label", &self.pressed_label)
+            .field("clicks", &self.clicks)
+            .field("viewport", &self.viewport)
+            .field("scale_factor", &self.scale_factor)
+            .finish()
+    }
+}
+
+impl Cx<'_> {
+    /// Pointer position in logical pixels is owned by the app; this reports the viewport size.
+    #[must_use]
+    pub fn viewport_rect(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.viewport.width, self.viewport.height)
+    }
+
+    /// Hover, press, and focus state of the control labelled `label`.
+    ///
+    /// One call replaces the per-app `ControlStates` struct every gallery-style
+    /// app used to hand-write, and the returned state is exactly what widgets
+    /// render from.
+    #[must_use]
+    pub fn state_of(&self, label: &str) -> InteractionState {
+        let mut state = InteractionState::IDLE;
+        if self.hovered_label.as_deref() == Some(label) {
+            state = state.hover();
+        }
+        if self.pressed_label.as_deref() == Some(label) {
+            state = state.press();
+        }
+        if self.focused_label.as_deref() == Some(label) {
+            state = state.focus();
+        }
+        state
+    }
+
+    /// Nearest labelled node under `point`, preferring an interactive ancestor.
+    #[must_use]
+    pub fn hit_label(&self, point: Point) -> Option<(String, NodeId)> {
+        hit_label(self.arena, point)
+    }
+
+    /// Label of the interactive control under `point`, if any.
+    #[must_use]
+    pub fn hover_label(&self, point: Point) -> Option<String> {
+        hit_interactive(self.arena, point).map(|(label, _)| label)
+    }
+
+    /// Bounds of the first visible node carrying `label`.
+    #[must_use]
+    pub fn bounds_of(&self, label: &str) -> Option<Rect> {
+        self.arena
+            .iter()
+            .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+            .map(|(_, node)| node.bounds)
+    }
+
+    /// Moves keyboard focus to `target`, clearing every other focused node.
+    pub fn focus_node(&mut self, target: Option<NodeId>) {
+        let _ = set_focus(self.arena, target);
+    }
+
+    /// Advances focus inside `scope` (the viewport root by default).
+    ///
+    /// A reverse step walks backwards, so a view never writes its own
+    /// `Tab`/`Shift+Tab` traversal.
+    pub fn advance_focus(&mut self, scope: Option<NodeId>, reverse: bool) -> Option<NodeId> {
+        let current = self.arena.focused();
+        let scope = scope.or_else(|| self.arena.root())?;
+        let next = if reverse {
+            focus_prev(self.arena, scope, current)
+        } else {
+            focus_next(self.arena, scope, current)
+        };
+        next.ok().flatten()
+    }
+
+    /// Maps `point` onto the character index inside `node`'s shaped text.
+    ///
+    /// Clicking anywhere in a single-line input or a multi-line textarea places
+    /// the caret on the exact character under the pointer; a point past the well
+    /// clamps to its edge so a drag keeps extending the selection.
+    pub fn hit_test_text(&mut self, node: NodeId, point: Point) -> Option<usize> {
+        let target = self.arena.get(node)?;
+        let text = target.text.as_deref()?;
+        let bounds = target.bounds;
+        if text.is_empty() || bounds.is_empty() {
+            return None;
+        }
+        let font_size = target.font_size;
+        let weight = target.font_weight;
+        let padding = target.layout.padding;
+        let origin = Point::new(bounds.x + padding.left, bounds.y + padding.top);
+        let max_width = (bounds.width - padding.horizontal()).max(1.0);
+        let clamped = Point::new(
+            point.x.clamp(origin.x, origin.x + max_width),
+            point.y.clamp(origin.y, bounds.bottom()),
+        );
+        let request = TextHitRequest::new(text, font_size, origin, clamped)
+            .weight(weight)
+            .max_width(target.wrap.then_some(max_width))
+            .dpr(self.scale_factor);
+        let hit = self.text.as_mut()?.hit_test_index(&request);
+        Some(hit.min(text.len()))
+    }
+}

@@ -1,9 +1,17 @@
 //! Grapheme-safe text editing model behind single-line and multi-line inputs.
+//!
+//! Editing is pure model state: caret and selection maths live here, word and
+//! line navigation in [`words`], pointer placement in [`pointer`], and the
+//! painted input element plus IME caret geometry in [`view`].
 
-use zelo_core::{Arena, Color, Edges, NodeId, PhaseError, Rect, SemanticRole, TextAlign};
+mod pointer;
+mod view;
+mod words;
+
+#[cfg(test)]
+mod tests;
 
 use crate::grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
-use crate::{El, InteractionState, Theme};
 
 /// One undo step: text plus cursor and selection anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +36,8 @@ pub struct TextEdit {
     preedit: Option<String>,
     preedit_cursor: Option<(usize, usize)>,
     font_size: f32,
+    /// A press started a selection that pointer movement keeps extending.
+    dragging: bool,
 }
 
 impl TextEdit {
@@ -45,6 +55,7 @@ impl TextEdit {
             preedit: None,
             preedit_cursor: None,
             font_size: 14.0,
+            dragging: false,
         }
     }
 
@@ -125,6 +136,7 @@ impl TextEdit {
         self.redo.clear();
         self.preedit = None;
         self.preedit_cursor = None;
+        self.dragging = false;
     }
 
     /// Places the caret at `index`, snapped to a grapheme boundary.
@@ -362,97 +374,4 @@ impl TextEdit {
         }
         self.selection()
     }
-
-    /// Approximate IME/caret rect in logical pixels, relative to `bounds`.
-    #[must_use]
-    pub fn ime_caret_rect(&self, bounds: Rect) -> Rect {
-        let padding = Edges::xy(10.0, 8.0);
-        let advance = self.font_size * 0.55;
-        let line_start = self.text[..self.cursor.min(self.text.len())]
-            .rfind('\n')
-            .map_or(0, |index| index + 1);
-        let column = self.text[line_start..self.cursor.min(self.text.len())]
-            .chars()
-            .count() as f32;
-        let line = self.text[..line_start].matches('\n').count() as f32;
-        Rect::new(
-            bounds.x + padding.left + column * advance,
-            bounds.y + padding.top + line * self.font_size * 1.32,
-            2.0,
-            self.font_size * 1.32,
-        )
-    }
-
-    /// Builds the input element for this edit state (unfocused visual style).
-    #[must_use]
-    pub fn view(&self, theme: &Theme) -> El {
-        self.view_state(theme, InteractionState::IDLE)
-    }
-
-    /// Builds the input element with an accent focus ring.
-    #[must_use]
-    pub fn view_focused(&self, theme: &Theme, focused: bool) -> El {
-        let state = if focused {
-            InteractionState::IDLE.focus()
-        } else {
-            InteractionState::IDLE
-        };
-        self.view_state(theme, state)
-    }
-
-    /// Builds the input element in `state`: recessed well, hairline border, and a
-    /// crisp 2px accent ring while focused.
-    #[must_use]
-    pub fn view_state(&self, theme: &Theme, state: InteractionState) -> El {
-        let placeholder = self.is_placeholder();
-        let color: Color = if placeholder {
-            theme.text_muted
-        } else {
-            theme.text
-        };
-        let height = if self.multiline { 96.0 } else { 34.0 };
-        let (border_w, border_color) = if state.is_focused() {
-            (2.0, theme.focus_ring)
-        } else if state.is_hovered() {
-            (1.0, theme.border_strong)
-        } else {
-            (1.0, theme.border)
-        };
-        let fill = if !state.is_enabled() {
-            theme.surface
-        } else {
-            theme.input_bg
-        };
-        let focused = state.is_focused();
-        let selection_or_caret = self.paint_selection().or_else(|| {
-            focused.then(|| {
-                let pos = if placeholder { 0 } else { self.cursor };
-                (pos, pos)
-            })
-        });
-        El::new()
-            .role(SemanticRole::TextInput)
-            .focusable(true)
-            .focused(focused)
-            .label(self.placeholder.clone())
-            .text_align(TextAlign::Start)
-            .center_vertical(!self.multiline)
-            .font_size(self.font_size)
-            .bg(fill)
-            .fg(color)
-            .border(border_w, border_color)
-            .radius(theme.radius_sm)
-            .px(10.0, 8.0)
-            .h(height)
-            .selection(selection_or_caret)
-            .text_display(self.display_text())
-    }
-
-    /// Mounts the input element into `arena`, returning its node id.
-    pub fn mount(&self, arena: &mut Arena, theme: &Theme) -> Result<NodeId, PhaseError> {
-        self.view(theme).mount(arena)
-    }
 }
-
-#[cfg(test)]
-mod tests;
