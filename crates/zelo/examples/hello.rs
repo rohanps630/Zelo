@@ -160,6 +160,7 @@ impl App for HelloApp {
 
 fn main() -> ExitCode {
     let options = WindowOptions {
+        menu_bar: None,
         title: "Zelo \u{2014} Hello".to_owned(),
         size: Size::new(760.0, 420.0),
     };

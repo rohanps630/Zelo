@@ -9,6 +9,9 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[features]
+menu-bar = ["dep:muda"]
+
 [dependencies]
 accesskit.workspace = true
 thiserror.workspace = true
@@ -18,6 +21,7 @@ zelo-core.workspace = true
 # `zelo-web` provides its own canvas presenter and in-memory clipboard.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit_winit.workspace = true
+muda = { version = "0.20", optional = true }
 arboard.workspace = true
 rfd.workspace = true
 softbuffer.workspace = true

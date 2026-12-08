@@ -87,6 +87,8 @@ struct WinitRunner<A: PlatformApp> {
     access: Option<Adapter>,
     bridge: Arc<AccessBridge>,
     fatal_error: Option<PlatformError>,
+    #[cfg(feature = "menu-bar")]
+    menu: Option<muda::Menu>,
 }
 
 impl<A: PlatformApp> WinitRunner<A> {
@@ -106,6 +108,22 @@ impl<A: PlatformApp> WinitRunner<A> {
         if active.live_resize {
             active.live_resize = false;
             let _ = self.app.on_event(PlatformEvent::LiveResizeChanged(false));
+        }
+    }
+
+    /// Routes queued native menu clicks into typed app actions.
+    #[cfg(feature = "menu-bar")]
+    fn drain_menu_actions(&mut self) {
+        let Some(spec) = self.options.menu_bar.clone() else {
+            return;
+        };
+        let actions = crate::menu_bar::drain_menu_events(&spec);
+        let mut redraw = false;
+        for action in actions {
+            redraw |= self.app.on_menu_action(action);
+        }
+        if redraw && let Some(active) = self.active.as_mut() {
+            active.request_redraw();
         }
     }
 
@@ -192,6 +210,14 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             size: logical,
             scale_factor: scale,
         });
+
+        #[cfg(feature = "menu-bar")]
+        if let Some(spec) = &self.options.menu_bar
+            && let Some(menu) = crate::menu_bar::build_menu(spec)
+        {
+            crate::menu_bar::init_platform(&menu, &window);
+            self.menu = Some(menu);
+        }
 
         window.request_redraw();
         self.active = Some(ActiveWindow {
@@ -422,6 +448,8 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         {
             active.request_redraw();
         }
+        #[cfg(feature = "menu-bar")]
+        self.drain_menu_actions();
     }
 }
 
@@ -446,6 +474,8 @@ pub fn run_winit_app<A: PlatformApp>(
         access: None,
         bridge: AccessBridge::new(),
         fatal_error: None,
+        #[cfg(feature = "menu-bar")]
+        menu: None,
     };
 
     event_loop

@@ -141,6 +141,11 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
         ))
     }
 
+    fn on_menu_action(&mut self, action: zelo_core::ActionId) -> bool {
+        let update = self.dispatch_action(action);
+        self.apply(update)
+    }
+
     fn on_access_action(&mut self, request: ActionRequest) -> bool {
         let target = NodeId::from_raw(request.target_node.0);
         match request.action {

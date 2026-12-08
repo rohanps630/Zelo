@@ -107,3 +107,5 @@
 - [x] `GpuRenderer` + `WgpuPresenter` with WGSL SDF shaders and cached-mask text/path/icon textures
 - [x] `zelo::run_gpu` with automatic CPU fallback when no adapter is present
 - [x] Headless offscreen readback parity test vs `CpuRenderer` within tolerance
+- [x] Opt-in `muda` native menu bar (`menu-bar` feature) via `MenuBarSpec` on `WindowOptions`, clicks routed to `App::on_action`
+- [x] `cargo deny check advisories bans licenses sources` green locally (cargo-deny 0.22.3); `deny.toml` allow-list updated for the GPU/menu stacks

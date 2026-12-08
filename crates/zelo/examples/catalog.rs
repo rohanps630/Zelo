@@ -16,6 +16,7 @@ use zelo::prelude::Size;
 
 fn main() -> ExitCode {
     let options = WindowOptions {
+        menu_bar: None,
         title: "Zelo Catalog".to_owned(),
         size: Size::new(1100.0, 740.0),
     };

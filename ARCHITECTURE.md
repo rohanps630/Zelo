@@ -23,7 +23,10 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
   (`skrifa` → `zeno`), analytic SDF elevation shadows, rounded clip coverage, and the
   `softbuffer` presenter.
 - `zelo-platform` — narrow `PlatformWindow`/`PlatformApp` traits (the `winit` adapter,
-  IME anchor area, clipboard, dialogs, and `accesskit_winit` live here only).
+  IME anchor area, clipboard, dialogs, and `accesskit_winit` live here only). The
+  `softbuffer` presenter sits behind a narrow `Presenter` trait; the native menu
+  bar (`muda`) is an opt-in `menu-bar` feature driven by a declarative
+  `MenuBarSpec` on `WindowOptions`.
 - `zelo-harness` — deterministic virtual-clock runner, `wait_until_quiescent()`, the
   scripted `Agent`, the JSON geometry-invariant checker (`ZeroSizedVisible`,
   `OffscreenFocus`, `OverlappingInteractiveTargets`, `ClippedByParent`, `LowContrast`),

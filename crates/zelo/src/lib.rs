@@ -50,7 +50,7 @@ pub mod prelude {
         snap_rect_to_physical,
     };
     pub use zelo_platform::{
-        CursorIcon, PlatformError, PlatformEvent, PlatformWindow, PointerButton, Presenter,
-        SoftbufferPresenter, WakeCallback, WindowOptions,
+        CursorIcon, MenuBarSpec, MenuItemSpec, MenuSpec, PlatformError, PlatformEvent,
+        PlatformWindow, PointerButton, Presenter, SoftbufferPresenter, WakeCallback, WindowOptions,
     };
 }

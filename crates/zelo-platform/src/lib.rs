@@ -4,6 +4,7 @@ pub mod access;
 pub mod clipboard;
 pub mod dialogs;
 pub mod input_map;
+pub mod menu_bar;
 pub mod presenter;
 pub mod winit_backend;
 
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use thiserror::Error;
-use zelo_core::{Point, Rect, Size};
+use zelo_core::{ActionId, Point, Rect, Size};
 
 /// Thread-safe callback that wakes a sleeping platform event loop.
 pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
@@ -20,6 +21,7 @@ pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 pub use access::AccessBridge;
 pub use clipboard::Clipboard;
 pub use dialogs::{open_file_dialog, save_file_dialog};
+pub use menu_bar::{MenuBarSpec, MenuItemSpec, MenuSpec};
 pub use presenter::{Presenter, SoftbufferPresenter};
 #[cfg(not(target_arch = "wasm32"))]
 pub use winit_backend::run_winit_app;
@@ -56,6 +58,8 @@ pub enum PlatformError {
 pub struct WindowOptions {
     pub title: String,
     pub size: Size,
+    /// Native menu bar to install (requires the `menu-bar` feature to appear).
+    pub menu_bar: Option<MenuBarSpec>,
 }
 
 impl Default for WindowOptions {
@@ -63,6 +67,7 @@ impl Default for WindowOptions {
         Self {
             title: "Zelo".to_owned(),
             size: Size::new(800.0, 600.0),
+            menu_bar: None,
         }
     }
 }
@@ -182,6 +187,12 @@ pub trait PlatformApp {
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
         let _ = scale_factor;
         None
+    }
+
+    /// Handles a native menu-bar click and returns `true` if a redraw is needed.
+    fn on_menu_action(&mut self, action: ActionId) -> bool {
+        let _ = action;
+        false
     }
 
     /// Handles an AccessKit action request and returns `true` if a redraw is needed.

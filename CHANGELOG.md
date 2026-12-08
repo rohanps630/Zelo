@@ -22,6 +22,14 @@ The opt-in GPU backend: `crates/zelo-gpu` shades Zelo's `PaintIR` with
 - Headless parity test renders a bordered rounded rect plus gradient through
   both backends and asserts the worst channel delta stays within tolerance
   (skips the GPU half cleanly when no adapter exists).
+- Opt-in native OS menu bar: `muda` behind `zelo-platform`'s `menu-bar`
+  feature, with a declarative `MenuBarSpec` on `WindowOptions`. Native clicks
+  route to `App::on_action(ActionId, cx)` through
+  `PlatformApp::on_menu_action`; the spec types resolve menu ids without
+  linking `muda`.
+- `deny.toml` verified locally with `cargo deny` 0.22.3 (advisories, bans,
+  licenses, sources all pass); the allow-list gains `BSL-1.0` (via `arboard`)
+  and `CC0-1.0` (via `naga`) and drops the invalid `[bans] version` key.
 
 ## 0.5.0
 
