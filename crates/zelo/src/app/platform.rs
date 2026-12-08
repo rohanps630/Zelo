@@ -12,6 +12,7 @@ impl<A: App> PlatformApp for Runtime<A> {
             PlatformEvent::Resized { size, scale_factor } => {
                 self.viewport = size;
                 self.scale_factor = scale_factor;
+                self.surface_valid = false;
                 self.needs_redraw = true;
                 let update = self.dispatch(AppEvent::Resized { size, scale_factor });
                 let _ = self.apply(update);
@@ -61,7 +62,12 @@ impl<A: App> PlatformApp for Runtime<A> {
     }
 
     fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8] {
-        self.scale_factor = scale_factor;
+        let scale = scale_factor.max(1.0);
+        self.scale_factor = scale;
+        self.viewport = zelo_core::Size::new(
+            physical_width as f32 / scale,
+            physical_height as f32 / scale,
+        );
         self.frame(physical_width, physical_height);
         self.renderer.surface().pixels()
     }

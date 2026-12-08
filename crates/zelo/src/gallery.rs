@@ -272,12 +272,7 @@ impl App for Gallery {
             .selected_option
             .map(|index| ["Option A", "Option B", "Option C"][index]);
         let mode = self.theme_label();
-        let mut root = col()
-            .p(20.0)
-            .gap(14.0)
-            .w(cx.viewport.width)
-            .h(cx.viewport.height)
-            .bg(theme.bg);
+        let mut root = col().p(20.0).gap(14.0).bg(theme.bg);
 
         root = root.child(
             row().gap(10.0).align(AlignItems::Center).children([
@@ -313,8 +308,9 @@ impl App for Gallery {
         root = root.child(
             col()
                 .flex_grow(1.0)
+                .p(4.0)
                 .gap(0.0)
-                .overflow(zelo_core::Overflow::Visible)
+                .overflow(zelo_core::Overflow::Hidden)
                 .child(content),
         );
 

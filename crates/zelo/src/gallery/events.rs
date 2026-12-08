@@ -174,6 +174,15 @@ impl Gallery {
                     Update::None
                 }
             }
+            AppEvent::Resized { .. } => {
+                if self.select_open {
+                    self.select_open = false;
+                    self.overlays.close_top();
+                    Update::Rebuild
+                } else {
+                    Update::None
+                }
+            }
             AppEvent::Scroll { delta_y, .. } => self.scroll_list(delta_y),
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } | AppEvent::KeyDown { .. } => {
                 self.type_into_focus(&event, cx)

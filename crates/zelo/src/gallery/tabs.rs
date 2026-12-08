@@ -1,6 +1,6 @@
 //! Gallery tab views: Controls, Containers, and the 100k-row VirtualList tab.
 
-use zelo_core::{AlignItems, AlignSelf, FontWeight, SemanticRole, TextAlign};
+use zelo_core::{AlignItems, AlignSelf, FlexWrap, FontWeight, SemanticRole, TextAlign};
 use zelo_kit::{
     ButtonVariant, El, InteractionState, Theme, badge, button_styled, card, checkbox, col,
     progress, radio, row, scroll_view, scrollbar, select, slider, switch, text, toggle,
@@ -13,7 +13,7 @@ impl Gallery {
         let buttons = card(
             theme,
             "Buttons",
-            row().gap(8.0).children([
+            row().gap(8.0).wrap(FlexWrap::Wrap).children([
                 button_styled(
                     theme,
                     "Primary",
@@ -54,12 +54,16 @@ impl Gallery {
         let choices = card(
             theme,
             "Checkbox & Radio",
-            row().gap(14.0).align(AlignItems::Center).children([
-                checkbox(theme, "Checkbox", self.checked, states.of("Checkbox")),
-                radio(theme, "Radio A", self.radio == 0, states.of("Radio A")),
-                radio(theme, "Radio B", self.radio == 1, states.of("Radio B")),
-                radio(theme, "Radio C", self.radio == 2, states.of("Radio C")),
-            ]),
+            row()
+                .gap(14.0)
+                .align(AlignItems::Center)
+                .wrap(FlexWrap::Wrap)
+                .children([
+                    checkbox(theme, "Checkbox", self.checked, states.of("Checkbox")),
+                    radio(theme, "Radio A", self.radio == 0, states.of("Radio A")),
+                    radio(theme, "Radio B", self.radio == 1, states.of("Radio B")),
+                    radio(theme, "Radio C", self.radio == 2, states.of("Radio C")),
+                ]),
         );
 
         let ranges = card(
@@ -114,7 +118,7 @@ impl Gallery {
                 card(
                     theme,
                     "Badges & Toast",
-                    row().gap(8.0).children([
+                    row().gap(8.0).align(AlignItems::Center).children([
                         badge(theme, "new", true),
                         badge(theme, "idle", false),
                         button_styled(theme, "Toast", ButtonVariant::Secondary, states.of("Toast")),
