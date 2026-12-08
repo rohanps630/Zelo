@@ -325,6 +325,22 @@ impl Catalog {
     /// Runtime-dispatched arrow stepping for the focused range control.
     fn step_by(&mut self, label: &str, direction: i32) -> Update {
         match label {
+            labels::STATEFUL_RANGE => {
+                let changed = match direction {
+                    i32::MIN => self.stateful_range.set(self.stateful_range.min()),
+                    i32::MAX => self.stateful_range.set(self.stateful_range.max()),
+                    d => self.stateful_range.step_by(d.signum()),
+                };
+                rebuild_if(changed)
+            }
+            labels::STATEFUL_COLOR => {
+                let next = match direction {
+                    i32::MIN => 0.0,
+                    i32::MAX => 360.0,
+                    d => self.stateful_color.hue() + 4.0 * d.signum() as f32,
+                };
+                rebuild_if(self.stateful_color.set_hue(next))
+            }
             labels::SLIDER => self.step_slider(direction),
             labels::SPLIT_OUTER => step_split(&mut self.split_outer, direction),
             labels::SPLIT_INNER => step_split(&mut self.split_inner, direction),

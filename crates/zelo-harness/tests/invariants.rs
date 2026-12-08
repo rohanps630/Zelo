@@ -251,3 +251,19 @@ fn large_text_uses_the_relaxed_three_to_one_floor() -> Result<(), PhaseError> {
     );
     Ok(())
 }
+
+#[test]
+fn semantic_json_dump_carries_labels_and_roles() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut arena, root) = arena_with_root()?;
+    let button = arena.insert(Node {
+        role: SemanticRole::Button,
+        focusable: true,
+        label: Some("Save now".to_owned()),
+        ..Node::default()
+    })?;
+    arena.append_child(root, button)?;
+    let json = zelo_harness::dump_semantic_json(&arena)?;
+    assert!(json.contains("\"Save now\""), "label in dump: {json}");
+    assert!(json.contains("Button"), "role in dump: {json}");
+    Ok(())
+}

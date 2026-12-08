@@ -110,6 +110,30 @@ impl Cx<'_> {
         self.paths.insert(data)
     }
 
+    /// Opens the native "open file" dialog and returns the chosen path.
+    ///
+    /// **Blocking**: this call runs on the UI thread until the user
+    /// dismisses the dialog (the event loop freezes meanwhile — the usual
+    /// modal-dialog contract). Returns `Ok(None)` when cancelled and
+    /// `Err(DialogUnavailable)` with no interactive session (headless/CI)
+    /// or on web. The path is returned as data; Zelo performs no file IO.
+    pub fn open_file(
+        &self,
+        title: &str,
+    ) -> Result<Option<std::path::PathBuf>, zelo_platform::PlatformError> {
+        zelo_platform::open_file_dialog(title)
+    }
+
+    /// Opens the native "save file" dialog seeded with `default_name`.
+    /// Same blocking contract as [`Cx::open_file`].
+    pub fn save_file(
+        &self,
+        title: &str,
+        default_name: &str,
+    ) -> Result<Option<std::path::PathBuf>, zelo_platform::PlatformError> {
+        zelo_platform::save_file_dialog(title, default_name)
+    }
+
     /// Pointer position in logical pixels is owned by the app; this reports the viewport size.
     #[must_use]
     pub fn viewport_rect(&self) -> Rect {

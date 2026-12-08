@@ -1,7 +1,8 @@
 //! CPUI-style component catalog: a filterable sidebar and one dedicated,
 //! interactive page for every core widget Zelo ships (`PageId::ALL`), on the
-//! real CPU runtime. The newer stateful widgets (accordion, tree, colour
-//! picker, combobox, drawer/popover/context-menu) are covered by `zelo-kit`
+//! real CPU runtime. The stateful widget family (collapsible, accordion,
+//! number input, range slider, combobox, tree, colour picker) shares the
+//! Stateful page; drawer/popover/context-menu are covered by `zelo-kit`
 //! unit tests rather than catalog pages.
 //!
 //! The catalog is opt-in (`features = ["catalog"]`), so a consumer never links demo
@@ -29,12 +30,14 @@ mod worker;
 pub use page::{Category, PageId};
 pub use worker::CatalogJob;
 
+use zelo_core::Color;
 use zelo_core::{
     ActionId, ImageFit, ImageId, Key, KeyChord, NodeKey, Point, Rect, SpringConfig, SpringTrack,
 };
 use zelo_kit::{
-    El, MenuItem, OverlayHost, ScrollState, SplitState, TableState, TextEdit, Theme, VirtualList,
-    col,
+    AccordionState, CollapsibleState, ColorPickerState, ComboboxState, El, MenuItem,
+    NumberInputState, OverlayHost, RangeSliderState, ScrollState, SplitState, TableState, TextEdit,
+    Theme, TreeState, VirtualList, col,
 };
 
 use crate::app::{App, AppEvent, Cx, Update, WorkerMessage};
@@ -148,6 +151,14 @@ pub struct Catalog {
     split_inner: SplitState,
     worker: WorkerDemo,
     overlays: OverlayHost,
+    stateful_collapsible: CollapsibleState,
+    stateful_accordion: AccordionState,
+    stateful_number: NumberInputState,
+    stateful_number_edit: TextEdit,
+    stateful_range: RangeSliderState,
+    stateful_combobox: ComboboxState,
+    stateful_tree: TreeState,
+    stateful_color: ColorPickerState,
 }
 
 impl Catalog {
@@ -216,6 +227,16 @@ impl Catalog {
             split_inner: SplitState::new(0.5).with_bounds(0.15, 0.85),
             worker: WorkerDemo::default(),
             overlays: OverlayHost::new(),
+            stateful_collapsible: CollapsibleState::new(true),
+            stateful_accordion: AccordionState::new(2),
+            stateful_number: NumberInputState::new(2.0, 0.0, 9.0, 1.0),
+            stateful_number_edit: TextEdit::single_line()
+                .with_placeholder(labels::STATEFUL_NUMBER)
+                .with_text("2"),
+            stateful_range: RangeSliderState::new(40.0, 0.0, 100.0, 1.0),
+            stateful_combobox: ComboboxState::default(),
+            stateful_tree: TreeState::new(),
+            stateful_color: ColorPickerState::new(Color::rgb(40, 120, 240)),
         }
     }
 

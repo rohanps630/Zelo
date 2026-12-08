@@ -26,6 +26,12 @@ pub use presenter::{Presenter, SoftbufferPresenter};
 #[cfg(not(target_arch = "wasm32"))]
 pub use winit_backend::{run_winit_app, run_winit_app_with_presenter};
 
+/// The concrete native window type, re-exported so presenter backends
+/// (e.g. `zelo-gpu`'s `WgpuPresenter`) never depend on `winit` directly:
+/// the windowing stack stays behind this crate's seam.
+#[cfg(not(target_arch = "wasm32"))]
+pub use winit::window::Window as NativeWindow;
+
 /// Web stub: native windows do not exist on the web target.
 #[cfg(target_arch = "wasm32")]
 pub fn run_winit_app_with_presenter<A: PlatformApp>(

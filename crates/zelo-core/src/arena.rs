@@ -476,3 +476,25 @@ impl Arena {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod drain_dirty_tests {
+    use super::*;
+
+    #[test]
+    fn drain_dirty_hands_over_the_queue_without_allocating_a_replacement() -> Result<(), PhaseError>
+    {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node::default())?;
+        let child = arena.insert(Node::default())?;
+        arena.append_child(root, child)?;
+        arena.clear_all_dirty()?;
+        assert!(arena.drain_dirty().is_empty(), "queue clean after commit");
+        arena.mark_dirty(child, DirtyFlags::PAINT)?;
+        let drained = arena.drain_dirty();
+        assert!(!drained.is_empty(), "re-dirtied node is queued");
+        assert!(drained.contains(&child));
+        assert!(arena.drain_dirty().is_empty(), "second drain is empty");
+        Ok(())
+    }
+}

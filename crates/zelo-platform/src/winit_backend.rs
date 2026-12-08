@@ -313,24 +313,8 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                 WindowEvent::Touch(touch) => {
                     // Touch taps/drags arrive as touch on 2-in-1s and tablets;
                     // map them onto the pointer path so controls just work.
-                    let point = Point::new(
-                        touch.location.x as f32 / scale,
-                        touch.location.y as f32 / scale,
-                    );
+                    let (mapped, point) = crate::input_map::map_touch(touch, scale);
                     active.cursor = point;
-                    let mapped = match touch.phase {
-                        winit::event::TouchPhase::Started => PlatformEvent::PointerDown {
-                            button: PointerButton::Primary,
-                            position: point,
-                        },
-                        winit::event::TouchPhase::Moved => PlatformEvent::PointerMoved(point),
-                        winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
-                            PlatformEvent::PointerUp {
-                                button: PointerButton::Primary,
-                                position: point,
-                            }
-                        }
-                    };
                     events.push(mapped);
                 }
                 WindowEvent::KeyboardInput { event, .. } => {

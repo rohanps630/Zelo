@@ -4698,7 +4698,6 @@ dependencies = [
  "bytemuck",
  "futures",
  "wgpu",
- "winit",
  "zelo-core",
  "zelo-cpu",
  "zelo-paint",

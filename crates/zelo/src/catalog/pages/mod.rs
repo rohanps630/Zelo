@@ -10,6 +10,7 @@ mod inputs;
 mod layout;
 mod overlays;
 mod overview;
+pub(super) mod stateful;
 
 use zelo_kit::{El, Theme};
 
@@ -38,5 +39,6 @@ pub(super) fn page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metric
         PageId::Cards | PageId::ScrollView | PageId::SplitPane | PageId::Worker => {
             layout::build(catalog, theme, cx, m)
         }
+        PageId::Stateful => stateful::build(catalog, theme, cx, m),
     }
 }

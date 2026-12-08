@@ -62,11 +62,12 @@ pub enum PageId {
     ScrollView,
     SplitPane,
     Worker,
+    Stateful,
 }
 
 impl PageId {
     /// Every page, in sidebar order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Overview,
         Self::Text,
         Self::Badge,
@@ -89,6 +90,7 @@ impl PageId {
         Self::ScrollView,
         Self::SplitPane,
         Self::Worker,
+        Self::Stateful,
     ];
 
     /// Category this page is grouped under.
@@ -104,7 +106,8 @@ impl PageId {
             | Self::Selection
             | Self::Slider
             | Self::TextFields
-            | Self::Select => Category::Inputs,
+            | Self::Select
+            | Self::Stateful => Category::Inputs,
             Self::Table | Self::VirtualList => Category::Data,
             Self::Dialog | Self::Toast | Self::Menu | Self::Tooltip => Category::Overlays,
             Self::Cards | Self::ScrollView | Self::SplitPane | Self::Worker => Category::Layout,
@@ -137,6 +140,7 @@ impl PageId {
             Self::ScrollView => "ScrollView",
             Self::SplitPane => "SplitPane",
             Self::Worker => "Worker Wakeup",
+            Self::Stateful => "Stateful Widgets",
         }
     }
 
@@ -180,6 +184,9 @@ impl PageId {
             Self::Worker => {
                 "A real background thread that wakes a sleeping loop through the wakeup channel."
             }
+            Self::Stateful => {
+                "The stateful widget family: accordion, tree, combobox, pickers, and steppers."
+            }
         }
     }
 
@@ -209,6 +216,7 @@ impl PageId {
             Self::ScrollView => &["slider", "scroll-view"],
             Self::SplitPane => &["slider", "numeric"],
             Self::Worker => &["live-region", "worker"],
+            Self::Stateful => &["expanded", "tree-item", "combo-box", "numeric", "selected"],
         }
     }
 

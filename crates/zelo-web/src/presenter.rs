@@ -116,8 +116,8 @@ impl zelo::platform::Presenter for CanvasPresenter {
     fn resize(&mut self, width: u32, height: u32) -> Result<(), zelo::platform::PlatformError> {
         // Same cap as the mount path: a hostile extent must not force a
         // gigantic canvas allocation (or overflow the length check below).
-        let width = width.clamp(1, crate::MAX_CANVAS_DIM);
-        let height = height.clamp(1, crate::MAX_CANVAS_DIM);
+        let width = width.clamp(1, crate::state::MAX_CANVAS_DIM);
+        let height = height.clamp(1, crate::state::MAX_CANVAS_DIM);
         self.canvas.set_width(width);
         self.canvas.set_height(height);
         self.extent = (width, height);

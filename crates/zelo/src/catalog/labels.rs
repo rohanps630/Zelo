@@ -45,6 +45,17 @@ pub(super) const TABLE: &str = "Data table";
 
 /// Options of the select page's dropdown.
 pub(super) const SELECT_OPTIONS: [&str; 3] = ["Alpha", "Beta", "Gamma"];
+
+/// Stateful page: number-input label (steppers append increase/decrease).
+pub(super) const STATEFUL_NUMBER: &str = "Quantity";
+/// Stateful page: range-slider label.
+pub(super) const STATEFUL_RANGE: &str = "Range";
+/// Stateful page: color-picker label.
+pub(super) const STATEFUL_COLOR: &str = "Hue";
+/// Stateful page: combobox placeholder.
+pub(super) const STATEFUL_COMBO_PLACEHOLDER: &str = "Pick a framework";
+/// Stateful page: combobox options.
+pub(super) const STATEFUL_COMBO_OPTIONS: [&str; 4] = ["egui", "iced", "Slint", "GPUI"];
 /// Placeholder of the select field while nothing is chosen.
 pub(super) const SELECT_PLACEHOLDER: &str = "Choose an option";
 /// Options of the segmented tab strip on the card page.

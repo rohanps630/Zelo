@@ -1,12 +1,35 @@
 //! Mapping from `winit` input types onto platform-agnostic Zelo events.
 #![cfg(not(target_arch = "wasm32"))]
 
-use winit::event::MouseButton;
+use winit::event::{MouseButton, Touch, TouchPhase};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::window::CursorIcon as WinitCursorIcon;
-use zelo_core::{Key, Modifiers};
+use zelo_core::{Key, Modifiers, Point};
 
-use crate::{CursorIcon, PointerButton};
+use crate::{CursorIcon, PlatformEvent, PointerButton};
+
+/// Maps a winit touch report onto a platform pointer event at `scale`.
+/// Returns the event and the logical point (the backend also tracks it as
+/// the cursor position for subsequent mouse-style reporting).
+#[must_use]
+pub fn map_touch(touch: &Touch, scale: f32) -> (PlatformEvent, Point) {
+    let point = Point::new(
+        touch.location.x as f32 / scale,
+        touch.location.y as f32 / scale,
+    );
+    let event = match touch.phase {
+        TouchPhase::Started => PlatformEvent::PointerDown {
+            button: PointerButton::Primary,
+            position: point,
+        },
+        TouchPhase::Moved => PlatformEvent::PointerMoved(point),
+        TouchPhase::Ended | TouchPhase::Cancelled => PlatformEvent::PointerUp {
+            button: PointerButton::Primary,
+            position: point,
+        },
+    };
+    (event, point)
+}
 
 /// Maps a logical `winit` key onto a Zelo [`Key`].
 #[must_use]

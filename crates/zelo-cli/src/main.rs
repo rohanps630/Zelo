@@ -261,6 +261,10 @@ fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> 
 fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
     let mut frames = 0u64;
     let mut violations_total = 0usize;
+    // Frame-pipeline errors (layout/render/flush) recorded by the runtime
+    // must fail the sweep, not scroll past as a green check.
+    let mut frame_errors = 0usize;
+    let mut first_frame_error: Option<String> = None;
     let mut pngs: Vec<String> = Vec::new();
     let mut details = Vec::new();
 
@@ -274,6 +278,17 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
                         Agent::new(Runtime::new(Catalog::with_page(page, dark), size), dpr);
                     for _ in 0..SETTLE_FRAMES {
                         let _ = agent.frame();
+                    }
+                    if let Some(error) = agent.target().last_error() {
+                        frame_errors += 1;
+                        if first_frame_error.is_none() {
+                            first_frame_error = Some(format!(
+                                "{} @ {}px/{}dpr: {error}",
+                                page.title(),
+                                width,
+                                dpr
+                            ));
+                        }
                     }
                     frames = frames.saturating_add(u64::from(SETTLE_FRAMES));
                     let violations = check_invariants(agent.arena(), viewport);
@@ -310,19 +325,28 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         }
     }
 
+    let failed = violations_total > 0 || frame_errors > 0;
     let payload = serde_json::json!({
-        "status": if violations_total == 0 { "ok" } else { "fail" },
+        "status": if failed { "fail" } else { "ok" },
         "catalog": "zelo::catalog::Catalog",
         "pages": PageId::ALL.len(),
         "widths": WIDTHS,
         "frames": frames,
         "violations": violations_total,
+        "frame_errors": frame_errors,
+        "first_frame_error": first_frame_error,
         "pngs": pngs,
         "results": details,
     });
     println!("{payload}");
-    if violations_total == 0 {
+    if !failed {
         Ok(())
+    } else if frame_errors > 0 {
+        Err(format!(
+            "{frame_errors} frame errors (first: {})",
+            first_frame_error.as_deref().unwrap_or("?")
+        )
+        .into())
     } else {
         Err(format!("{violations_total} invariant violations").into())
     }

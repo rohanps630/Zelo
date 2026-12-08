@@ -512,3 +512,32 @@ fn path_mask_cache_is_keyed_by_scale() -> Result<(), Box<dyn std::error::Error>>
     );
     Ok(())
 }
+
+#[test]
+fn remove_path_evicts_cached_masks() -> Result<(), Box<dyn std::error::Error>> {
+    let mut renderer = CpuRenderer::new(240, 160);
+    let path = PathData::polygon(
+        vec![
+            Point::new(5.0, 5.0),
+            Point::new(30.0, 5.0),
+            Point::new(17.0, 25.0),
+        ],
+        Color::rgb(240, 40, 40),
+    );
+    let id = renderer.insert_path(path).ok_or("path uploads")?;
+    let mut paint_arena = PaintArena::new();
+    {
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_path(Point::new(10.0, 10.0), id);
+        renderer.render(&list, &DirtyRegions::new(), Color::WHITE)?;
+    }
+    assert_eq!(renderer.cached_path_masks(), 1, "mask cached after paint");
+    assert!(renderer.remove_path(id), "the path existed");
+    assert_eq!(
+        renderer.cached_path_masks(),
+        0,
+        "removal evicts the mask cache too"
+    );
+    assert!(!renderer.remove_path(id), "second removal reports false");
+    Ok(())
+}

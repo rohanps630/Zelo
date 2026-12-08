@@ -3,8 +3,7 @@
 
 use std::sync::Arc;
 
-use winit::window::Window;
-use zelo_platform::{PlatformError, Presenter};
+use zelo_platform::{NativeWindow as Window, PlatformError, Presenter};
 
 /// Presents frames on a `wgpu` surface created from a winit window.
 pub struct WgpuPresenter {

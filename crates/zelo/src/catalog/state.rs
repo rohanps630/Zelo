@@ -59,6 +59,56 @@ impl Catalog {
                 &mut *cx.arena,
             ));
         }
+        // Stateful page: accordion/collapsible headers are `Section {title}`.
+        if let Some(title) = label.strip_prefix("Section ") {
+            match title {
+                "More details" => {
+                    return rebuild_if(self.stateful_collapsible.toggle());
+                }
+                "Shipping" => return rebuild_if(self.stateful_accordion.toggle(0)),
+                "Returns" => return rebuild_if(self.stateful_accordion.toggle(1)),
+                _ => {}
+            }
+        }
+        // Stateful combobox: the field (placeholder or chosen value) toggles
+        // the popup; an option row while open chooses and closes.
+        if label == labels::STATEFUL_COMBO_PLACEHOLDER
+            || labels::STATEFUL_COMBO_OPTIONS.contains(&label)
+        {
+            if self.stateful_combobox.is_open()
+                && let Some(index) = labels::STATEFUL_COMBO_OPTIONS
+                    .iter()
+                    .position(|option| *option == label)
+            {
+                return rebuild_if(self.stateful_combobox.choose(index));
+            }
+            return rebuild_if(self.stateful_combobox.toggle());
+        }
+        // Stateful number-input steppers: `{label} increase|decrease`.
+        if let Some(rest) = label.strip_prefix(labels::STATEFUL_NUMBER) {
+            let direction = match rest {
+                " increase" => 1,
+                " decrease" => -1,
+                _ => 0,
+            };
+            if direction != 0 {
+                let changed = self.stateful_number.step_by(direction);
+                let value = self.stateful_number.value();
+                self.stateful_number_edit.set_text(if value.fract() == 0.0 {
+                    format!("{}", value as i64)
+                } else {
+                    format!("{value}")
+                });
+                return rebuild_if(changed);
+            }
+        }
+        // Stateful tree rows toggle branch expansion by label path.
+        if let Some(path) = super::pages::stateful::find_tree_path(
+            &super::pages::stateful::stateful_tree_roots(),
+            label,
+        ) {
+            return rebuild_if(self.stateful_tree.toggle(&path));
+        }
         match label {
             labels::COMPONENTS => {
                 self.sidebar_open = !self.sidebar_open;
@@ -85,6 +135,10 @@ impl Catalog {
             "Cover" => self.image_fit = ImageFit::Cover,
             "Fill" => self.image_fit = ImageFit::Fill,
             labels::SLIDER => self.slider = 0.5,
+            labels::STATEFUL_RANGE => {
+                let middle = (self.stateful_range.min() + self.stateful_range.max()) / 2.0;
+                let _ = self.stateful_range.set(middle);
+            }
             labels::OPEN_DIALOG => {
                 self.dialog_open = true;
                 if let Some(trigger) = cx.focused_key {

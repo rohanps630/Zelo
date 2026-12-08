@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use zelo_core::{Arena, NodeId, NodeKey, PhaseError};
+use zelo_core::{Arena, Node, NodeId, NodeKey, PhaseError};
 use zelo_kit::PlannedNode;
 
 /// What one rebuild did to the live tree, for perf assertions and `zelo bench`.
@@ -30,11 +30,12 @@ pub struct ReconcileStats {
 pub fn reconcile(
     arena: &mut Arena,
     root: NodeId,
-    plan: PlannedNode,
+    mut plan: PlannedNode,
 ) -> Result<ReconcileStats, PhaseError> {
     let mut stats = ReconcileStats::default();
+    // `take`/`replace`: `PlannedNode` implements `Drop`.
     let flags = match arena.get_mut(root)? {
-        Some(node) => node.reuse(plan.node),
+        Some(node) => node.reuse(std::mem::replace(&mut plan.node, Node::default())),
         None => return Ok(stats),
     };
     if !flags.is_empty() {
@@ -42,7 +43,7 @@ pub fn reconcile(
         arena.mark_dirty(root, flags)?;
     }
     stats.reused = stats.reused.saturating_add(1);
-    reconcile_children(arena, root, plan.children, &mut stats)?;
+    reconcile_children(arena, root, std::mem::take(&mut plan.children), &mut stats)?;
     Ok(stats)
 }
 
@@ -90,7 +91,7 @@ fn reconcile_children(
     }
 
     let mut order: Vec<NodeId> = Vec::with_capacity(planned.len());
-    for child in planned {
+    for mut child in planned {
         let matched = if use_map {
             map_live.remove(&child.key)
         } else {
@@ -102,14 +103,14 @@ fn reconcile_children(
         match matched {
             Some(id) => {
                 if let Some(node) = arena.get_mut(id)? {
-                    let flags = node.reuse(child.node);
+                    let flags = node.reuse(std::mem::replace(&mut child.node, Node::default()));
                     if !flags.is_empty() {
                         stats.dirty = stats.dirty.saturating_add(1);
                         arena.mark_dirty(id, flags)?;
                     }
                     stats.reused = stats.reused.saturating_add(1);
                 }
-                reconcile_children(arena, id, child.children, stats)?;
+                reconcile_children(arena, id, std::mem::take(&mut child.children), stats)?;
                 order.push(id);
             }
             None => {

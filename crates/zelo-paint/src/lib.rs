@@ -80,6 +80,10 @@ pub enum PaintCommand<'a> {
         image: ImageId,
         fit: ImageFit,
     },
+    /// Reserved for a future external-surface seam: no producer emits this
+    /// variant and no presenter consumes it yet (every backend arm-matches
+    /// it as a no-op). Kept — rather than removed — so the variant's
+    /// eventual addition is not a breaking change.
     ExternalSurface {
         rect: Rect,
         surface_id: u64,

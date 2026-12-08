@@ -165,6 +165,16 @@ impl CpuRenderer {
         self.resources.paths_mut().insert(data)
     }
 
+    /// Removes a path from the store *and* evicts its cached masks at every
+    /// scale, so a removed path cannot leak stale mask entries. Returns
+    /// `true` when the path existed. (Previously the mask cache had an
+    /// eviction method nobody called, and removed paths leaked entries.)
+    pub fn remove_path(&mut self, id: PathId) -> bool {
+        let existed = self.resources.paths_mut().remove(id).is_some();
+        self.resources.path_masks_mut().remove_path(id);
+        existed
+    }
+
     /// Number of cached path masks (one per path and device scale).
     #[must_use]
     pub fn cached_path_masks(&self) -> usize {

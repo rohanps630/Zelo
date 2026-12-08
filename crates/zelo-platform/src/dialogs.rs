@@ -38,14 +38,20 @@ fn unavailable() -> PlatformError {
 
 /// Opens the native "open file" dialog, returning the chosen path.
 pub fn open_file_dialog(title: &str) -> Result<Option<PathBuf>, PlatformError> {
+    pick_open(title, is_headless())
+}
+
+/// `open_file_dialog` with the headless decision injected (test seam: the
+/// public entry reads it from the environment, which tests must not mutate).
+fn pick_open(title: &str, headless: bool) -> Result<Option<PathBuf>, PlatformError> {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = title;
+        let _ = (title, headless);
         Err(unavailable())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if is_headless() {
+        if headless {
             Err(unavailable())
         } else {
             Ok(rfd::FileDialog::new().set_title(title).pick_file())
@@ -55,14 +61,22 @@ pub fn open_file_dialog(title: &str) -> Result<Option<PathBuf>, PlatformError> {
 
 /// Opens the native "save file" dialog, returning the chosen path.
 pub fn save_file_dialog(title: &str, file_name: &str) -> Result<Option<PathBuf>, PlatformError> {
+    pick_save(title, file_name, is_headless())
+}
+
+fn pick_save(
+    title: &str,
+    file_name: &str,
+    headless: bool,
+) -> Result<Option<PathBuf>, PlatformError> {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (title, file_name);
+        let _ = (title, file_name, headless);
         Err(unavailable())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if is_headless() {
+        if headless {
             Err(unavailable())
         } else {
             Ok(rfd::FileDialog::new()
@@ -70,5 +84,22 @@ pub fn save_file_dialog(title: &str, file_name: &str) -> Result<Option<PathBuf>,
                 .set_file_name(file_name)
                 .save_file())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headless_dialogs_error_instead_of_blocking() {
+        assert!(matches!(
+            pick_open("Pick", true),
+            Err(PlatformError::DialogUnavailable(_))
+        ));
+        assert!(matches!(
+            pick_save("Save", "out.txt", true),
+            Err(PlatformError::DialogUnavailable(_))
+        ));
     }
 }
