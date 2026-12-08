@@ -311,6 +311,49 @@ fn offset_and_opacity_emit_a_transform_and_dirty_both_positions()
     Ok(())
 }
 
+/// A gradient node emits one LinearGradient command instead of a flat fill.
+#[test]
+fn gradient_nodes_emit_linear_gradient_commands() -> Result<(), zelo_core::PhaseError> {
+    use zelo_core::LinearGradient;
+
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(200.0),
+            height: Some(120.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let child = arena.insert(Node {
+        layout: position_style(),
+        gradient: Some(LinearGradient::two_stop(
+            90.0,
+            Color::rgb(255, 0, 0),
+            Color::rgb(0, 0, 255),
+        )),
+        ..Node::default()
+    })?;
+    arena.append_child(root, child)?;
+
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(200.0, 120.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    let _ = emit_arena_regions(&arena, root, &mut list);
+
+    assert!(
+        list.commands().iter().any(|cmd| matches!(
+            cmd,
+            PaintCommand::LinearGradient { angle_degrees: 90.0, stops, .. } if stops.len() == 2
+        )),
+        "the gradient command is emitted: {:?}",
+        list.commands()
+    );
+    Ok(())
+}
+
 /// The absolute, far-edge placement used by the moved-node test.
 fn position_style() -> LayoutStyle {
     LayoutStyle {

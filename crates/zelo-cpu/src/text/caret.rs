@@ -154,7 +154,7 @@ impl TextEngine {
         if len == 0 || !text.is_char_boundary(len) {
             return 0.0;
         }
-        let layout = self.build_layout(&text[..len], font_size, weight, scale, None);
+        let layout = self.build_layout(&text[..len], font_size, weight, scale, None, &[]);
         f64::from(layout.width())
     }
 }

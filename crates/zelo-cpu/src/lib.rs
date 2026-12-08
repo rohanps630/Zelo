@@ -1,6 +1,8 @@
 //! Dirty-rect clipped CPU rasterizer backing both production windows and headless tests.
 
+pub mod gradient;
 pub mod image;
+pub mod path;
 mod shadow;
 mod shapes;
 mod surface;
@@ -12,10 +14,12 @@ mod tests;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use zelo_core::{Color, ImageId, ImageStore, Point, Rect};
+use zelo_core::{Color, ImageId, ImageStore, PathData, PathId, PathStore, Point, Rect};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 
+use crate::gradient::draw_linear_gradient;
 use crate::image::{decode_png, draw_image};
+use crate::path::{PathMaskCache, draw_path};
 use crate::shadow::draw_box_shadow;
 use crate::shapes::{draw_icon, draw_rounded_rect};
 
@@ -29,6 +33,8 @@ pub struct CpuRenderer {
     surface: SurfaceBuffer,
     text: TextEngine,
     images: ImageStore,
+    paths: PathStore,
+    path_masks: PathMaskCache,
     /// Reused clip stack, so a frame never allocates one per render.
     clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
     /// Reused transform stack for the same reason.
@@ -42,6 +48,8 @@ impl CpuRenderer {
             surface: SurfaceBuffer::new(physical_width, physical_height),
             text: TextEngine::new(),
             images: ImageStore::new(),
+            paths: PathStore::new(),
+            path_masks: PathMaskCache::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
         }
@@ -107,6 +115,33 @@ impl CpuRenderer {
     #[must_use]
     pub fn text_and_images_mut(&mut self) -> (&mut TextEngine, &mut ImageStore) {
         (&mut self.text, &mut self.images)
+    }
+
+    /// Disjoint mutable access to the text engine, image store, and path store.
+    #[must_use]
+    pub fn render_resources_mut(&mut self) -> (&mut TextEngine, &mut ImageStore, &mut PathStore) {
+        (&mut self.text, &mut self.images, &mut self.paths)
+    }
+
+    #[must_use]
+    pub fn paths(&self) -> &PathStore {
+        &self.paths
+    }
+
+    #[must_use]
+    pub fn paths_mut(&mut self) -> &mut PathStore {
+        &mut self.paths
+    }
+
+    /// Uploads a vector path into the renderer's path store.
+    pub fn insert_path(&mut self, data: PathData) -> Option<PathId> {
+        self.paths.insert(data)
+    }
+
+    /// Number of cached path masks (one per path and device scale).
+    #[must_use]
+    pub fn cached_path_masks(&self) -> usize {
+        self.path_masks.len()
     }
 
     fn clear_region(&mut self, clip: [u32; 4], color: Color) {
@@ -221,6 +256,40 @@ impl Renderer for CpuRenderer {
                     );
                     draw_box_shadow(&mut self.surface, translated, radius, shadow, draw_ctx);
                 }
+                PaintCommand::LinearGradient {
+                    rect,
+                    radius,
+                    angle_degrees,
+                    stops,
+                } => {
+                    let translated = Rect::new(
+                        rect.x + offset.x,
+                        rect.y + offset.y,
+                        rect.width,
+                        rect.height,
+                    );
+                    draw_linear_gradient(
+                        &mut self.surface,
+                        translated,
+                        radius,
+                        angle_degrees,
+                        stops,
+                        draw_ctx,
+                    );
+                }
+                PaintCommand::Path { origin, path } => {
+                    if let Some(data) = self.paths.get(path) {
+                        let translated = Point::new(origin.x + offset.x, origin.y + offset.y);
+                        draw_path(
+                            &mut self.surface,
+                            &mut self.path_masks,
+                            translated,
+                            path,
+                            data,
+                            draw_ctx,
+                        );
+                    }
+                }
                 PaintCommand::TextRun {
                     origin,
                     text,
@@ -232,6 +301,7 @@ impl Renderer for CpuRenderer {
                     align,
                     center_vertical,
                     selection,
+                    spans,
                 } => {
                     let translated = Point::new(origin.x + offset.x, origin.y + offset.y);
                     let draw = TextDraw {
@@ -245,6 +315,7 @@ impl Renderer for CpuRenderer {
                         align,
                         center_vertical,
                         selection,
+                        spans,
                     };
                     self.text.draw_text_run(&mut self.surface, &draw, draw_ctx);
                 }

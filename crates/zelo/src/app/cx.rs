@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, EntityStore, ImageId, ImageStore, Keymap, NodeId, NodeKey, Point, Rect, Size,
-    TextHitRequest, TextHitTest, focus_next, focus_prev, hit_interactive, hit_interactive_key,
-    hit_label, set_focus,
+    Arena, EntityStore, ImageId, ImageStore, Keymap, NodeId, NodeKey, PathData, PathId, PathStore,
+    Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev, hit_interactive,
+    hit_interactive_key, hit_label, set_focus,
 };
 use zelo_kit::InteractionState;
 use zelo_platform::Clipboard;
@@ -26,6 +26,8 @@ pub struct Cx<'a> {
     pub clipboard: &'a mut Clipboard,
     /// Renderer-owned texture store backing [`zelo_core::ImageId`] handles.
     pub images: &'a mut ImageStore,
+    /// Renderer-owned vector path store backing [`zelo_core::PathId`] handles.
+    pub(super) paths: &'a mut PathStore,
     /// Thread-safe handle to push messages from background workers and wake the loop.
     pub wakeup: WakeupSender,
     /// Renderer-owned text hit tester, or [`None`] when the runtime has none.
@@ -99,6 +101,11 @@ impl Cx<'_> {
         self.images
             .insert_rgba(width, height, rgba)
             .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
+    }
+
+    /// Uploads a vector path into the renderer's path store.
+    pub fn insert_path(&mut self, data: PathData) -> Option<PathId> {
+        self.paths.insert(data)
     }
 
     /// Pointer position in logical pixels is owned by the app; this reports the viewport size.

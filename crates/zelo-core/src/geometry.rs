@@ -1,6 +1,7 @@
 //! Core 2D geometry, spacing edges, and sRGB color primitives with WCAG contrast math.
 
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 /// 2D point in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -126,6 +127,109 @@ impl BoxShadow {
                 || self.offset_x != 0.0
                 || self.offset_y != 0.0)
     }
+}
+
+/// One colour stop of a [`LinearGradient`]: `offset` is clamped to `0.0..=1.0`
+/// along the gradient axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct GradientStop {
+    pub offset: f32,
+    pub color: Color,
+}
+
+impl GradientStop {
+    #[must_use]
+    pub fn new(offset: f32, color: Color) -> Self {
+        Self {
+            offset: offset.clamp(0.0, 1.0),
+            color,
+        }
+    }
+
+    #[must_use]
+    pub const fn at_start(color: Color) -> Self {
+        Self { offset: 0.0, color }
+    }
+
+    #[must_use]
+    pub const fn at_end(color: Color) -> Self {
+        Self { offset: 1.0, color }
+    }
+}
+
+/// A straight multi-stop colour ramp swept across a rect at `angle_degrees`.
+///
+/// `0°` runs left → right and `90°` runs top → bottom (clockwise, matching
+/// screen coordinates). Stops are sorted by offset and clamped at both ends,
+/// so a two-stop gradient needs no special casing in the rasterizer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LinearGradient {
+    pub angle_degrees: f32,
+    pub stops: SmallVec<[GradientStop; 4]>,
+}
+
+impl LinearGradient {
+    /// A two-stop ramp from `from` to `to` at `angle_degrees`.
+    #[must_use]
+    pub fn two_stop(angle_degrees: f32, from: Color, to: Color) -> Self {
+        Self {
+            angle_degrees,
+            stops: SmallVec::from_slice(&[GradientStop::at_start(from), GradientStop::at_end(to)]),
+        }
+    }
+
+    /// The same ramp with one more stop inserted (kept sorted by offset).
+    #[must_use]
+    pub fn with_stop(mut self, stop: GradientStop) -> Self {
+        let position = self
+            .stops
+            .iter()
+            .position(|existing| stop.offset < existing.offset)
+            .unwrap_or(self.stops.len());
+        self.stops.insert(position, stop);
+        self
+    }
+
+    /// True when the ramp would paint at least one pixel.
+    #[must_use]
+    pub fn is_visible(&self) -> bool {
+        self.stops.len() >= 2 && self.stops.iter().any(|stop| stop.color.a > 0)
+    }
+}
+
+/// Built-in font-independent vector icon shapes rasterized cleanly at any DPR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum IconKind {
+    Check,
+    ChevronDown,
+    Close,
+    Search,
+    Plus,
+    Minus,
+    ChevronRight,
+    ChevronUp,
+    Info,
+    Warning,
+    Copy,
+    Trash,
+}
+
+impl IconKind {
+    /// Every built-in icon, for catalogs and exhaustive sweeps.
+    pub const ALL: [Self; 12] = [
+        Self::Check,
+        Self::ChevronDown,
+        Self::Close,
+        Self::Search,
+        Self::Plus,
+        Self::Minus,
+        Self::ChevronRight,
+        Self::ChevronUp,
+        Self::Info,
+        Self::Warning,
+        Self::Copy,
+        Self::Trash,
+    ];
 }
 
 /// Axis-aligned rectangle in logical pixels.

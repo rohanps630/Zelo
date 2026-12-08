@@ -1,6 +1,6 @@
 {
   "project": "zelo",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "msrv": "1.88",
   "edition": "2024",
   "architecture": "ARCHITECTURE.md",

@@ -10,16 +10,18 @@ pub mod input;
 pub mod key;
 pub mod layout;
 pub mod motion;
+pub mod path;
 pub mod reactivity;
 pub mod semantic;
 pub mod text;
 
 pub use action::{Action, ActionId, Keymap};
 pub use arena::{
-    Arena, DirtyFlags, EntityId, FramePhase, IconKind, Node, NodeId, PhaseError, SemanticRole,
-    SubscriptionId,
+    Arena, DirtyFlags, EntityId, FramePhase, Node, NodeId, PhaseError, SemanticRole, SubscriptionId,
 };
-pub use geometry::{BoxShadow, Color, Edges, Point, Rect, Size};
+pub use geometry::{
+    BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, Rect, Size,
+};
 pub use hit_test::{
     collect_focusable, focus_next, focus_prev, hit_interactive, hit_interactive_key,
     hit_interactive_node, hit_label, hit_test, next_focusable, set_focus,
@@ -33,10 +35,12 @@ pub use layout::{
     compute_layout, compute_layout_with_measure,
 };
 pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack, TweenTrack};
+pub use path::{PathData, PathId, PathSegment, PathStore, PathStyle};
 pub use reactivity::{Entity, EntityStore};
 pub use semantic::NumericValue;
 pub use text::{
-    ApproxTextMeasure, FontWeight, TextAlign, TextHitRequest, TextHitTest, TextMeasure, caret_rect,
+    ApproxTextMeasure, FontWeight, TextAlign, TextHitRequest, TextHitTest, TextMeasure, TextSpan,
+    caret_rect,
 };
 
 #[cfg(test)]

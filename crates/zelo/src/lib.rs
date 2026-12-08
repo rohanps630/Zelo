@@ -23,12 +23,13 @@ pub mod prelude {
     pub use zelo_core::{
         ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display,
         Easing, Edges, Entity, EntityId, EntityStore, FlexDirection, FlexWrap, FramePhase,
-        GridPlacement, GridTemplate, GridTrack, ImageData, ImageFit, ImageId, ImageStore, Inset,
-        JustifyContent, Key, KeyChord, Keymap, LayoutEngine, LayoutStyle, Modifiers,
-        MotionRegistry, Node, NodeId, NodeKey, NumericValue, Overflow, Point, Position, Rect,
-        SemanticRole, Size, SpringConfig, SpringTrack, TextAlign, TextMeasure, TweenTrack,
-        compute_layout, compute_layout_with_measure, focus_next, focus_prev, hit_test,
-        next_focusable, set_focus,
+        GradientStop, GridPlacement, GridTemplate, GridTrack, IconKind, ImageData, ImageFit,
+        ImageId, ImageStore, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine,
+        LayoutStyle, LinearGradient, Modifiers, MotionRegistry, Node, NodeId, NodeKey,
+        NumericValue, Overflow, PathData, PathId, PathSegment, PathStore, PathStyle, Point,
+        Position, Rect, SemanticRole, Size, SpringConfig, SpringTrack, TextAlign, TextMeasure,
+        TextSpan, TweenTrack, compute_layout, compute_layout_with_measure, focus_next, focus_prev,
+        hit_test, next_focusable, set_focus,
     };
     pub use zelo_kit::{
         El, OverlayHost, OverlayKind, ScrollState, ScrollThumbMetrics, SortOrder, SplitOrientation,

@@ -13,7 +13,7 @@ use parley::style::FontWeight as ParleyWeight;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
 use parley::{Alignment, FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
 use zelo_core::{
-    Color, FontWeight, Point, Size, TextAlign, TextHitRequest, TextHitTest, TextMeasure,
+    Color, FontWeight, Point, Size, TextAlign, TextHitRequest, TextHitTest, TextMeasure, TextSpan,
 };
 
 use crate::{DrawContext, SurfaceBuffer};
@@ -34,6 +34,8 @@ pub struct TextDraw<'a> {
     pub center_vertical: bool,
     /// Selected byte range of `text`, highlighted behind the glyphs.
     pub selection: Option<(usize, usize)>,
+    /// Inline rich-text ranges overriding colour/weight/underline per range.
+    pub spans: &'a [TextSpan],
 }
 
 /// Shared system font database, Parley layout scratch space, and LRU glyph atlas.
@@ -105,6 +107,7 @@ impl TextEngine {
         weight: FontWeight,
         scale: f32,
         max_width: Option<f32>,
+        spans: &[TextSpan],
     ) -> parley::Layout<[u8; 4]> {
         let font_size = font_size.max(1.0);
         let mut builder =
@@ -119,6 +122,32 @@ impl TextEngine {
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
             Self::line_height(font_size),
         )));
+        // Ranged rich-text spans: each overrides only what it sets, so a plain
+        // run (no spans) shapes exactly as before.
+        for span in spans {
+            let range = span.start.min(span.end)..span.end.min(text.len());
+            if range.start >= range.end
+                || !text.is_char_boundary(range.start)
+                || !text.is_char_boundary(range.end)
+            {
+                continue;
+            }
+            if let Some(color) = span.color {
+                builder.push(
+                    StyleProperty::Brush([color.r, color.g, color.b, color.a]),
+                    range.clone(),
+                );
+            }
+            if let Some(span_weight) = span.weight {
+                builder.push(
+                    StyleProperty::FontWeight(ParleyWeight::new(span_weight.value())),
+                    range.clone(),
+                );
+            }
+            if span.underline {
+                builder.push(StyleProperty::Underline(true), range);
+            }
+        }
         let mut layout = builder.build(text);
         layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0)));
         layout
@@ -156,7 +185,7 @@ impl TextEngine {
             return Size::ZERO;
         }
         let scale = dpr.max(1.0);
-        let layout = self.build_layout(text, font_size, weight, scale, max_width);
+        let layout = self.build_layout(text, font_size, weight, scale, max_width, &[]);
         Size::new(layout.width() / scale, layout.height() / scale)
     }
 
@@ -182,8 +211,14 @@ impl TextEngine {
             None
         };
 
-        let mut layout =
-            self.build_layout(draw.text, draw.font_size, draw.weight, scale, break_width);
+        let mut layout = self.build_layout(
+            draw.text,
+            draw.font_size,
+            draw.weight,
+            scale,
+            break_width,
+            draw.spans,
+        );
         if draw.align != TextAlign::Start {
             layout.align(alignment_for(draw.align), AlignmentOptions::default());
         }
@@ -218,6 +253,16 @@ impl TextEngine {
                 let font_blob_id = font.data.id();
                 let font_index = font.index;
                 let run_font_size = run.font_size();
+                // Rich-text spans resolve per glyph run: a ranged brush or
+                // weight replaces the run defaults, everything else inherits.
+                let style = glyph_run.style();
+                let brush = style.brush;
+                let run_color = if brush[3] > 0 {
+                    Color::rgba(brush[0], brush[1], brush[2], brush[3])
+                } else {
+                    draw.color
+                };
+                let run_weight = FontWeight::nearest(run.font_attrs().weight.value());
 
                 for glyph in glyph_run.positioned_glyphs() {
                     let Some(cached) = self.atlas.get_or_rasterize(
@@ -226,7 +271,7 @@ impl TextEngine {
                         font_index,
                         glyph.id,
                         run_font_size,
-                        draw.weight,
+                        run_weight,
                     ) else {
                         continue;
                     };
@@ -255,7 +300,43 @@ impl TextEngine {
                             let coverage = (f32::from(alpha_u8) / 255.0)
                                 * ctx.opacity
                                 * ctx.clip_coverage(px as u32, py as u32);
-                            surface.blend_pixel(px as u32, py as u32, draw.color, coverage);
+                            surface.blend_pixel(px as u32, py as u32, run_color, coverage);
+                        }
+                    }
+                }
+
+                // Underline decoration from a rich-text span, painted as one
+                // blended run under the whole glyph run.
+                if let Some(decoration) = &style.underline {
+                    let metrics = run.metrics();
+                    let brush = decoration.brush;
+                    let color = if brush[3] > 0 {
+                        Color::rgba(brush[0], brush[1], brush[2], brush[3])
+                    } else {
+                        run_color
+                    };
+                    let offset = decoration.offset.unwrap_or(metrics.underline_offset);
+                    let thickness = decoration.size.unwrap_or(metrics.underline_size).max(1.0);
+                    let start_x =
+                        ((origin_x + glyph_run.offset()).round() as i32).max(ctx.clip[0] as i32);
+                    let end_x = ((origin_x + glyph_run.offset() + glyph_run.advance()).round()
+                        as i32)
+                        .min(ctx.clip[2] as i32);
+                    let start_y = (origin_y + glyph_run.baseline() + offset).round() as i32;
+                    let rows = thickness.ceil() as i32;
+                    for row in 0..rows {
+                        let py = start_y + row;
+                        if py < ctx.clip[1] as i32 || py >= ctx.clip[3] as i32 {
+                            continue;
+                        }
+                        if end_x > start_x {
+                            surface.blend_run(
+                                start_x as u32,
+                                end_x as u32,
+                                py as u32,
+                                color,
+                                ctx.opacity,
+                            );
                         }
                     }
                 }
@@ -276,6 +357,7 @@ impl TextHitTest for TextEngine {
             request.weight,
             scale,
             request.max_width,
+            &[],
         );
         let x = (request.point.x - request.origin.x) * scale;
         let y = ((request.point.y - request.origin.y) * scale).clamp(0.0, layout.height().max(0.0));

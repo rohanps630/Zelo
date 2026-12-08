@@ -52,6 +52,65 @@ impl FontWeight {
             Self::Bold => 1.09,
         }
     }
+
+    /// Nearest named weight to a CSS numeric weight (e.g. from font attrs).
+    #[must_use]
+    pub fn nearest(value: f32) -> Self {
+        if value >= 650.0 {
+            Self::Bold
+        } else if value >= 550.0 {
+            Self::SemiBold
+        } else if value >= 450.0 {
+            Self::Medium
+        } else {
+            Self::Regular
+        }
+    }
+}
+
+/// Inline rich-text styling over a byte range of a node's text.
+///
+/// `None` fields inherit the run's own colour/weight, so a span only carries
+/// the properties it actually overrides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub start: usize,
+    pub end: usize,
+    pub color: Option<crate::geometry::Color>,
+    pub weight: Option<FontWeight>,
+    pub underline: bool,
+}
+
+impl TextSpan {
+    /// A span over `start..end` (byte indices into the run text).
+    #[must_use]
+    pub const fn new(start: usize, end: usize) -> Self {
+        Self {
+            start,
+            end,
+            color: None,
+            weight: None,
+            underline: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn color(mut self, color: crate::geometry::Color) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    #[must_use]
+    pub const fn weight(mut self, weight: FontWeight) -> Self {
+        self.weight = Some(weight);
+        self
+    }
+
+    #[must_use]
+    pub const fn underline(mut self, underline: bool) -> Self {
+        self.underline = underline;
+        self
+    }
 }
 
 /// Measures shaped text so layout and paint agree on line breaks and extents.

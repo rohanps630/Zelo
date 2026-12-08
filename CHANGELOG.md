@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0
+
+Rich visual primitives: linear gradients, uploaded vector paths, inline rich
+text, and nine new built-in icons. The workspace version moves from `0.3.1` to
+`0.4.0`; the MSRV stays Rust 1.88.
+
+### Added
+
+- `LinearGradient` (`GradientStop`, angle in degrees, `SmallVec<[GradientStop; 4]>`)
+  with `PaintCommand::LinearGradient` and a rounded-SDF CPU rasterizer
+  (`zelo-cpu/src/gradient.rs`). Nodes carry it via `El::gradient(..)`.
+- `PaintCommand::Path` with `PathSegment` / `PathStyle` / `PathId` / `PathData` /
+  `PathStore` in `zelo-core`, rasterized through `zeno` masks cached per path and
+  device scale (`zelo-cpu/src/path.rs`) — the cached-mask contract a GPU backend
+  uploads against. Upload with `Cx::insert_path(..)`, paint with `El::path(..)`.
+- `IconKind` grows to twelve glyphs in `Default` + `ALL`: `Search`, `Plus`,
+  `Minus`, `ChevronRight`, `ChevronUp`, `Info`, `Warning`, `Copy`, and `Trash`
+  join `Check`, `ChevronDown`, and `Close`.
+- Inline rich text `TextSpan` (`color`, `weight`, `underline` over byte ranges)
+  applied through Parley ranged styles in `zelo-cpu/src/text.rs`, declared with
+  `El::span(..)`; underlines paint as blended runs under the styled glyphs.
+- `zelo-paint` emission moved to its own module (`emit.rs`) to hold the LOC
+  ratchet as the command set grows.
+
 ## 0.3.1
 
 Desktop ergonomics: declarative typed actions, deterministic timers, overlay

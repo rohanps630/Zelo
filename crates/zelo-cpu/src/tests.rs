@@ -1,7 +1,10 @@
 //! CPU renderer behaviour: clipping, text shaping, and analytic elevation.
 
 use super::*;
-use zelo_core::{BoxShadow, Point, Size, TextAlign};
+use zelo_core::{
+    BoxShadow, GradientStop, IconKind, LinearGradient, PathData, PathSegment, PathStyle, Point,
+    Size, TextAlign, TextSpan,
+};
 use zelo_paint::{PaintArena, TextRunSpec};
 
 /// Returns the bounding box of every pixel brighter than `threshold`, in pixels.
@@ -225,4 +228,143 @@ fn pushed_transform_moves_and_fades_paint() {
         shifted.r > 240 && shifted.g > 120 && shifted.g < 170,
         "half-opacity red over white: {shifted:?}"
     );
+}
+
+fn painted(surface: &SurfaceBuffer, x: u32, y: u32) -> Color {
+    surface.pixel_at(x, y).unwrap_or(Color::WHITE)
+}
+
+#[test]
+fn linear_gradient_sweeps_colours_and_keeps_rounded_corners() {
+    let mut renderer = CpuRenderer::new(120, 60);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    let gradient = LinearGradient::two_stop(0.0, Color::rgb(255, 0, 0), Color::rgb(0, 0, 255))
+        .with_stop(GradientStop::new(0.5, Color::rgb(0, 200, 0)));
+    list.push_linear_gradient(Rect::new(10.0, 10.0, 100.0, 40.0), 12.0, &gradient);
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+
+    let left = painted(renderer.surface(), 20, 30);
+    let mid = painted(renderer.surface(), 60, 30);
+    let right = painted(renderer.surface(), 100, 30);
+    assert!(left.r > 180 && left.b < 80, "left is red-ish: {left:?}");
+    assert!(mid.g > 150, "middle stop is green: {mid:?}");
+    assert!(
+        right.b > 180 && right.r < 80,
+        "right is blue-ish: {right:?}"
+    );
+    assert_eq!(
+        painted(renderer.surface(), 11, 11),
+        Color::WHITE,
+        "the rounded corner stays clear"
+    );
+}
+
+#[test]
+fn paths_fill_stroke_and_reuse_their_cached_mask() -> Result<(), Box<dyn std::error::Error>> {
+    let mut renderer = CpuRenderer::new(120, 80);
+    let triangle = PathData::polygon(
+        vec![
+            Point::new(10.0, 10.0),
+            Point::new(50.0, 10.0),
+            Point::new(30.0, 40.0),
+        ],
+        Color::rgb(240, 40, 40),
+    );
+    let id = renderer.insert_path(triangle).ok_or("path uploads")?;
+    let mut paint_arena = PaintArena::new();
+    for _ in 0..2 {
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_path(Point::new(10.0, 10.0), id);
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+    }
+    assert_eq!(
+        renderer.cached_path_masks(),
+        1,
+        "the mask is rasterized once"
+    );
+    assert_eq!(
+        painted(renderer.surface(), 40, 28),
+        Color::rgb(240, 40, 40),
+        "the triangle interior is filled"
+    );
+    assert_eq!(painted(renderer.surface(), 12, 12), Color::WHITE);
+
+    // A stroked open path paints only along its outline.
+    let mut stroke_renderer = CpuRenderer::new(80, 60);
+    let wave = PathData::new(
+        vec![
+            PathSegment::MoveTo(Point::new(5.0, 30.0)),
+            PathSegment::QuadTo(Point::new(25.0, 5.0), Point::new(45.0, 30.0)),
+            PathSegment::CubicTo(
+                Point::new(55.0, 45.0),
+                Point::new(65.0, 45.0),
+                Point::new(75.0, 30.0),
+            ),
+        ],
+        PathStyle::Stroke {
+            color: Color::rgb(0, 0, 240),
+            width: 2.0,
+        },
+    );
+    let wave_id = stroke_renderer.insert_path(wave).ok_or("wave uploads")?;
+    let mut list = paint_arena.begin_frame(1.0);
+    list.push_path(Point::ZERO, wave_id);
+    let dirty = DirtyRegions::new();
+    assert_eq!(stroke_renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+    assert!(
+        ink_bounds(stroke_renderer.surface(), 100).is_some(),
+        "the stroked wave paints ink"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_builtin_icon_paints_some_ink() {
+    for kind in IconKind::ALL {
+        let mut renderer = CpuRenderer::new(48, 48);
+        let mut paint_arena = PaintArena::new();
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_icon(Rect::new(8.0, 8.0, 32.0, 32.0), kind, Color::BLACK);
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+        assert!(
+            ink_bounds(renderer.surface(), 128).is_some(),
+            "{kind:?} paints ink"
+        );
+    }
+}
+
+#[test]
+fn rich_text_spans_paint_their_own_colour_and_underline() {
+    let mut renderer = CpuRenderer::new(320, 80);
+    let mut paint_arena = PaintArena::new();
+    let mut list = paint_arena.begin_frame(1.0);
+    let spans = [TextSpan::new(0, 5)
+        .color(Color::rgb(240, 30, 30))
+        .underline(true)];
+    list.push_text_run(
+        TextRunSpec::new(Point::new(10.0, 10.0), "Red underlined", 20.0, Color::BLACK)
+            .frame(Size::new(300.0, 40.0))
+            .spans(&spans),
+    );
+    let dirty = DirtyRegions::new();
+    assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+
+    let red_pixels = (0..120).filter(|&x| {
+        let px = painted(renderer.surface(), x, 22);
+        px.r > 150 && px.g < 110
+    });
+    assert!(red_pixels.count() >= 5, "the span paints red glyphs");
+
+    // The underline row sits below the glyphs under the first word only.
+    let underline_pixels = (0..140).filter(|&x| {
+        (28..40).any(|y| {
+            let px = painted(renderer.surface(), x, y);
+            px.r > 150 && px.g < 110
+        })
+    });
+    assert!(underline_pixels.count() >= 10, "the span is underlined");
 }

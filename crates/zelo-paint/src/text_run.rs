@@ -1,6 +1,6 @@
 //! Declarative text-run description recorded into a [`PaintList`](crate::PaintList).
 
-use zelo_core::{Color, FontWeight, Point, Size, TextAlign};
+use zelo_core::{Color, FontWeight, Point, Size, TextAlign, TextSpan};
 
 /// Declarative description of one text run emitted into a [`PaintList`](crate::PaintList).
 ///
@@ -20,6 +20,8 @@ pub struct TextRunSpec<'a> {
     pub align: TextAlign,
     pub center_vertical: bool,
     pub selection: Option<(usize, usize)>,
+    /// Inline rich-text ranges (byte offsets into `text`).
+    pub spans: &'a [TextSpan],
 }
 
 impl<'a> TextRunSpec<'a> {
@@ -36,6 +38,7 @@ impl<'a> TextRunSpec<'a> {
             align: TextAlign::Start,
             center_vertical: false,
             selection: None,
+            spans: &[],
         }
     }
 
@@ -72,6 +75,13 @@ impl<'a> TextRunSpec<'a> {
     #[must_use]
     pub fn selection(mut self, selection: Option<(usize, usize)>) -> Self {
         self.selection = selection;
+        self
+    }
+
+    /// Inline rich-text ranges overriding colour/weight/underline per range.
+    #[must_use]
+    pub const fn spans(mut self, spans: &'a [TextSpan]) -> Self {
+        self.spans = spans;
         self
     }
 }

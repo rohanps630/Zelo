@@ -1,7 +1,6 @@
 //! Generational UI node arena, 3-bit dirty propagation, and strict phase-locked transitions.
 
 use rustc_hash::FxHashSet;
-use serde::{Deserialize, Serialize};
 use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
@@ -12,6 +11,7 @@ use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
 
+pub use crate::geometry::IconKind;
 pub use crate::semantic::{NumericValue, SemanticRole};
 
 new_key_type! {
@@ -50,14 +50,6 @@ pub enum FramePhase {
     LayoutFlush,
     /// Arena is read-only while emitting `PaintIR` and accessibility updates.
     PaintReadOnly,
-}
-
-/// Built-in font-independent vector icon shapes rasterized cleanly at any DPR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum IconKind {
-    Check,
-    ChevronDown,
-    Close,
 }
 
 /// Retained node stored inside [`Arena`].
@@ -109,6 +101,9 @@ pub struct Node {
     /// Selected byte range of [`Node::text`], highlighted behind the glyphs.
     pub selection: Option<(usize, usize)>,
     pub icon: Option<IconKind>,
+    pub gradient: Option<crate::geometry::LinearGradient>,
+    pub path: Option<crate::path::PathId>,
+    pub text_spans: SmallVec<[crate::text::TextSpan; 4]>,
     /// Optional RGBA8 texture handle painted inside this node's bounds.
     pub image: Option<ImageId>,
     /// Fit mode for [`Node::image`].
@@ -156,6 +151,9 @@ impl Default for Node {
             text_size: Size::ZERO,
             selection: None,
             icon: None,
+            gradient: None,
+            path: None,
+            text_spans: SmallVec::new(),
             image: None,
             image_fit: ImageFit::Contain,
             bg_color: None,
@@ -237,6 +235,9 @@ impl Node {
             || self.radius != next.radius
             || self.shadow != next.shadow
             || self.icon != next.icon
+            || self.gradient != next.gradient
+            || self.path != next.path
+            || self.text_spans != next.text_spans
             || self.image != next.image
             || self.image_fit != next.image_fit
             || self.selection != next.selection

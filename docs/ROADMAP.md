@@ -86,3 +86,9 @@
 - [x] Single-line `TextEdit` horizontal scrolling keeps the caret visible
 - [x] Transform-only `Node::offset`/`opacity` + `El::offset`/`El::opacity` (Batch 2)
 - [x] Timed `Easing` + `TweenTrack` + reduced-motion registry (Batch 2)
+
+## Phase 11 — v0.4.0 Rich Visual Primitives
+- [x] `LinearGradient` + `PaintCommand::LinearGradient` + rounded-SDF CPU rasterizer
+- [x] `PaintCommand::Path` (`PathSegment`/`PathStyle`/`PathId`/`PathData`/`PathStore`) via `zeno` cached masks
+- [x] Expanded `IconKind`: Search, Plus, Minus, ChevronRight, ChevronUp, Info, Warning, Copy, Trash
+- [x] Inline rich text `TextSpan` (color/weight/underline) via Parley ranged styles

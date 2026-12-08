@@ -157,6 +157,22 @@ fn shade_rounded_pixel(
     }
 }
 
+/// Octagon approximating a circle, used by the ring-shaped icons.
+fn ring(w: f32, h: f32, cx: f32, cy: f32, r: f32) -> Vec<Command> {
+    let mut commands = Vec::with_capacity(9);
+    for step in 0..8 {
+        let angle = (step as f32) * std::f32::consts::FRAC_PI_4;
+        let point = Vector::new(w * (cx + r * angle.cos()), h * (cy + r * angle.sin()));
+        commands.push(if step == 0 {
+            Command::MoveTo(point)
+        } else {
+            Command::LineTo(point)
+        });
+    }
+    commands.push(Command::Close);
+    commands
+}
+
 /// Rasterizes one built-in icon as a stroked path mask.
 pub(crate) fn draw_icon(
     surface: &mut SurfaceBuffer,
@@ -190,6 +206,72 @@ pub(crate) fn draw_icon(
             Command::LineTo(Vector::new(w * 0.72, h * 0.72)),
             Command::MoveTo(Vector::new(w * 0.72, h * 0.28)),
             Command::LineTo(Vector::new(w * 0.28, h * 0.72)),
+        ],
+        IconKind::Search => {
+            let mut commands = ring(w, h, 0.42, 0.42, 0.20);
+            commands.push(Command::MoveTo(Vector::new(w * 0.57, h * 0.57)));
+            commands.push(Command::LineTo(Vector::new(w * 0.78, h * 0.78)));
+            commands
+        }
+        IconKind::Plus => vec![
+            Command::MoveTo(Vector::new(w * 0.50, h * 0.24)),
+            Command::LineTo(Vector::new(w * 0.50, h * 0.76)),
+            Command::MoveTo(Vector::new(w * 0.24, h * 0.50)),
+            Command::LineTo(Vector::new(w * 0.76, h * 0.50)),
+        ],
+        IconKind::Minus => vec![
+            Command::MoveTo(Vector::new(w * 0.24, h * 0.50)),
+            Command::LineTo(Vector::new(w * 0.76, h * 0.50)),
+        ],
+        IconKind::ChevronRight => vec![
+            Command::MoveTo(Vector::new(w * 0.36, h * 0.22)),
+            Command::LineTo(Vector::new(w * 0.64, h * 0.50)),
+            Command::LineTo(Vector::new(w * 0.36, h * 0.78)),
+        ],
+        IconKind::ChevronUp => vec![
+            Command::MoveTo(Vector::new(w * 0.22, h * 0.64)),
+            Command::LineTo(Vector::new(w * 0.50, h * 0.36)),
+            Command::LineTo(Vector::new(w * 0.78, h * 0.64)),
+        ],
+        IconKind::Info => {
+            let mut commands = ring(w, h, 0.50, 0.50, 0.28);
+            commands.push(Command::MoveTo(Vector::new(w * 0.50, h * 0.38)));
+            commands.push(Command::LineTo(Vector::new(w * 0.50, h * 0.42)));
+            commands.push(Command::MoveTo(Vector::new(w * 0.50, h * 0.54)));
+            commands.push(Command::LineTo(Vector::new(w * 0.50, h * 0.68)));
+            commands
+        }
+        IconKind::Warning => vec![
+            Command::MoveTo(Vector::new(w * 0.50, h * 0.24)),
+            Command::LineTo(Vector::new(w * 0.79, h * 0.75)),
+            Command::LineTo(Vector::new(w * 0.21, h * 0.75)),
+            Command::Close,
+            Command::MoveTo(Vector::new(w * 0.50, h * 0.46)),
+            Command::LineTo(Vector::new(w * 0.50, h * 0.60)),
+            Command::MoveTo(Vector::new(w * 0.50, h * 0.67)),
+            Command::LineTo(Vector::new(w * 0.50, h * 0.70)),
+        ],
+        IconKind::Copy => vec![
+            Command::MoveTo(Vector::new(w * 0.36, h * 0.24)),
+            Command::LineTo(Vector::new(w * 0.76, h * 0.24)),
+            Command::LineTo(Vector::new(w * 0.76, h * 0.64)),
+            Command::LineTo(Vector::new(w * 0.36, h * 0.64)),
+            Command::Close,
+            Command::MoveTo(Vector::new(w * 0.24, h * 0.36)),
+            Command::LineTo(Vector::new(w * 0.24, h * 0.76)),
+            Command::LineTo(Vector::new(w * 0.64, h * 0.76)),
+        ],
+        IconKind::Trash => vec![
+            Command::MoveTo(Vector::new(w * 0.22, h * 0.30)),
+            Command::LineTo(Vector::new(w * 0.78, h * 0.30)),
+            Command::MoveTo(Vector::new(w * 0.42, h * 0.30)),
+            Command::LineTo(Vector::new(w * 0.42, h * 0.22)),
+            Command::LineTo(Vector::new(w * 0.58, h * 0.22)),
+            Command::LineTo(Vector::new(w * 0.58, h * 0.30)),
+            Command::MoveTo(Vector::new(w * 0.30, h * 0.30)),
+            Command::LineTo(Vector::new(w * 0.35, h * 0.78)),
+            Command::LineTo(Vector::new(w * 0.65, h * 0.78)),
+            Command::LineTo(Vector::new(w * 0.70, h * 0.30)),
         ],
     };
 

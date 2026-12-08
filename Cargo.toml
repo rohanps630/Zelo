@@ -12,7 +12,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
@@ -32,13 +32,13 @@ dbg_macro = "deny"
 todo = "warn"
 
 [workspace.dependencies]
-zelo-core = { path = "crates/zelo-core", version = "0.3.1" }
-zelo-paint = { path = "crates/zelo-paint", version = "0.3.1" }
-zelo-cpu = { path = "crates/zelo-cpu", version = "0.3.1" }
-zelo-platform = { path = "crates/zelo-platform", version = "0.3.1" }
-zelo-harness = { path = "crates/zelo-harness", version = "0.3.1" }
-zelo-kit = { path = "crates/zelo-kit", version = "0.3.1" }
-zelo = { path = "crates/zelo", version = "0.3.1" }
+zelo-core = { path = "crates/zelo-core", version = "0.4.0" }
+zelo-paint = { path = "crates/zelo-paint", version = "0.4.0" }
+zelo-cpu = { path = "crates/zelo-cpu", version = "0.4.0" }
+zelo-platform = { path = "crates/zelo-platform", version = "0.4.0" }
+zelo-harness = { path = "crates/zelo-harness", version = "0.4.0" }
+zelo-kit = { path = "crates/zelo-kit", version = "0.4.0" }
+zelo = { path = "crates/zelo", version = "0.4.0" }
 
 accesskit = "0.25"
 accesskit_winit = "0.34"

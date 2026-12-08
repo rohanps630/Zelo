@@ -1,6 +1,7 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
 mod transform;
+mod visual;
 
 use std::hash::Hash;
 

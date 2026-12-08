@@ -483,13 +483,14 @@ impl<A: App> Runtime<A> {
         let focused_label = self.focused_label();
         let focused_key = self.focused_key();
         let wakeup = self.wakeups.sender();
-        let (text, images) = self.renderer.text_and_images_mut();
+        let (text, images, paths) = self.renderer.render_resources_mut();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
             images,
+            paths,
             wakeup,
             text: Some(text),
             focused_label,
