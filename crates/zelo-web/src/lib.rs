@@ -9,97 +9,24 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
+mod presenter;
+
+pub use presenter::CanvasPresenter;
+pub(crate) use presenter::{js_err, log_error};
+
 use wasm_bindgen::closure::Closure;
-use web_sys::{
-    CanvasRenderingContext2d, Event, HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent,
-};
+use web_sys::{Event, HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
 #[cfg(target_arch = "wasm32")]
 use zelo::catalog::Catalog;
-use zelo::platform::PointerButton;
-use zelo_core::{Key, KeyChord, Point, Size};
-use zelo_cpu::{CpuRenderer, SurfaceBuffer};
+use zelo_core::{Key, KeyChord, Point, PointerButton, Rect, Size};
+use zelo_cpu::CpuRenderer;
 
 /// Bundled SIL-OFL font (Inter; see `assets/Inter-OFL.txt`).
 const INTER_FONT: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
 /// Canvas element id the harness page provides.
 const CANVAS_ID: &str = "zelo-canvas";
-
-fn js_err(value: wasm_bindgen::JsValue) -> String {
-    value
-        .as_string()
-        .unwrap_or_else(|| "web canvas error".to_owned())
-}
-
-/// Presents CPU surfaces on a 2D canvas context, dirty-rectangle first.
-pub struct CanvasPresenter {
-    context: CanvasRenderingContext2d,
-    canvas: HtmlCanvasElement,
-}
-
-impl std::fmt::Debug for CanvasPresenter {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CanvasPresenter").finish_non_exhaustive()
-    }
-}
-
-impl CanvasPresenter {
-    pub fn new(canvas: HtmlCanvasElement) -> Result<Self, String> {
-        let context = canvas
-            .get_context("2d")
-            .map_err(js_err)?
-            .ok_or_else(|| "2d canvas context unavailable".to_owned())?
-            .dyn_into::<CanvasRenderingContext2d>()
-            .map_err(|_| "2d canvas context has the wrong type".to_owned())?;
-        Ok(Self { context, canvas })
-    }
-
-    /// Blits `surface`, restricted to `dirty` (physical pixels) when given.
-    pub fn present(
-        &self,
-        surface: &SurfaceBuffer,
-        dirty: Option<(i32, i32, u32, u32)>,
-    ) -> Result<(), String> {
-        let width = surface.width();
-        let height = surface.height();
-        if width == 0 || height == 0 {
-            return Ok(());
-        }
-        let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-            wasm_bindgen::Clamped(surface.pixels()),
-            width,
-            height,
-        )
-        .map_err(js_err)?;
-        match dirty {
-            Some((x, y, w, h)) if w > 0 && h > 0 && (w < width || h < height) => {
-                self.context
-                    .put_image_data_with_dirty_x_and_dirty_y_and_dirty_width_and_dirty_height(
-                        &image,
-                        0.0,
-                        0.0,
-                        f64::from(x),
-                        f64::from(y),
-                        f64::from(w),
-                        f64::from(h),
-                    )
-                    .map_err(js_err)?;
-            }
-            _ => {
-                self.context
-                    .put_image_data(&image, 0.0, 0.0)
-                    .map_err(js_err)?;
-            }
-        }
-        Ok(())
-    }
-
-    #[must_use]
-    pub fn canvas(&self) -> &HtmlCanvasElement {
-        &self.canvas
-    }
-}
 
 struct WebState<A: App> {
     runtime: Runtime<A>,
@@ -112,8 +39,8 @@ struct WebState<A: App> {
 impl<A: App> WebState<A> {
     fn physical_size(&self) -> (u32, u32) {
         (
-            self.presenter.canvas.width().max(1),
-            self.presenter.canvas.height().max(1),
+            self.presenter.canvas().width().clamp(1, MAX_CANVAS_DIM),
+            self.presenter.canvas().height().clamp(1, MAX_CANVAS_DIM),
         )
     }
 
@@ -125,37 +52,31 @@ impl<A: App> WebState<A> {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick);
         self.last_tick = now;
-        if self
-            .runtime
-            .next_timer_in()
-            .is_some_and(|remaining| remaining.is_zero())
-        {
+        if self.runtime.next_timer_in().is_some() {
             let _ = self.runtime.advance_timers(dt);
         }
         let (width, height) = self.physical_size();
         let dt_secs = dt.as_secs_f32();
         self.runtime.frame_with_dt(width, height, dt_secs);
-        let _ = self.present_dirty();
+        if let Err(error) = self.present_dirty() {
+            log_error("zelo-web present failed", &error);
+        }
         if self.wants_more_frames() {
             self.schedule();
         }
     }
 
     fn present_dirty(&mut self) -> Result<(), String> {
-        let surface = self.runtime.renderer().surface();
-        let scale = self.runtime.scale_factor().max(1.0);
         let dirty = self.runtime.last_dirty();
-        let region = if dirty.is_empty() {
-            None
-        } else {
-            let bounds = dirty.bounding_rect();
-            Some((
-                (bounds.x * scale).floor() as i32,
-                (bounds.y * scale).floor() as i32,
-                (bounds.width * scale).ceil() as u32,
-                (bounds.height * scale).ceil() as u32,
-            ))
-        };
+        if dirty.is_empty() {
+            // Nothing repainted this frame: presenting again would only copy
+            // the whole surface into JS for a no-op blit.
+            return Ok(());
+        }
+        let bounds = dirty.bounding_rect();
+        let scale = self.runtime.scale_factor().max(1.0);
+        let region = dirty_region(bounds, scale);
+        let surface = self.runtime.renderer().surface();
         self.presenter.present(surface, region)
     }
 
@@ -164,7 +85,9 @@ impl<A: App> WebState<A> {
             return;
         };
         let function: &js_sys::Function = (*callback).as_ref().unchecked_ref();
-        let _ = self.window.request_animation_frame(function);
+        if let Err(error) = self.window.request_animation_frame(function) {
+            log_error("zelo-web requestAnimationFrame failed", &js_err(error));
+        }
     }
 }
 
@@ -236,6 +159,20 @@ fn map_key(key: &str) -> Option<Key> {
     })
 }
 
+/// Hard cap on canvas backing-store dimensions (hostile CSS/DPR guard).
+const MAX_CANVAS_DIM: u32 = 16384;
+
+/// Clamped physical canvas size for a CSS size at `dpr`, or `None` if the
+/// result would be non-finite or exceed [`MAX_CANVAS_DIM`].
+fn physical_dims(client_w: f32, client_h: f32, dpr: f32) -> Option<(u32, u32)> {
+    let w = client_w * dpr;
+    let h = client_h * dpr;
+    if !w.is_finite() || !h.is_finite() || w > MAX_CANVAS_DIM as f32 || h > MAX_CANVAS_DIM as f32 {
+        return None;
+    }
+    Some((w.max(1.0) as u32, h.max(1.0) as u32))
+}
+
 /// Mounts `app` onto the `#zelo-canvas` element with a bundled font.
 pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_owned())?;
@@ -249,10 +186,12 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     let dpr = window.device_pixel_ratio().max(1.0) as f32;
     let client_w = canvas.client_width().max(1) as f32;
     let client_h = canvas.client_height().max(1) as f32;
-    canvas.set_width((client_w * dpr) as u32);
-    canvas.set_height((client_h * dpr) as u32);
+    let (phys_w, phys_h) = physical_dims(client_w, client_h, dpr)
+        .ok_or_else(|| "canvas physical size out of range".to_owned())?;
+    canvas.set_width(phys_w);
+    canvas.set_height(phys_h);
 
-    let mut renderer = CpuRenderer::new((client_w * dpr) as u32, (client_h * dpr) as u32);
+    let mut renderer = CpuRenderer::new(phys_w, phys_h);
     renderer
         .text_engine_mut()
         .register_font_data(INTER_FONT.to_vec());
@@ -276,9 +215,17 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     state.borrow_mut().frame_callback = Some(Rc::new(frame_callback));
 
     let mut listeners: Vec<Closure<dyn FnMut(Event)>> = Vec::new();
+    let listener_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let mut listen =
         |target: &web_sys::EventTarget, kind: &str, handler: Closure<dyn FnMut(Event)>| {
-            let _ = target.add_event_listener_with_callback(kind, handler.as_ref().unchecked_ref());
+            if let Err(error) =
+                target.add_event_listener_with_callback(kind, handler.as_ref().unchecked_ref())
+            {
+                let mut slot = listener_error.borrow_mut();
+                if slot.is_none() {
+                    *slot = Some(format!("{kind} listener: {}", js_err(error)));
+                }
+            }
             listeners.push(handler);
         };
 
@@ -449,6 +396,34 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         );
     }
 
+    // Window resize: re-size the backing store and logical viewport.
+    {
+        let resized = Rc::clone(&state);
+        listen(
+            window.unchecked_ref::<web_sys::EventTarget>(),
+            "resize",
+            Closure::wrap(Box::new(move |_event: Event| {
+                let mut state = resized.borrow_mut();
+                let canvas = state.presenter.canvas().clone();
+                let dpr = state.window.device_pixel_ratio().max(1.0) as f32;
+                let client_w = canvas.client_width().max(1) as f32;
+                let client_h = canvas.client_height().max(1) as f32;
+                if let Some((w, h)) = physical_dims(client_w, client_h, dpr) {
+                    canvas.set_width(w);
+                    canvas.set_height(h);
+                    state
+                        .runtime
+                        .set_viewport(Size::new(client_w, client_h), dpr);
+                    state.frame();
+                }
+            }) as Box<dyn FnMut(Event)>),
+        );
+    }
+
+    if let Some(error) = listener_error.borrow_mut().take() {
+        return Err(error);
+    }
+
     // First frame, then keep the loop alive only while the app wants frames.
     state.borrow_mut().frame();
 
@@ -456,7 +431,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
 }
 
 /// Browser entry point: mounts the component catalog on `#zelo-canvas`.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "catalog"))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     match mount(Catalog::new()) {
@@ -468,5 +443,64 @@ pub fn start() {
         Err(error) => {
             web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&error));
         }
+    }
+}
+
+/// Physical-pixel dirty rect for a logical region at `scale` (floor origin,
+/// ceil extent), clamped to non-negative origin and at least 1px extent.
+fn dirty_region(bounds: Rect, scale: f32) -> Option<(i32, i32, u32, u32)> {
+    let scale = scale.max(1.0);
+    if bounds.is_empty() || !bounds.x.is_finite() || !bounds.y.is_finite() {
+        return None;
+    }
+    let x = (bounds.x * scale).floor() as i32;
+    let y = (bounds.y * scale).floor() as i32;
+    let w = (bounds.width * scale).ceil() as u32;
+    let h = (bounds.height * scale).ceil() as u32;
+    Some((x.max(0), y.max(0), w.max(1), h.max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirty_region_floors_origin_and_ceils_extent() {
+        let region = dirty_region(Rect::new(10.3, 20.7, 30.2, 40.9), 2.0);
+        assert_eq!(region, Some((20, 41, 61, 82)));
+        assert_eq!(
+            dirty_region(Rect::new(-5.0, -5.0, 10.0, 10.0), 1.0),
+            Some((0, 0, 10, 10))
+        );
+        assert_eq!(dirty_region(Rect::ZERO, 1.0), None);
+        assert_eq!(
+            dirty_region(Rect::new(f32::NAN, 0.0, 10.0, 10.0), 1.0),
+            None
+        );
+    }
+
+    #[test]
+    fn physical_dims_clamp_hostile_sizes() {
+        assert_eq!(physical_dims(800.0, 600.0, 2.0), Some((1600, 1200)));
+        assert_eq!(physical_dims(0.0, 0.0, 1.0), Some((1, 1)));
+        assert_eq!(physical_dims(100_000.0, 10.0, 2.0), None);
+        assert_eq!(physical_dims(f32::INFINITY, 10.0, 1.0), None);
+        assert_eq!(physical_dims(10.0, f32::NAN, 1.0), None);
+    }
+
+    #[test]
+    fn dom_key_and_button_mapping() {
+        assert_eq!(map_key(" "), Some(Key::Space));
+        assert_eq!(map_key("Escape"), Some(Key::Escape));
+        assert_eq!(map_key("ArrowDown"), Some(Key::ArrowDown));
+        assert_eq!(map_key("a"), Some(Key::Character('a')));
+        assert_eq!(map_key("Z"), Some(Key::Character('Z')));
+        assert_eq!(map_key("F1"), None);
+        assert_eq!(map_key("aa"), None);
+        assert_eq!(map_key(""), None);
+        assert_eq!(pointer_button(0), PointerButton::Primary);
+        assert_eq!(pointer_button(1), PointerButton::Middle);
+        assert_eq!(pointer_button(2), PointerButton::Secondary);
+        assert_eq!(pointer_button(99), PointerButton::Primary);
     }
 }

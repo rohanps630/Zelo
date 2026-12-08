@@ -18,6 +18,7 @@ default = []
 harness = ["dep:zelo-harness"]
 catalog = []
 gpu = ["dep:zelo-gpu"]
+menu-bar = ["zelo-platform/menu-bar"]
 
 [dependencies]
 accesskit.workspace = true

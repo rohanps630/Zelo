@@ -24,7 +24,19 @@ pub use dialogs::{open_file_dialog, save_file_dialog};
 pub use menu_bar::{MenuBarSpec, MenuItemSpec, MenuSpec};
 pub use presenter::{Presenter, SoftbufferPresenter};
 #[cfg(not(target_arch = "wasm32"))]
-pub use winit_backend::run_winit_app;
+pub use winit_backend::{run_winit_app, run_winit_app_with_presenter};
+
+/// Web stub: native windows do not exist on the web target.
+#[cfg(target_arch = "wasm32")]
+pub fn run_winit_app_with_presenter<A: PlatformApp>(
+    _options: WindowOptions,
+    _app: A,
+    _factory: Box<dyn FnOnce()>,
+) -> Result<(), PlatformError> {
+    Err(PlatformError::Unsupported(
+        "native windows are unavailable on web",
+    ))
+}
 
 /// Web stub: native windows do not exist on the web target.
 #[cfg(target_arch = "wasm32")]
@@ -72,13 +84,7 @@ impl Default for WindowOptions {
     }
 }
 
-/// Mouse/trackpad button identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PointerButton {
-    Primary,
-    Secondary,
-    Middle,
-}
+pub use zelo_core::PointerButton;
 
 /// Cursor shape requested by the focused widget.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

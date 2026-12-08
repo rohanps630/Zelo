@@ -81,9 +81,11 @@ pub enum AppEvent {
     },
     /// The OS switched between light and dark appearance.
     ThemeChanged(bool),
-    /// A file was dropped onto the window; the path is the first dropped file.
+    /// One file dropped onto the window (a multi-file drop arrives as one
+    /// event per file, in drop order).
     FileDropped(PathBuf),
-    /// A secondary pointer press on an interactive control.
+    /// A secondary pointer press on an interactive control, delivered after
+    /// the matching `PointerDown`. Presses on empty space raise no event.
     ContextMenu {
         position: Point,
         key: NodeKey,
@@ -163,7 +165,20 @@ pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformErr
     match GpuRenderer::try_new(width, height) {
         Some(renderer) => {
             let runtime = Runtime::with_backend(app, options.size, renderer);
-            run_winit_app(options, runtime)
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                zelo_platform::run_winit_app_with_presenter(
+                    options,
+                    runtime,
+                    |window, physical_width, physical_height| {
+                        zelo_gpu::WgpuPresenter::new(window, physical_width, physical_height)
+                    },
+                )
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                run_winit_app(options, runtime)
+            }
         }
         None => run(options, app),
     }

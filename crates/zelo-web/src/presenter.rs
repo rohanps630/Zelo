@@ -1,0 +1,139 @@
+//! Canvas 2D presenter: dirty-rect `putImageData` over CPU surfaces.
+
+use wasm_bindgen::JsCast;
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use zelo_cpu::SurfaceBuffer;
+
+pub(crate) fn log_error(context: &str, error: &str) {
+    web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&format!(
+        "{context}: {error}"
+    )));
+}
+
+pub(crate) fn js_err(value: wasm_bindgen::JsValue) -> String {
+    value
+        .as_string()
+        .unwrap_or_else(|| "web canvas error".to_owned())
+}
+
+/// Presents CPU surfaces on a 2D canvas context, dirty-rectangle first.
+pub struct CanvasPresenter {
+    context: CanvasRenderingContext2d,
+    canvas: HtmlCanvasElement,
+    extent: (u32, u32),
+}
+
+impl std::fmt::Debug for CanvasPresenter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanvasPresenter").finish_non_exhaustive()
+    }
+}
+
+impl CanvasPresenter {
+    pub fn new(canvas: HtmlCanvasElement) -> Result<Self, String> {
+        let context = canvas
+            .get_context("2d")
+            .map_err(js_err)?
+            .ok_or_else(|| "2d canvas context unavailable".to_owned())?
+            .dyn_into::<CanvasRenderingContext2d>()
+            .map_err(|_| "2d canvas context has the wrong type".to_owned())?;
+        let extent = (canvas.width().max(1), canvas.height().max(1));
+        Ok(Self {
+            context,
+            canvas,
+            extent,
+        })
+    }
+
+    /// Blits `surface`, restricted to `dirty` (physical pixels) when given.
+    /// Dirty presents upload only the dirty rows (cropped `ImageData`), so a
+    /// hover-sized repaint copies a hover-sized slice, not the whole frame.
+    pub fn present(
+        &self,
+        surface: &SurfaceBuffer,
+        dirty: Option<(i32, i32, u32, u32)>,
+    ) -> Result<(), String> {
+        let width = surface.width();
+        let height = surface.height();
+        if width == 0 || height == 0 {
+            return Ok(());
+        }
+        match dirty {
+            Some((x, y, w, h)) if w > 0 && h > 0 && (w < width || h < height) => {
+                let x0 = x.max(0) as u32;
+                let y0 = y.max(0) as u32;
+                let w = w.min(width.saturating_sub(x0));
+                let h = h.min(height.saturating_sub(y0));
+                if w == 0 || h == 0 {
+                    return Ok(());
+                }
+                let mut cropped = Vec::with_capacity(w as usize * h as usize * 4);
+                let stride = width as usize * 4;
+                for row in 0..h as usize {
+                    let start = (y0 as usize + row) * stride + x0 as usize * 4;
+                    let end = start + w as usize * 4;
+                    if let Some(bytes) = surface.pixels().get(start..end) {
+                        cropped.extend_from_slice(bytes);
+                    }
+                }
+                let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+                    wasm_bindgen::Clamped(&cropped),
+                    w,
+                    h,
+                )
+                .map_err(js_err)?;
+                self.context
+                    .put_image_data(&image, f64::from(x0), f64::from(y0))
+                    .map_err(js_err)?;
+            }
+            _ => {
+                let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+                    wasm_bindgen::Clamped(surface.pixels()),
+                    width,
+                    height,
+                )
+                .map_err(js_err)?;
+                self.context
+                    .put_image_data(&image, 0.0, 0.0)
+                    .map_err(js_err)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn canvas(&self) -> &HtmlCanvasElement {
+        &self.canvas
+    }
+}
+
+impl zelo::platform::Presenter for CanvasPresenter {
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), zelo::platform::PlatformError> {
+        let width = width.max(1);
+        let height = height.max(1);
+        self.canvas.set_width(width);
+        self.canvas.set_height(height);
+        self.extent = (width, height);
+        Ok(())
+    }
+
+    fn present(&mut self, rgba: &[u8]) -> Result<(), zelo::platform::PlatformError> {
+        let (width, height) = self.extent;
+        let expected = width as usize * height as usize * 4;
+        if rgba.len() != expected {
+            return Err(zelo::platform::PlatformError::PresentFailed(format!(
+                "frame length {} does not match {width}x{height} RGBA extent",
+                rgba.len()
+            )));
+        }
+        let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+            wasm_bindgen::Clamped(rgba),
+            width,
+            height,
+        )
+        .map_err(|error| zelo::platform::PlatformError::PresentFailed(js_err(error)))?;
+        self.context
+            .put_image_data(&image, 0.0, 0.0)
+            .map_err(|error| zelo::platform::PlatformError::PresentFailed(js_err(error)))
+    }
+}

@@ -10,6 +10,10 @@ description = "Opt-in WebAssembly `<canvas>` backend for Zelo: the CPU rasterize
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["catalog"]
+catalog = ["zelo/catalog"]
+
 [lints]
 workspace = true
 
@@ -18,6 +22,6 @@ js-sys.workspace = true
 wasm-bindgen.workspace = true
 web-sys.workspace = true
 web-time.workspace = true
-zelo = { workspace = true, features = ["catalog"] }
+zelo.workspace = true
 zelo-core.workspace = true
 zelo-cpu.workspace = true

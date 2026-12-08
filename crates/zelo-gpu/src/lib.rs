@@ -9,6 +9,7 @@
 //! through the same `RenderBackend` seam as `CpuRenderer`; with no adapter
 //! present the renderer degrades to the CPU rasterizer outright.
 
+mod helpers;
 mod masks;
 mod presenter;
 mod render;
@@ -20,7 +21,6 @@ mod tests;
 pub use presenter::WgpuPresenter;
 
 use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
 use zelo_core::{Color, ImageId, PathData, PathId, Point, Rect};
 use zelo_cpu::{CpuRenderer, RenderBackend, RenderResources, SurfaceBuffer};
 use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
@@ -29,6 +29,10 @@ use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 const DRAW_STRIDE: u64 = 512;
 /// Gradient stops carried per draw (the shader array size).
 const MAX_STOPS: usize = 8;
+/// Hard cap for fallback mask surfaces (hostile sizes cannot force huge allocs).
+const MAX_MASK_DIM: u32 = 16384;
+/// Entries kept in the image/mask texture caches before a wholesale clear.
+const MAX_CACHED_TEXTURES: usize = 256;
 
 /// Per-draw uniforms; field order and padding mirror the WGSL layout exactly.
 #[repr(C)]
@@ -51,6 +55,7 @@ struct DrawUniforms {
     stops: [[f32; 4]; MAX_STOPS],
     // WGSL uniform arrays stride by 16 bytes even for scalars.
     offsets: [[f32; 4]; MAX_STOPS],
+    quad: [f32; 4],
 }
 
 impl Default for DrawUniforms {
@@ -72,7 +77,7 @@ enum Draw {
     Shaded(DrawUniforms),
     Textured {
         uniforms: DrawUniforms,
-        texture: wgpu::Texture,
+        view: wgpu::TextureView,
     },
 }
 
@@ -84,16 +89,24 @@ pub struct GpuRenderer {
     resources: RenderResources,
     clip_stack: Vec<(Rect, f32)>,
     transform_stack: Vec<(Point, f32)>,
-    image_textures: std::collections::HashMap<ImageId, wgpu::Texture>,
+    image_textures: std::collections::HashMap<ImageId, (wgpu::Texture, wgpu::TextureView)>,
+    mask_textures: std::collections::HashMap<u64, (wgpu::Texture, wgpu::TextureView)>,
+    scratch: Option<CpuRenderer>,
+    scratch_arena: zelo_paint::PaintArena,
 }
 
 struct GpuDevice {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    textured_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    dummy_texture: wgpu::Texture,
+    dummy_view: wgpu::TextureView,
+    uniform_buffer: Option<wgpu::Buffer>,
+    uniform_capacity: u64,
+    shaded_groups: Vec<wgpu::BindGroup>,
+    readback_buffer: Option<wgpu::Buffer>,
     target: wgpu::Texture,
     target_size: (u32, u32),
 }
@@ -138,6 +151,7 @@ fn make_target(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture 
 fn build_pipeline(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
+    blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("zelo-gpu paint"),
@@ -166,7 +180,7 @@ fn build_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -186,7 +200,7 @@ impl GpuRenderer {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: true,
@@ -212,11 +226,24 @@ impl GpuRenderer {
                 },
             ],
         });
-        let pipeline = build_pipeline(&device, &bind_group_layout);
+        let pipeline = build_pipeline(
+            &device,
+            &bind_group_layout,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+        // Textured draws sample premultiplied CPU masks, so they blend in the
+        // premultiplied convention (source factor One) instead.
+        let textured_pipeline = build_pipeline(
+            &device,
+            &bind_group_layout,
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        );
+        // Nearest sampling: mask textures are 1:1 with destination pixels, and
+        // linear filtering of straight-alpha masks darkens their edges.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("zelo-gpu sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
         let dummy_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -252,6 +279,7 @@ impl GpuRenderer {
                 depth_or_array_layers: 1,
             },
         );
+        let dummy_view = dummy_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let target_size = (physical_width.max(1), physical_height.max(1));
         let target = make_target(&device, target_size.0, target_size.1);
         Some(Self {
@@ -259,9 +287,14 @@ impl GpuRenderer {
                 device,
                 queue,
                 pipeline,
+                textured_pipeline,
                 bind_group_layout,
                 sampler,
-                dummy_texture,
+                dummy_view,
+                uniform_buffer: None,
+                uniform_capacity: 0,
+                shaded_groups: Vec::new(),
+                readback_buffer: None,
                 target,
                 target_size,
             }),
@@ -271,6 +304,9 @@ impl GpuRenderer {
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
             image_textures: std::collections::HashMap::new(),
+            mask_textures: std::collections::HashMap::new(),
+            scratch: None,
+            scratch_arena: zelo_paint::PaintArena::new(),
         })
     }
 
@@ -283,6 +319,9 @@ impl GpuRenderer {
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
             image_textures: std::collections::HashMap::new(),
+            mask_textures: std::collections::HashMap::new(),
+            scratch: None,
+            scratch_arena: zelo_paint::PaintArena::new(),
         }
     }
 
@@ -295,156 +334,6 @@ impl GpuRenderer {
     /// Uploads a vector path into the shared path store.
     pub fn insert_path(&mut self, data: PathData) -> Option<PathId> {
         self.resources.paths_mut().insert(data)
-    }
-
-    fn ensure_target(&mut self, width: u32, height: u32) {
-        let Some(gpu) = self.device.as_mut() else {
-            return;
-        };
-        if gpu.target_size != (width, height) {
-            gpu.target = make_target(&gpu.device, width, height);
-            gpu.target_size = (width, height);
-        }
-    }
-
-    fn upload_texture(&mut self, pixels: &[u8], width: u32, height: u32) -> Option<wgpu::Texture> {
-        let gpu = self.device.as_ref()?;
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("zelo-gpu mask"),
-            size: wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width.max(1) * 4),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
-                depth_or_array_layers: 1,
-            },
-        );
-        Some(texture)
-    }
-
-    fn image_texture(&mut self, image: ImageId) -> Option<wgpu::Texture> {
-        if let Some(texture) = self.image_textures.get(&image) {
-            return Some(texture.clone());
-        }
-        let data = self.resources.images().get(image)?.clone();
-        let texture = self.upload_texture(data.pixels(), data.width(), data.height())?;
-        self.image_textures.insert(image, texture.clone());
-        Some(texture)
-    }
-
-    /// CPU-rasterizes one fallback command into a fresh surface (its mask).
-    fn rasterize_fallback(
-        &self,
-        width: u32,
-        height: u32,
-        build: impl FnOnce(&mut PaintList<'_>),
-        scale: f32,
-    ) -> SurfaceBuffer {
-        let width = width.max(1);
-        let height = height.max(1);
-        let mut scratch = CpuRenderer::new(width, height);
-        // Share the main text engine's shaping via the scratch renderer's own
-        // engine: glyphs still rasterize identically (same font stack).
-        let mut arena = zelo_paint::PaintArena::new();
-        {
-            let mut list = arena.begin_frame(scale);
-            build(&mut list);
-            let _ = scratch.render(&list, &DirtyRegions::new(), Color::TRANSPARENT);
-        }
-        let mut surface = SurfaceBuffer::new(width, height);
-        surface
-            .pixels_mut()
-            .copy_from_slice(scratch.surface().pixels());
-        surface
-    }
-
-    fn readback(&mut self) {
-        let Some(gpu) = self.device.as_ref() else {
-            return;
-        };
-        let (width, height) = gpu.target_size;
-        let padded_row = (width * 4).next_multiple_of(256).max(256);
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("zelo-gpu readback"),
-            size: u64::from(padded_row) * u64::from(height),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("zelo-gpu readback encoder"),
-            });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &gpu.target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        gpu.queue.submit(Some(encoder.finish()));
-        let slice = buffer.slice(..);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        let _ = gpu.device.poll(wgpu::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        });
-        let Ok(Ok(())) = receiver.recv() else {
-            return;
-        };
-        let mapped = slice.get_mapped_range();
-        self.mirror.resize(width, height);
-        let row_bytes = (width * 4) as usize;
-        for row in 0..height as usize {
-            let src = row * padded_row as usize;
-            let dst = row * row_bytes;
-            if let (Some(src_slice), Some(dst_slice)) = (
-                mapped.get(src..src + row_bytes),
-                self.mirror.pixels_mut().get_mut(dst..dst + row_bytes),
-            ) {
-                dst_slice.copy_from_slice(src_slice);
-            }
-        }
     }
 }
 

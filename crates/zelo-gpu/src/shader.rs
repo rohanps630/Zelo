@@ -24,6 +24,7 @@ struct Uniforms {
     _pad: f32,
     stops: array<vec4<f32>, 8>,
     offsets: array<vec4<f32>, 8>,
+    quad: vec4<f32>,           // geometry rect (may exceed `rect` for shadows)
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -32,20 +33,31 @@ struct Uniforms {
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) uv: vec2<f32>,
+    @location(0) px: vec2<f32>,
 }
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> VertexOut {
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0),
+    // Two triangles covering exactly the (possibly oversized) quad rect, so
+    // fragment cost scales with dirty area, not surface area.
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 1.0),
     );
-    let pos = positions[index];
+    let corner = corners[index];
+    let px = u.quad.xy + corner * u.quad.zw;
     var out: VertexOut;
-    out.clip = vec4<f32>(pos, 0.0, 1.0);
-    out.uv = pos * 0.5 + 0.5;
+    out.clip = vec4<f32>(
+        (px.x / max(u.viewport_w, 1.0)) * 2.0 - 1.0,
+        1.0 - (px.y / max(u.viewport_h, 1.0)) * 2.0,
+        0.0,
+        1.0,
+    );
+    out.px = px;
     return out;
 }
 
@@ -90,8 +102,7 @@ fn sample_stops(t: f32) -> vec4<f32> {
 }
 
 @fragment
-fn fs(@location(0) uv_in: vec2<f32>) -> @location(0) vec4<f32> {
-    let p = vec2<f32>(uv_in.x * u.viewport_w, (1.0 - uv_in.y) * u.viewport_h);
+fn fs(@location(0) p: vec2<f32>) -> @location(0) vec4<f32> {
     let clipped = clip_coverage(p);
     if clipped <= 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
@@ -152,6 +163,6 @@ fn fs(@location(0) uv_in: vec2<f32>) -> @location(0) vec4<f32> {
     }
     let local = (p - u.rect.xy) / max(u.rect.zw, vec2<f32>(0.0001, 0.0001));
     let texel = textureSample(tex, samp, vec2<f32>(local.x, local.y));
-    return vec4<f32>(texel.rgb, outer * texel.a);
+    return vec4<f32>(texel.rgb * outer, outer * texel.a);
 }
 "#;

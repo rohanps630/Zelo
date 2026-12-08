@@ -22,9 +22,9 @@ use crate::{
 const ANIMATION_FRAME: std::time::Duration = std::time::Duration::from_millis(8);
 
 /// One live native window plus its presentation surface and clipboard.
-struct ActiveWindow {
+pub(crate) struct ActiveWindow {
     window: Arc<Window>,
-    presenter: SoftbufferPresenter,
+    presenter: Box<dyn Presenter>,
     clipboard: Clipboard,
     cursor: Point,
     modifiers: zelo_core::Modifiers,
@@ -80,15 +80,27 @@ impl PlatformWindow for ActiveWindow {
     }
 }
 
-struct WinitRunner<A: PlatformApp> {
+type PresenterFactory = Box<
+    dyn FnOnce(
+        std::sync::Arc<Window>,
+        u32,
+        u32,
+    ) -> Result<Box<dyn Presenter + 'static>, PlatformError>,
+>;
+
+pub(crate) struct WinitRunner<A: PlatformApp> {
     options: WindowOptions,
-    app: A,
-    active: Option<ActiveWindow>,
-    access: Option<Adapter>,
-    bridge: Arc<AccessBridge>,
-    fatal_error: Option<PlatformError>,
+    pub(crate) app: A,
+    // The menu drops before the window it was attached to (field order).
     #[cfg(feature = "menu-bar")]
     menu: Option<muda::Menu>,
+    #[cfg(feature = "menu-bar")]
+    menu_spec: Option<crate::MenuBarSpec>,
+    presenter_factory: Option<PresenterFactory>,
+    pub(crate) active: Option<ActiveWindow>,
+    pub(crate) access: Option<Adapter>,
+    pub(crate) bridge: Arc<AccessBridge>,
+    fatal_error: Option<PlatformError>,
 }
 
 impl<A: PlatformApp> WinitRunner<A> {
@@ -114,10 +126,10 @@ impl<A: PlatformApp> WinitRunner<A> {
     /// Routes queued native menu clicks into typed app actions.
     #[cfg(feature = "menu-bar")]
     fn drain_menu_actions(&mut self) {
-        let Some(spec) = self.options.menu_bar.clone() else {
+        let Some(spec) = self.menu_spec.as_ref() else {
             return;
         };
-        let actions = crate::menu_bar::drain_menu_events(&spec);
+        let actions = crate::menu_bar::drain_menu_events(spec);
         let mut redraw = false;
         for action in actions {
             redraw |= self.app.on_menu_action(action);
@@ -125,32 +137,6 @@ impl<A: PlatformApp> WinitRunner<A> {
         if redraw && let Some(active) = self.active.as_mut() {
             active.request_redraw();
         }
-    }
-
-    fn publish_access(&mut self) {
-        let Some(adapter) = self.access.as_mut() else {
-            return;
-        };
-        if !self.bridge.wants_tree() && !self.bridge.is_active() {
-            return;
-        }
-        let scale = self
-            .active
-            .as_ref()
-            .map_or(1.0_f32, PlatformWindow::scale_factor);
-        let Some(update) = self.app.access_tree(scale) else {
-            return;
-        };
-        adapter.update_if_active(move || update);
-        self.bridge.mark_published();
-    }
-
-    fn drain_access_actions(&mut self) -> bool {
-        let mut redraw = false;
-        for request in self.bridge.take_actions() {
-            redraw |= self.app.on_access_action(request);
-        }
-        redraw
     }
 }
 
@@ -194,13 +180,24 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         window.set_ime_allowed(true);
         window.set_visible(true);
 
-        let presenter = match SoftbufferPresenter::new(Arc::clone(&window)) {
-            Ok(presenter) => presenter,
-            Err(err) => {
-                self.fatal_error = Some(err);
-                event_loop.exit();
-                return;
-            }
+        let phys = window.inner_size();
+        let presenter: Box<dyn Presenter> = match self.presenter_factory.take() {
+            Some(factory) => match factory(Arc::clone(&window), phys.width, phys.height) {
+                Ok(presenter) => presenter,
+                Err(err) => {
+                    self.fatal_error = Some(err);
+                    event_loop.exit();
+                    return;
+                }
+            },
+            None => match SoftbufferPresenter::new(Arc::clone(&window)) {
+                Ok(presenter) => Box::new(presenter),
+                Err(err) => {
+                    self.fatal_error = Some(err);
+                    event_loop.exit();
+                    return;
+                }
+            },
         };
 
         let scale = window.scale_factor() as f32;
@@ -356,8 +353,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                     events.push(PlatformEvent::FocusChanged(*focused));
                 }
                 WindowEvent::ThemeChanged(theme) => {
-                    use winit::window::Theme;
-                    events.push(PlatformEvent::ThemeChanged(matches!(theme, Theme::Dark)));
+                    events.push(PlatformEvent::ThemeChanged(theme_is_dark(*theme)));
                 }
                 WindowEvent::DroppedFile(path) => {
                     events.push(PlatformEvent::FileDropped(path.clone()));
@@ -454,9 +450,32 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
 }
 
 /// Runs a native desktop window using `winit` + `softbuffer` with 0% idle CPU.
-pub fn run_winit_app<A: PlatformApp>(
+pub fn run_winit_app<A: PlatformApp>(options: WindowOptions, app: A) -> Result<(), PlatformError> {
+    run_winit_app_inner(options, app, None)
+}
+
+/// Runs a native desktop window with a caller-supplied presenter factory
+/// (invoked once with the created window and its physical size).
+pub fn run_winit_app_with_presenter<A: PlatformApp, P, F>(
+    options: WindowOptions,
+    app: A,
+    factory: F,
+) -> Result<(), PlatformError>
+where
+    P: Presenter + 'static,
+    F: FnOnce(std::sync::Arc<Window>, u32, u32) -> Result<P, PlatformError> + 'static,
+{
+    let boxed: PresenterFactory = Box::new(move |window, width, height| {
+        factory(window, width, height)
+            .map(|presenter| -> Box<dyn Presenter + 'static> { Box::new(presenter) })
+    });
+    run_winit_app_inner(options, app, Some(boxed))
+}
+
+fn run_winit_app_inner<A: PlatformApp>(
     options: WindowOptions,
     mut app: A,
+    presenter_factory: Option<PresenterFactory>,
 ) -> Result<(), PlatformError> {
     let event_loop = EventLoop::<()>::with_user_event()
         .build()
@@ -467,6 +486,8 @@ pub fn run_winit_app<A: PlatformApp>(
         let _ = proxy.send_event(());
     }));
 
+    #[cfg(feature = "menu-bar")]
+    let menu_spec = options.menu_bar.clone();
     let mut runner = WinitRunner {
         options,
         app,
@@ -476,6 +497,9 @@ pub fn run_winit_app<A: PlatformApp>(
         fatal_error: None,
         #[cfg(feature = "menu-bar")]
         menu: None,
+        #[cfg(feature = "menu-bar")]
+        menu_spec,
+        presenter_factory,
     };
 
     event_loop
@@ -486,4 +510,21 @@ pub fn run_winit_app<A: PlatformApp>(
         return Err(err);
     }
     Ok(())
+}
+
+/// Maps a `winit` window theme onto the dark-mode flag apps consume.
+fn theme_is_dark(theme: winit::window::Theme) -> bool {
+    matches!(theme, winit::window::Theme::Dark)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_is_dark;
+    use winit::window::Theme;
+
+    #[test]
+    fn theme_mapping() {
+        assert!(theme_is_dark(Theme::Dark));
+        assert!(!theme_is_dark(Theme::Light));
+    }
 }

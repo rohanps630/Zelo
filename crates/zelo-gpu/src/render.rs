@@ -3,6 +3,20 @@
 use super::masks::{path_bounds, shifted_path};
 use super::*;
 
+/// Stable cache key for one fallback command's rasterized mask.
+fn command_key(
+    tag: u8,
+    scale: f32,
+    fill: impl FnOnce(&mut std::collections::hash_map::DefaultHasher),
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    tag.hash(&mut hasher);
+    scale.to_bits().hash(&mut hasher);
+    fill(&mut hasher);
+    hasher.finish()
+}
+
 impl GpuRenderer {
     pub(crate) fn render_inner(
         &mut self,
@@ -11,7 +25,16 @@ impl GpuRenderer {
         clear_color: Color,
     ) -> Result<(), String> {
         if self.device.is_none() {
+            // Share this renderer's resources with the fallback face so
+            // images, paths, and fonts registered through the runtime are
+            // visible to it (swapped back out after the frame).
+            let shared = std::mem::take(&mut self.resources);
+            let spare = self.fallback.take_resources();
+            self.fallback.install_resources(shared);
             let _ = self.fallback.render(paint, dirty, clear_color);
+            let back = self.fallback.take_resources();
+            self.fallback.install_resources(spare);
+            self.resources = back;
             self.mirror.resize(
                 self.fallback.surface().width(),
                 self.fallback.surface().height(),
@@ -103,7 +126,6 @@ impl GpuRenderer {
                     radius,
                     shadow,
                 } => {
-                    let spread = shadow.spread * scale;
                     let expanded = Rect::new(
                         rect.x + offset.x + shadow.offset_x - shadow.spread,
                         rect.y + offset.y + shadow.offset_y - shadow.spread,
@@ -120,7 +142,14 @@ impl GpuRenderer {
                     base.kind = 2.0;
                     base.angle = shadow.blur * scale;
                     base.fill = rgba(shadow.color);
-                    let _ = spread;
+                    // Geometry quad covers the blur falloff beyond the SDF rect.
+                    let blur_px = (shadow.blur * scale).max(0.5);
+                    base.quad = [
+                        base.rect[0] - blur_px,
+                        base.rect[1] - blur_px,
+                        base.rect[2] + blur_px * 2.0,
+                        base.rect[3] + blur_px * 2.0,
+                    ];
                     draws.push(Draw::Shaded(base));
                 }
                 PaintCommand::PushClip { rect, radius } => {
@@ -184,79 +213,145 @@ impl GpuRenderer {
                         font_size * 1.5
                     };
                     let rect = Rect::new(origin.x, origin.y, est_w, est_h);
-                    let mask = self.rasterize_fallback(
-                        (est_w * scale).ceil() as u32,
-                        (est_h * scale).ceil() as u32,
-                        |list| {
-                            list.push_text_run(
-                                zelo_paint::TextRunSpec::new(Point::ZERO, text, font_size, color)
-                                    .weight(weight)
-                                    .frame(frame)
-                                    .wrap(wrap)
-                                    .align(align)
-                                    .center_vertical(center_vertical)
-                                    .selection(selection)
-                                    .spans(spans),
+                    let key = command_key(1, scale, |hasher| {
+                        use std::hash::Hash;
+                        text.hash(hasher);
+                        font_size.to_bits().hash(hasher);
+                        weight.value().to_bits().hash(hasher);
+                        color.r.hash(hasher);
+                        color.g.hash(hasher);
+                        color.b.hash(hasher);
+                        color.a.hash(hasher);
+                        frame.width.to_bits().hash(hasher);
+                        frame.height.to_bits().hash(hasher);
+                        wrap.hash(hasher);
+                        align.hash(hasher);
+                        center_vertical.hash(hasher);
+                        selection.hash(hasher);
+                        for span in spans {
+                            span.start.hash(hasher);
+                            span.end.hash(hasher);
+                            span.color.map(|c| (c.r, c.g, c.b, c.a)).hash(hasher);
+                            span.weight.map(|w| w.value().to_bits()).hash(hasher);
+                            span.underline.hash(hasher);
+                        }
+                    });
+                    let view = match self.cached_mask_view(key) {
+                        Some(view) => Some(view),
+                        None => {
+                            let mask = self.rasterize_fallback(
+                                (est_w * scale).ceil() as u32,
+                                (est_h * scale).ceil() as u32,
+                                |list| {
+                                    list.push_text_run(
+                                        zelo_paint::TextRunSpec::new(
+                                            Point::ZERO,
+                                            text,
+                                            font_size,
+                                            color,
+                                        )
+                                        .weight(weight)
+                                        .frame(frame)
+                                        .wrap(wrap)
+                                        .align(align)
+                                        .center_vertical(center_vertical)
+                                        .selection(selection)
+                                        .spans(spans),
+                                    );
+                                },
+                                scale,
                             );
-                        },
-                        scale,
-                    );
-                    if let Some(texture) =
-                        self.upload_texture(mask.pixels(), mask.width(), mask.height())
-                    {
+                            self.mask_texture(key, mask.pixels(), mask.width(), mask.height())
+                        }
+                    };
+                    if let Some(view) = view {
                         base.rect = physical(rect);
                         base.kind = 3.0;
                         draws.push(Draw::Textured {
                             uniforms: base,
-                            texture,
+                            view,
                         });
                     }
                 }
                 PaintCommand::Icon { rect, kind, color } => {
-                    let mask = self.rasterize_fallback(
-                        (rect.width * scale).ceil() as u32,
-                        (rect.height * scale).ceil() as u32,
-                        |list| {
-                            list.push_icon(
-                                Rect::new(0.0, 0.0, rect.width, rect.height),
-                                kind,
-                                color,
+                    let key = command_key(2, scale, |hasher| {
+                        use std::hash::Hash;
+                        format!("{kind:?}").hash(hasher);
+                        rect.width.to_bits().hash(hasher);
+                        rect.height.to_bits().hash(hasher);
+                        color.r.hash(hasher);
+                        color.g.hash(hasher);
+                        color.b.hash(hasher);
+                        color.a.hash(hasher);
+                    });
+                    let view = match self.cached_mask_view(key) {
+                        Some(view) => Some(view),
+                        None => {
+                            let mask = self.rasterize_fallback(
+                                (rect.width * scale).ceil() as u32,
+                                (rect.height * scale).ceil() as u32,
+                                |list| {
+                                    list.push_icon(
+                                        Rect::new(0.0, 0.0, rect.width, rect.height),
+                                        kind,
+                                        color,
+                                    );
+                                },
+                                scale,
                             );
-                        },
-                        scale,
-                    );
-                    if let Some(texture) =
-                        self.upload_texture(mask.pixels(), mask.width(), mask.height())
-                    {
+                            self.mask_texture(key, mask.pixels(), mask.width(), mask.height())
+                        }
+                    };
+                    if let Some(view) = view {
                         base.rect = physical(rect);
                         base.kind = 3.0;
                         draws.push(Draw::Textured {
                             uniforms: base,
-                            texture,
+                            view,
                         });
                     }
                 }
                 PaintCommand::Path { origin, path } => {
-                    let Some(data) = self.resources.paths().get(path).cloned() else {
+                    let Some(data) = self.resources.paths().get(path) else {
                         continue;
                     };
-                    let (min, max) = path_bounds(&data);
+                    let (min, max) = path_bounds(data);
+                    if !min.x.is_finite()
+                        || !min.y.is_finite()
+                        || !max.x.is_finite()
+                        || !max.y.is_finite()
+                    {
+                        continue;
+                    }
                     let pad = 4.0;
                     let local_origin = Point::new(min.x - pad, min.y - pad);
                     let w = (max.x - min.x + pad * 2.0).max(1.0);
                     let h = (max.y - min.y + pad * 2.0).max(1.0);
-                    let shifted = shifted_path(&data, Point::new(-local_origin.x, -local_origin.y));
-                    let mask = self.rasterize_path_mask(&shifted, w, h, scale);
-                    if let Some(texture) =
-                        self.upload_texture(mask.pixels(), mask.width(), mask.height())
-                    {
-                        let rect =
-                            Rect::new(origin.x + local_origin.x, origin.y + local_origin.y, w, h);
+                    let rect =
+                        Rect::new(origin.x + local_origin.x, origin.y + local_origin.y, w, h);
+                    let key = command_key(3, scale, |hasher| {
+                        use std::hash::Hash;
+                        path.raw().hash(hasher);
+                        min.x.to_bits().hash(hasher);
+                        min.y.to_bits().hash(hasher);
+                        max.x.to_bits().hash(hasher);
+                        max.y.to_bits().hash(hasher);
+                    });
+                    let view = match self.cached_mask_view(key) {
+                        Some(view) => Some(view),
+                        None => {
+                            let shifted =
+                                shifted_path(data, Point::new(-local_origin.x, -local_origin.y));
+                            let mask = self.rasterize_path_mask(&shifted, w, h, scale);
+                            self.mask_texture(key, mask.pixels(), mask.width(), mask.height())
+                        }
+                    };
+                    if let Some(view) = view {
                         base.rect = physical(rect);
                         base.kind = 3.0;
                         draws.push(Draw::Textured {
                             uniforms: base,
-                            texture,
+                            view,
                         });
                     }
                 }
@@ -269,7 +364,7 @@ impl GpuRenderer {
                         }
                         draws.push(Draw::Textured {
                             uniforms: base,
-                            texture,
+                            view: texture,
                         });
                     }
                 }
@@ -283,58 +378,91 @@ impl GpuRenderer {
 
 impl GpuRenderer {
     fn rasterize_path_mask(
-        &self,
+        &mut self,
         data: &PathData,
         width_logical: f32,
         height_logical: f32,
         scale: f32,
     ) -> SurfaceBuffer {
-        // The scratch CPU renderer needs the path in its own store.
-        let mut scratch = CpuRenderer::new(
-            (width_logical * scale).ceil() as u32,
-            (height_logical * scale).ceil() as u32,
-        );
-        let Some(id) = scratch.insert_path(data.clone()) else {
+        // Park the shifted path in the shared store for one rasterization,
+        // then remove it again so the store never grows from rendering.
+        let Some(id) = self.resources.paths_mut().insert(data.clone()) else {
             return SurfaceBuffer::new(1, 1);
         };
-        let mut arena = zelo_paint::PaintArena::new();
-        {
-            let mut list = arena.begin_frame(scale);
-            list.push_path(Point::ZERO, id);
-            let _ = scratch.render(&list, &DirtyRegions::new(), Color::TRANSPARENT);
-        }
-        let mut surface = SurfaceBuffer::new(scratch.surface().width(), scratch.surface().height());
-        surface
-            .pixels_mut()
-            .copy_from_slice(scratch.surface().pixels());
+        let surface = self.rasterize_fallback(
+            (width_logical * scale).ceil() as u32,
+            (height_logical * scale).ceil() as u32,
+            |list| list.push_path(Point::ZERO, id),
+            scale,
+        );
+        self.resources.paths_mut().remove(id);
         surface
     }
 
     fn encode(&mut self, draws: Vec<Draw>, clear_color: Color) -> Result<(), String> {
-        let Some(gpu) = self.device.as_ref() else {
+        let Some(gpu) = self.device.as_mut() else {
             return Ok(());
         };
+        // Pack uniforms (defaulting the geometry quad to the shading rect).
         let mut packed: Vec<u8> = Vec::with_capacity(draws.len() * DRAW_STRIDE as usize);
         for draw in &draws {
-            let uniforms = match draw {
-                Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => u,
+            let mut uniforms = match draw {
+                Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => *u,
             };
-            packed.extend_from_slice(bytemuck::bytes_of(uniforms));
-            packed.resize(
-                packed.len()
-                    + (DRAW_STRIDE as usize
-                        - std::mem::size_of::<DrawUniforms>() % DRAW_STRIDE as usize)
-                        % DRAW_STRIDE as usize,
-                0,
-            );
+            if uniforms.quad == [0.0; 4] {
+                uniforms.quad = uniforms.rect;
+            }
+            packed.extend_from_slice(bytemuck::bytes_of(&uniforms));
+            let remainder = packed.len() % DRAW_STRIDE as usize;
+            if remainder != 0 {
+                packed.resize(packed.len() + DRAW_STRIDE as usize - remainder, 0);
+            }
+        }
+        // Pooled uniform buffer, grown on demand; shaded bind groups keyed by
+        // draw index are rebuilt only when it is recreated.
+        let needed = packed.len() as u64;
+        if gpu.uniform_buffer.is_none() || gpu.uniform_capacity < needed {
+            let capacity = needed.max(32768);
+            gpu.uniform_buffer = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("zelo-gpu uniforms"),
+                size: capacity,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            gpu.uniform_capacity = capacity;
+            gpu.shaded_groups.clear();
         }
         let uniform_buffer = gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("zelo-gpu uniforms"),
-                contents: &packed,
-                usage: wgpu::BufferUsages::UNIFORM,
+            .uniform_buffer
+            .as_ref()
+            .ok_or_else(|| "uniform buffer missing".to_owned())?
+            .clone();
+        gpu.queue.write_buffer(&uniform_buffer, 0, &packed);
+        while gpu.shaded_groups.len() < draws.len() {
+            let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("zelo-gpu shaded draw"),
+                layout: &gpu.bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform_buffer,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<DrawUniforms>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&gpu.dummy_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                    },
+                ],
             });
+            gpu.shaded_groups.push(group);
+        }
         let target_view = gpu
             .target
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -367,46 +495,55 @@ impl GpuRenderer {
                 multiview_mask: None,
             });
             pass.set_pipeline(&gpu.pipeline);
+            let mut textured_active = false;
             for (index, draw) in draws.iter().enumerate() {
-                let texture = match draw {
-                    Draw::Shaded(_) => &gpu.dummy_texture,
-                    Draw::Textured { texture, .. } => texture,
-                };
-                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-                let bind_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("zelo-gpu draw"),
-                    layout: &gpu.bind_group_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                buffer: &uniform_buffer,
-                                offset: 0,
-                                size: wgpu::BufferSize::new(
-                                    std::mem::size_of::<DrawUniforms>() as u64
-                                ),
-                            }),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&gpu.sampler),
-                        },
-                    ],
-                });
-                pass.set_bind_group(
-                    0,
-                    &bind_group,
-                    &[u32::try_from(index as u64 * DRAW_STRIDE).unwrap_or(0)],
-                );
-                pass.draw(0..3, 0..1);
+                let dynamic = u32::try_from(index as u64 * DRAW_STRIDE).unwrap_or(u32::MAX);
+                match draw {
+                    Draw::Shaded(_) => {
+                        if textured_active {
+                            pass.set_pipeline(&gpu.pipeline);
+                            textured_active = false;
+                        }
+                        if let Some(group) = gpu.shaded_groups.get(index) {
+                            pass.set_bind_group(0, group, &[dynamic]);
+                        }
+                    }
+                    Draw::Textured { view, .. } => {
+                        if !textured_active {
+                            pass.set_pipeline(&gpu.textured_pipeline);
+                            textured_active = true;
+                        }
+                        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("zelo-gpu textured draw"),
+                            layout: &gpu.bind_group_layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                        buffer: &uniform_buffer,
+                                        offset: 0,
+                                        size: wgpu::BufferSize::new(
+                                            std::mem::size_of::<DrawUniforms>() as u64,
+                                        ),
+                                    }),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::TextureView(view),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                                },
+                            ],
+                        });
+                        pass.set_bind_group(0, &group, &[dynamic]);
+                    }
+                }
+                pass.draw(0..6, 0..1);
             }
         }
         gpu.queue.submit(Some(encoder.finish()));
-        self.readback();
-        Ok(())
+        self.readback()
     }
 }

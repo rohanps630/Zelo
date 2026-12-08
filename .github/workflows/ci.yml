@@ -75,6 +75,17 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Feature checks (gpu, menu-bar)
+        run: |
+          cargo check -p zelo --features gpu
+          cargo clippy -p zelo-platform --all-targets --features menu-bar -- -D warnings -D clippy::perf
+          cargo test -p zelo-platform --features menu-bar
+
+      - name: Web target check
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --target wasm32-unknown-unknown -p zelo-web
+
       - name: Docs
         env:
           RUSTDOCFLAGS: -D warnings

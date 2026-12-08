@@ -21,6 +21,9 @@ pub use app::run_gpu;
 pub use app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
 #[cfg(feature = "catalog")]
 pub use catalog::Catalog;
+#[cfg(feature = "catalog")]
+#[deprecated(note = "renamed to Catalog in v0.3.0")]
+pub use catalog::Catalog as Gallery;
 
 pub mod prelude {
     pub use crate::app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};

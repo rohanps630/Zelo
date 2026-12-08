@@ -2,6 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::PlatformWindow;
+
 use accesskit::ActionRequest;
 #[cfg(not(target_arch = "wasm32"))]
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler, TreeUpdate};
@@ -143,6 +146,35 @@ pub(crate) fn create_adapter(
             bridge: Arc::clone(bridge),
         },
     )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<A: crate::PlatformApp> crate::winit_backend::WinitRunner<A> {
+    pub(crate) fn publish_access(&mut self) {
+        let Some(adapter) = self.access.as_mut() else {
+            return;
+        };
+        if !self.bridge.wants_tree() && !self.bridge.is_active() {
+            return;
+        }
+        let scale = self
+            .active
+            .as_ref()
+            .map_or(1.0_f32, PlatformWindow::scale_factor);
+        let Some(update) = self.app.access_tree(scale) else {
+            return;
+        };
+        adapter.update_if_active(move || update);
+        self.bridge.mark_published();
+    }
+
+    pub(crate) fn drain_access_actions(&mut self) -> bool {
+        let mut redraw = false;
+        for request in self.bridge.take_actions() {
+            redraw |= self.app.on_access_action(request);
+        }
+        redraw
+    }
 }
 
 #[cfg(test)]

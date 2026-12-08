@@ -72,6 +72,16 @@ impl MenuBarSpec {
     }
 }
 
+/// Resolves a stream of native menu ids into typed actions, in order,
+/// skipping unknown ids. Pure so the mapping is testable without `muda`.
+#[cfg(any(feature = "menu-bar", test))]
+pub(crate) fn resolve_events<'a>(
+    events: impl Iterator<Item = &'a str>,
+    spec: &MenuBarSpec,
+) -> Vec<ActionId> {
+    events.filter_map(|id| spec.resolve(id)).collect()
+}
+
 /// Builds the native menu for `spec` (feature `menu-bar` only).
 #[cfg(feature = "menu-bar")]
 pub(crate) fn build_menu(spec: &MenuBarSpec) -> Option<muda::Menu> {
@@ -105,11 +115,9 @@ pub(crate) fn build_menu(spec: &MenuBarSpec) -> Option<muda::Menu> {
 pub(crate) fn init_platform(menu: &muda::Menu, _window: &std::sync::Arc<winit::window::Window>) {
     #[cfg(target_os = "macos")]
     menu.init_for_nsapp();
-    #[cfg(target_os = "windows")]
-    unsafe {
-        use winit::platform::windows::WindowExtWindows;
-        let _ = menu.init_for_hwnd(_window.hwnd() as isize);
-    }
+    // Windows attachment needs `Menu::init_for_hwnd`, an `unsafe` call this
+    // workspace denies outright; the menu is built but not attached there
+    // until muda grows a safe surface API.
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         let _ = (menu, _window);
@@ -119,13 +127,11 @@ pub(crate) fn init_platform(menu: &muda::Menu, _window: &std::sync::Arc<winit::w
 /// Drains pending native menu clicks into typed actions.
 #[cfg(feature = "menu-bar")]
 pub(crate) fn drain_menu_events(spec: &MenuBarSpec) -> Vec<ActionId> {
-    let mut actions = Vec::new();
+    let mut drained = Vec::new();
     while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
-        if let Some(action) = spec.resolve(event.id.as_ref()) {
-            actions.push(action);
-        }
+        drained.push(event.id.as_ref().to_owned());
     }
-    actions
+    resolve_events(drained.iter().map(String::as_str), spec)
 }
 
 #[cfg(test)]
@@ -147,5 +153,24 @@ mod tests {
         assert_eq!(spec.resolve("app.open"), Some(OPEN));
         assert_eq!(spec.resolve("app.quit"), Some(QUIT));
         assert_eq!(spec.resolve("app.missing"), None);
+    }
+
+    #[test]
+    fn resolve_events_preserves_order_and_skips_unknown() {
+        let spec = MenuBarSpec::new(vec![MenuSpec::new(
+            "File",
+            vec![
+                MenuItemSpec::new(OPEN, "Open…"),
+                MenuItemSpec::new(QUIT, "Quit"),
+            ],
+        )]);
+        assert_eq!(
+            resolve_events(
+                ["app.quit", "nope", "app.open", "app.quit"].into_iter(),
+                &spec
+            ),
+            [QUIT, OPEN, QUIT]
+        );
+        assert!(resolve_events(std::iter::empty(), &spec).is_empty());
     }
 }
