@@ -1,0 +1,13 @@
+/target
+**/*.rs.bk
+.DS_Store
+*.png
+!tests/golden/**/*.png
+
+# Local-only workflow and agent files (kept out of public open-source repo)
+/run
+/AGENTS.md
+/CLAUDE.md
+/GEMINI.md
+/.cursor/
+/.github/copilot-instructions.md

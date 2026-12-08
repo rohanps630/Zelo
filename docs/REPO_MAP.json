@@ -1,0 +1,54 @@
+{
+  "project": "zelo",
+  "msrv": "1.85",
+  "edition": "2024",
+  "architecture": "ARCHITECTURE.md",
+  "roadmap": "docs/ROADMAP.md",
+  "verify_commands": [
+    "cargo fmt --all -- --check",
+    "cargo clippy --workspace --all-targets -- -D warnings",
+    "cargo test --workspace"
+  ],
+  "crates": {
+    "zelo-core": {
+      "path": "crates/zelo-core",
+      "role": "Retained NodeId arena, DirtyFlags, FramePhase, SpringTrack, reactivity, incremental layout",
+      "forbidden_deps": ["winit", "softbuffer", "wgpu", "zelo-cpu", "zelo-platform"]
+    },
+    "zelo-paint": {
+      "path": "crates/zelo-paint",
+      "role": "Bump-allocated PaintIR, physical-pixel snapping, DirtyRegions, Renderer trait, AccessKit sync",
+      "forbidden_deps": ["winit", "softbuffer", "wgpu", "zelo-cpu", "zelo-platform"]
+    },
+    "zelo-cpu": {
+      "path": "crates/zelo-cpu",
+      "role": "Dirty-rect clipped CPU rasterizer, glyph atlas (skrifa->zeno), softbuffer presenter",
+      "forbidden_deps": ["wgpu", "zelo-kit"]
+    },
+    "zelo-platform": {
+      "path": "crates/zelo-platform",
+      "role": "Narrow PlatformWindow trait and isolated OS/winit adapters",
+      "forbidden_deps": ["zelo-kit", "zelo-harness"]
+    },
+    "zelo-harness": {
+      "path": "crates/zelo-harness",
+      "role": "Virtual-clock HeadlessSession, geometry invariant checks, JSON semantic dump, PNG export",
+      "forbidden_deps": ["winit", "zelo-platform"]
+    },
+    "zelo-kit": {
+      "path": "crates/zelo-kit",
+      "role": "Chained Style builder, Theme tokens, overlays, virtual lists, widgets",
+      "forbidden_deps": ["winit", "softbuffer"]
+    },
+    "zelo": {
+      "path": "crates/zelo",
+      "role": "Public facade crate and prelude",
+      "forbidden_deps": []
+    },
+    "zelo-cli": {
+      "path": "crates/zelo-cli",
+      "role": "CLI for check, doctor, dev, and benchmarks",
+      "forbidden_deps": []
+    }
+  }
+}

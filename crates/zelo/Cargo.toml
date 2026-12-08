@@ -1,0 +1,23 @@
+[package]
+name = "zelo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+harness = ["dep:zelo-harness"]
+
+[dependencies]
+zelo-core.workspace = true
+zelo-cpu.workspace = true
+zelo-harness = { workspace = true, optional = true }
+zelo-kit.workspace = true
+zelo-paint.workspace = true
+zelo-platform.workspace = true

@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zelo-core",
+    "crates/zelo-paint",
+    "crates/zelo-cpu",
+    "crates/zelo-platform",
+    "crates/zelo-harness",
+    "crates/zelo-kit",
+    "crates/zelo",
+    "crates/zelo-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0 OR MIT"
+authors = ["Zelo Contributors"]
+description = "Lean, CPU-first reactive native Rust UI framework with a GPU-ready paint IR and agent-first headless verification."
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"
+todo = "warn"
+
+[workspace.dependencies]
+zelo-core = { path = "crates/zelo-core", version = "0.1.0" }
+zelo-paint = { path = "crates/zelo-paint", version = "0.1.0" }
+zelo-cpu = { path = "crates/zelo-cpu", version = "0.1.0" }
+zelo-platform = { path = "crates/zelo-platform", version = "0.1.0" }
+zelo-harness = { path = "crates/zelo-harness", version = "0.1.0" }
+zelo-kit = { path = "crates/zelo-kit", version = "0.1.0" }
+
+bumpalo = { version = "3.16", features = ["collections"] }
+clap = { version = "4.5", features = ["derive"] }
+png = "0.17"
+rustc-hash = "2.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+slotmap = "1.0"
+smallvec = "1.13"
+thiserror = "2.0"
