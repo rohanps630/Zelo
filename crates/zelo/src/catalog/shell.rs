@@ -168,13 +168,13 @@ impl Catalog {
 
     /// Filterable page list: a search field over a scrolling, grouped index.
     fn sidebar(&mut self, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
-        let groups = self.nav_groups();
-        let content_h = nav_height(&groups);
+        self.refresh_nav_cache();
+        let content_h = nav_height(&self.nav_cache);
         self.sidebar_scroll
             .set_viewport_height(m.sidebar_view.height);
         self.sidebar_scroll.set_content_height(content_h);
         let offset = self.sidebar_scroll.offset();
-        let list = self.nav_list(theme, cx, &groups);
+        let list = self.nav_list(theme, cx, &self.nav_cache);
         let mut nav_row = row()
             .w((m.sidebar_w - theme.space_md * 2.0).max(1.0))
             .h(m.sidebar_view.height)
@@ -403,19 +403,23 @@ impl Catalog {
         root
     }
 
-    /// Categories and pages the sidebar lists for the current query.
-    fn nav_groups(&self) -> Vec<(Category, Vec<PageId>)> {
-        let query = self.filter.text().to_lowercase();
-        Category::ALL
-            .into_iter()
-            .filter_map(|category| {
-                let pages: Vec<PageId> = PageId::ALL
-                    .into_iter()
-                    .filter(|page| page.in_category(category) && page.matches(&query))
-                    .collect();
-                (!pages.is_empty()).then_some((category, pages))
-            })
-            .collect()
+    /// Recomputes the sidebar groups only when the filter text changed.
+    fn refresh_nav_cache(&mut self) {
+        let query = self.filter.text();
+        if self.nav_query.as_deref() != Some(query) {
+            self.nav_query = Some(query.to_owned());
+            let lowered = query.to_lowercase();
+            self.nav_cache = Category::ALL
+                .into_iter()
+                .filter_map(|category| {
+                    let pages: Vec<PageId> = PageId::ALL
+                        .into_iter()
+                        .filter(|page| page.in_category(category) && page.matches(&lowered))
+                        .collect();
+                    (!pages.is_empty()).then_some((category, pages))
+                })
+                .collect();
+        }
     }
 }
 

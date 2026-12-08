@@ -76,7 +76,7 @@ fn many_buttons(count: usize) -> Runtime<ManyButtons> {
 }
 
 #[test]
-fn idle_frames_repaint_nothing_and_emit_no_commands() -> Result<(), Box<dyn std::error::Error>> {
+fn idle_frames_skip_rendering_and_dirty_nothing() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(PageId::Overview, 2.0);
     agent.wait_until_quiescent(8)?;
     assert!(!agent.frame(), "a settled frame repaints nothing");
@@ -143,6 +143,16 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
         fraction <= 0.05,
         "a hover repaints {:.1}% of the viewport",
         fraction * 100.0
+    );
+    // The CPU clips to the dirty bounding box, so the bounding area (not just
+    // the coalesced sum) must stay hover-sized too.
+    let viewport = runtime.viewport();
+    let bounds = runtime.last_dirty().bounding_rect();
+    let bounding_fraction = (bounds.width * bounds.height) / (viewport.width * viewport.height);
+    assert!(
+        bounding_fraction <= 0.05,
+        "a hover repaints {:.1}% bounding area",
+        bounding_fraction * 100.0
     );
     assert_eq!(stats.inserted, 0, "a hover mounts no node");
     assert_eq!(stats.removed, 0, "a hover unmounts no node");

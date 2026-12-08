@@ -154,10 +154,9 @@ fn tree_row(
                 IconKind::ChevronRight
             })
     };
-    crate::row()
+    let mut row = crate::row()
         .role(SemanticRole::Button)
         .label(node.label.clone())
-        .expanded(!node.is_leaf() && expanded)
         .focusable(interaction.is_enabled())
         .disabled(!interaction.is_enabled())
         .align(AlignItems::Center)
@@ -173,5 +172,10 @@ fn tree_row(
                 .fg(theme.text)
                 .flex_grow(1.0)
                 .text_wrap(false),
-        ])
+        ]);
+    // Only branch rows announce an expanded state; leaves leave it unset.
+    if !node.is_leaf() {
+        row = row.expanded(expanded);
+    }
+    row
 }

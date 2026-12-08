@@ -114,9 +114,14 @@ impl<T: HarnessTarget> Agent<T> {
         self.paused
     }
 
-    /// Renders exactly one frame (a frozen no-op while paused).
+    /// Renders exactly one frame. While paused this is a frozen no-op: it
+    /// renders nothing, counts no frame, and reports clean only in the sense
+    /// that nothing was painted — `wait_until_quiescent` refuses to lie.
     pub fn frame(&mut self) -> bool {
-        self.last_dirty = !self.paused && self.target.frame();
+        if self.paused {
+            return false;
+        }
+        self.last_dirty = self.target.frame();
         self.frames = self.frames.saturating_add(1);
         if self.last_dirty {
             self.quiescent_frames = 0;
@@ -127,7 +132,12 @@ impl<T: HarnessTarget> Agent<T> {
     }
 
     /// Renders frames until two consecutive frames repaint nothing.
+    /// While paused this fails with [`HarnessError::Paused`] instead of
+    /// reporting a frozen target as quiescent.
     pub fn wait_until_quiescent(&mut self, max_frames: u32) -> Result<u32, HarnessError> {
+        if self.paused {
+            return Err(HarnessError::Paused);
+        }
         let mut rendered = 0u32;
         while rendered < max_frames {
             let dirty = self.frame();
@@ -163,12 +173,13 @@ impl<T: HarnessTarget> Agent<T> {
     #[must_use]
     pub fn label_center(&self, label: &str) -> Option<Point> {
         let arena = self.target.arena();
-        let (_, node) = arena
+        let (id, _) = arena
             .iter()
             .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))?;
+        let bounds = zelo_core::effective_bounds(arena, id)?;
         Some(Point::new(
-            node.bounds.x + node.bounds.width * 0.5,
-            node.bounds.y + node.bounds.height * 0.5,
+            bounds.x + bounds.width * 0.5,
+            bounds.y + bounds.height * 0.5,
         ))
     }
 

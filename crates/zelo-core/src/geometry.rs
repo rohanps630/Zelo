@@ -178,15 +178,19 @@ impl LinearGradient {
         }
     }
 
-    /// The same ramp with one more stop inserted (kept sorted by offset).
+    /// The same ramp with one more stop inserted (kept sorted by offset,
+    /// clamped to the 32-stop rasterizer budget).
     #[must_use]
     pub fn with_stop(mut self, stop: GradientStop) -> Self {
+        let stop = GradientStop::new(stop.offset, stop.color);
         let position = self
             .stops
             .iter()
             .position(|existing| stop.offset < existing.offset)
             .unwrap_or(self.stops.len());
         self.stops.insert(position, stop);
+        self.stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        self.stops.truncate(32);
         self
     }
 
@@ -195,6 +199,14 @@ impl LinearGradient {
     pub fn is_visible(&self) -> bool {
         self.stops.len() >= 2 && self.stops.iter().any(|stop| stop.color.a > 0)
     }
+}
+
+/// Mouse/trackpad button identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PointerButton {
+    Primary,
+    Secondary,
+    Middle,
 }
 
 /// Built-in font-independent vector icon shapes rasterized cleanly at any DPR.

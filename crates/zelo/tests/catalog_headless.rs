@@ -18,31 +18,43 @@ use zelo::catalog::{Category, PageId};
 use zelo_core::{Key, Modifiers, Size};
 use zelo_harness::Agent;
 
-#[test]
-fn every_page_is_clean_in_every_theme_dpr_and_width() -> Result<(), Box<dyn std::error::Error>> {
+fn sweep_at_scale(scale: f32) -> Result<(), Box<dyn std::error::Error>> {
     for width in [320.0_f32, 800.0, 1280.0] {
-        for scale in [1.0_f32, 1.5, 2.0] {
-            for dark in [true, false] {
-                let size = Size::new(width, 800.0);
-                let mut agent = at_page(PageId::Overview, dark, size, scale);
+        for dark in [true, false] {
+            let size = Size::new(width, 800.0);
+            let mut agent = at_page(PageId::Overview, dark, size, scale);
+            agent.wait_until_quiescent(8)?;
+            assert_clean(&agent, &format!("{width}px {scale}x dark={dark} overview"));
+            for page in PageId::ALL {
+                agent.target_mut().app_mut().open_page(page);
+                agent.target_mut().rebuild();
                 agent.wait_until_quiescent(8)?;
-                assert_clean(&agent, &format!("{width}px {scale}x dark={dark} overview"));
-                for page in PageId::ALL {
-                    agent.target_mut().app_mut().open_page(page);
-                    agent.target_mut().rebuild();
-                    agent.wait_until_quiescent(8)?;
-                    assert_clean(
-                        &agent,
-                        &format!("{width}px {scale}x dark={dark} {}", page.title()),
-                    );
-                }
-                if width <= 320.0 {
-                    assert_narrow_overlays_clean(&mut agent)?;
-                }
+                assert_clean(
+                    &agent,
+                    &format!("{width}px {scale}x dark={dark} {}", page.title()),
+                );
+            }
+            if width <= 320.0 {
+                assert_narrow_overlays_clean(&mut agent)?;
             }
         }
     }
     Ok(())
+}
+
+#[test]
+fn every_page_is_clean_at_1x() -> Result<(), Box<dyn std::error::Error>> {
+    sweep_at_scale(1.0)
+}
+
+#[test]
+fn every_page_is_clean_at_1_5x() -> Result<(), Box<dyn std::error::Error>> {
+    sweep_at_scale(1.5)
+}
+
+#[test]
+fn every_page_is_clean_at_2x() -> Result<(), Box<dyn std::error::Error>> {
+    sweep_at_scale(2.0)
 }
 
 #[test]

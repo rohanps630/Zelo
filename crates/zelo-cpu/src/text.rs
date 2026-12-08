@@ -221,6 +221,21 @@ impl TextEngine {
         }
 
         let scale = ctx.scale.max(1.0);
+        // Skip shaping entirely when the framed run misses the active clip
+        // (the common case on a one-control hover repaint).
+        if draw.frame.width > 0.0 && draw.frame.height > 0.0 {
+            let fx0 = draw.origin.x * scale;
+            let fy0 = draw.origin.y * scale;
+            let fx1 = fx0 + draw.frame.width * scale;
+            let fy1 = fy0 + draw.frame.height * scale;
+            if fx1 <= ctx.clip[0] as f32
+                || fy1 <= ctx.clip[1] as f32
+                || fx0 >= ctx.clip[2] as f32
+                || fy0 >= ctx.clip[3] as f32
+            {
+                return;
+            }
+        }
         let frame_width = (draw.frame.width * scale).max(0.0);
         let break_width = if frame_width > 0.0 && (draw.wrap || draw.align != TextAlign::Start) {
             Some(draw.frame.width)
@@ -293,8 +308,8 @@ impl TextEngine {
                         continue;
                     };
 
-                    let gx0 = (origin_x + glyph.x).round() as i32 + cached.left;
-                    let gy0 = (origin_y + glyph.y).round() as i32 + cached.top;
+                    let gx0 = ((origin_x + glyph.x).round() as i32).saturating_add(cached.left);
+                    let gy0 = ((origin_y + glyph.y).round() as i32).saturating_add(cached.top);
 
                     for row in 0..cached.height {
                         let py = gy0 + (row as i32);
@@ -340,9 +355,9 @@ impl TextEngine {
                         as i32)
                         .min(ctx.clip[2] as i32);
                     let start_y = (origin_y + glyph_run.baseline() + offset).round() as i32;
-                    let rows = thickness.ceil() as i32;
+                    let rows = thickness.clamp(1.0, 8.0).ceil() as i32;
                     for row in 0..rows {
-                        let py = start_y + row;
+                        let py = start_y.saturating_add(row);
                         if py < ctx.clip[1] as i32 || py >= ctx.clip[3] as i32 {
                             continue;
                         }

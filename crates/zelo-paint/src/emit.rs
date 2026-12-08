@@ -14,9 +14,17 @@ pub fn emit_arena(
     emit_node(arena, root, paint, dirty, None, Point::ZERO);
 }
 
-/// How far a shadow paints past its surface in logical pixels.
-fn shadow_reach(shadow: BoxShadow) -> f32 {
-    shadow.blur.max(0.0) + shadow.spread.abs() + shadow.offset_x.abs() + shadow.offset_y.abs()
+/// How far a shadow paints past each surface edge, in logical pixels.
+/// The shadow box sits at `rect + offset` spread by `spread` and blurred by
+/// `blur`, so reach is asymmetric: it extends further on the offset side.
+fn shadow_reach(shadow: BoxShadow) -> (f32, f32, f32, f32) {
+    let base = shadow.blur.max(0.0) + shadow.spread;
+    (
+        (base - shadow.offset_x).max(0.0),
+        (base - shadow.offset_y).max(0.0),
+        (base + shadow.offset_x).max(0.0),
+        (base + shadow.offset_y).max(0.0),
+    )
 }
 
 /// Records the pixels `bounds` used to occupy, including elevation and clip.
@@ -32,7 +40,13 @@ fn dirty_bounds(
     let mut region = bounds;
     // Elevation paints outside the surface, so its reach repaints too.
     if let Some(shadow) = shadow {
-        region = region.inflate(shadow_reach(shadow));
+        let (left, top, right, bottom) = shadow_reach(shadow);
+        region = Rect::new(
+            region.x - left,
+            region.y - top,
+            region.width + left + right,
+            region.height + top + bottom,
+        );
     }
     // Pixels outside an ancestor's clip were never on screen, so the region
     // never has to reach past it.

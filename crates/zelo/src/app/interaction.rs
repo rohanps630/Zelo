@@ -8,6 +8,11 @@
 use zelo_core::{Arena, NodeId, NodeKey, Point, SemanticRole, hit_interactive_key, hit_test};
 use zelo_platform::CursorIcon;
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
+
 use super::AppEvent;
 
 /// Presses inside this distance of the previous one count as repeated clicks.
@@ -53,7 +58,7 @@ pub(super) struct Interaction {
     hovered: Option<Target>,
     pressed: Option<Target>,
     clicks: u32,
-    last_press: Option<(Point, std::time::Instant, u32)>,
+    last_press: Option<(Point, Instant, u32)>,
 }
 
 impl Interaction {
@@ -97,7 +102,7 @@ impl Interaction {
             }
             AppEvent::PointerDown { position, .. } => {
                 let hovered = Target::at(arena, *position);
-                let now = std::time::Instant::now();
+                let now = Instant::now();
                 self.clicks = click_count(self.last_press, *position, now);
                 self.last_press = Some((*position, now, self.clicks));
                 let changed = !same_control(hovered.as_ref(), self.hovered.as_ref())
@@ -142,9 +147,9 @@ pub(super) fn within_slop(previous: Point, current: Point) -> bool {
 /// A press outside [`CLICK_SLOP`] or later than [`DOUBLE_CLICK_WINDOW`] starts a
 /// fresh single click; repeated presses climb to three and stop there.
 pub(super) fn click_count(
-    previous: Option<(Point, std::time::Instant, u32)>,
+    previous: Option<(Point, Instant, u32)>,
     position: Point,
-    now: std::time::Instant,
+    now: Instant,
 ) -> u32 {
     match previous {
         Some((last, at, count))
@@ -187,8 +192,8 @@ pub(super) fn cursor_at(arena: &Arena, root: NodeId, point: Point) -> CursorIcon
 mod tests {
     use super::*;
 
-    fn at(ms: u64) -> std::time::Instant {
-        std::time::Instant::now() + std::time::Duration::from_millis(ms)
+    fn at(ms: u64) -> Instant {
+        Instant::now() + std::time::Duration::from_millis(ms)
     }
 
     #[test]

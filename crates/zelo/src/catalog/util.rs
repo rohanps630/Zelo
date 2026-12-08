@@ -1,8 +1,5 @@
 //! Small helpers shared by the catalog shell, its reducer, and its pages.
 
-use zelo_core::Rect;
-use zelo_kit::ScrollState;
-
 use crate::app::Cx;
 
 /// PNG bytes the image page decodes at startup, so the page renders a texture
@@ -35,15 +32,4 @@ pub(super) fn focus_label(cx: &mut Cx<'_>, label: &str) -> bool {
     }
     cx.focus_node(Some(target));
     true
-}
-
-/// Scrolls `state` so `bounds` sits inside `view`, leaving it alone when it already does.
-pub(super) fn scroll_into_view(state: &mut ScrollState, view: Rect, bounds: Rect) -> bool {
-    if bounds.y < view.y {
-        state.scroll_by(bounds.y - view.y)
-    } else if bounds.bottom() > view.bottom() {
-        state.scroll_by(bounds.bottom() - view.bottom())
-    } else {
-        false
-    }
 }

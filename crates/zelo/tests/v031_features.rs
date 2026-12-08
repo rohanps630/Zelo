@@ -15,10 +15,13 @@ const SAVE: ActionId = ActionId::new("v031.save");
 #[derive(Default)]
 struct ErgonomicsApp {
     actions: u32,
+    activations: u32,
     fired: u32,
     dark: Option<bool>,
     dropped: Option<PathBuf>,
+    context: Option<(Point, NodeKey, NodeId)>,
     context_menus: u32,
+    pointer_downs: u32,
 }
 
 impl App for ErgonomicsApp {
@@ -27,10 +30,15 @@ impl App for ErgonomicsApp {
     }
 
     fn view(&mut self, _cx: &mut Cx<'_>) -> El {
-        col()
-            .w(320.0)
-            .h(160.0)
-            .children([button("Save").action(SAVE).w(120.0).h(36.0)])
+        col().w(320.0).h(160.0).children([
+            button("Save").action(SAVE).w(120.0).h(36.0),
+            button("Plain").w(120.0).h(36.0),
+            button("Blocked")
+                .action(SAVE)
+                .disabled(true)
+                .w(120.0)
+                .h(36.0),
+        ])
     }
 
     fn on_event(&mut self, event: AppEvent, _cx: &mut Cx<'_>) -> Update {
@@ -43,7 +51,23 @@ impl App for ErgonomicsApp {
                 self.dropped = Some(path);
                 Update::Rebuild
             }
-            AppEvent::ContextMenu { .. } => {
+            AppEvent::Activate { .. } => {
+                self.activations = self.activations.saturating_add(1);
+                Update::Rebuild
+            }
+            AppEvent::PointerDown {
+                button: PointerButton::Primary,
+                ..
+            } => {
+                self.pointer_downs = self.pointer_downs.saturating_add(1);
+                Update::None
+            }
+            AppEvent::ContextMenu {
+                position,
+                key,
+                node,
+            } => {
+                self.context = Some((position, key, node));
                 self.context_menus = self.context_menus.saturating_add(1);
                 Update::Rebuild
             }
@@ -78,15 +102,60 @@ fn app() -> Runtime<ErgonomicsApp> {
 fn declarative_action_routes_activation_to_on_action() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = Agent::new(app(), 1.0);
     agent.wait_until_quiescent(8)?;
+
+    // A node declaring .action() routes to on_action ONLY (no Activate).
     agent.click_label("Save")?;
     assert_eq!(agent.target().app().actions, 1);
+    assert_eq!(
+        agent.target().app().activations,
+        0,
+        "action nodes skip Activate"
+    );
+
+    // A plain button raises Activate only.
+    agent.click_label("Plain")?;
+    assert_eq!(agent.target().app().actions, 1);
+    assert_eq!(agent.target().app().activations, 1);
+
+    // A disabled action node never fires either path.
+    agent.click_label("Blocked")?;
+    assert_eq!(agent.target().app().actions, 1);
+    assert_eq!(agent.target().app().activations, 1);
+
+    // Keyboard route: Tab focuses Save, Enter fires its action exactly once.
+    let _ = agent.target_mut().on_event(PlatformEvent::KeyDown {
+        key: Key::Tab,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    });
+    agent.wait_until_quiescent(8)?;
+    let _ = agent.target_mut().on_event(PlatformEvent::KeyDown {
+        key: Key::Enter,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    });
+    agent.wait_until_quiescent(8)?;
+    assert_eq!(agent.target().app().actions, 2);
+    assert_eq!(agent.target().app().activations, 1);
     Ok(())
+}
+
+#[test]
+fn menu_action_routes_through_on_menu_action() {
+    let mut runtime = app();
+    assert!(runtime.on_menu_action(SAVE));
+    assert_eq!(runtime.app().actions, 1);
 }
 
 #[test]
 fn timers_fire_deterministically_and_expose_a_deadline() {
     let mut runtime = app();
     assert!(runtime.next_timer_deadline().is_some());
+    let remaining = runtime
+        .next_timer_in()
+        .ok_or("timer pending")
+        .unwrap_or(Duration::ZERO);
+    assert!(remaining > Duration::ZERO && remaining <= Duration::from_millis(50));
 
     // 49ms is too early; the next millisecond reaches the deadline.
     let _ = runtime.advance_timers(Duration::from_millis(49));
@@ -103,18 +172,24 @@ fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn s
 
     assert!(runtime.on_event(PlatformEvent::ThemeChanged(true)));
     assert_eq!(runtime.app().dark, Some(true));
+    assert!(runtime.on_event(PlatformEvent::ThemeChanged(false)));
+    assert_eq!(runtime.app().dark, Some(false));
 
     assert!(runtime.on_event(PlatformEvent::FileDropped(PathBuf::from("/tmp/note.txt"))));
     assert_eq!(runtime.app().dropped, Some(PathBuf::from("/tmp/note.txt")));
 
-    let center = runtime
+    let (save_id, save_key, center) = runtime
         .arena()
         .iter()
         .find(|(_, node)| node.label.as_deref() == Some("Save"))
-        .map(|(_, node)| {
-            Point::new(
-                node.bounds.x + node.bounds.width * 0.5,
-                node.bounds.y + node.bounds.height * 0.5,
+        .map(|(id, node)| {
+            (
+                id,
+                node.key,
+                Point::new(
+                    node.bounds.x + node.bounds.width * 0.5,
+                    node.bounds.y + node.bounds.height * 0.5,
+                ),
             )
         })
         .ok_or("the Save button is mounted")?;
@@ -123,7 +198,36 @@ fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn s
         position: center,
     });
     assert_eq!(runtime.app().context_menus, 1);
+    assert_eq!(
+        runtime.app().context,
+        Some((center, save_key.ok_or("save key")?, save_id))
+    );
+
+    // Negatives: secondary press on empty space and primary press on the
+    // control never raise ContextMenu (primary still reaches the app).
+    let _ = runtime.on_event(PlatformEvent::PointerDown {
+        button: PointerButton::Secondary,
+        position: Point::new(310.0, 155.0),
+    });
+    assert_eq!(runtime.app().context_menus, 1);
+    let downs_before = runtime.app().pointer_downs;
+    let _ = runtime.on_event(PlatformEvent::PointerDown {
+        button: PointerButton::Primary,
+        position: center,
+    });
+    assert_eq!(runtime.app().pointer_downs, downs_before + 1);
+    assert_eq!(runtime.app().context_menus, 1);
     Ok(())
+}
+
+#[test]
+fn timer_fired_event_delivers_due_timers_exactly_once() {
+    let mut runtime = app();
+    std::thread::sleep(Duration::from_millis(70));
+    assert!(runtime.on_event(PlatformEvent::TimerFired));
+    assert_eq!(runtime.app().fired, 1);
+    let _ = runtime.on_event(PlatformEvent::TimerFired);
+    assert_eq!(runtime.app().fired, 1, "a fired timer never fires twice");
 }
 
 /// A backend that only counts renders — proof the runtime is not hard-wired
@@ -176,10 +280,18 @@ fn runtime_drives_a_custom_renderer_backend() {
         Runtime::with_backend(ErgonomicsApp::default(), Size::new(320.0, 160.0), renderer);
     runtime.frame(320, 160);
     assert_eq!(runtime.renderer().renders, 1);
-    assert!(
-        runtime.renderer().surface().pixel_at(2, 2).is_some(),
-        "the custom backend presented real pixels"
+    assert_eq!(
+        runtime.renderer().surface().pixel_at(2, 2),
+        Some(Color::rgb(16, 17, 20)),
+        "the custom backend presented the app clear colour"
     );
+    // An idle frame does not re-render through the backend.
+    runtime.frame(320, 160);
+    assert_eq!(runtime.renderer().renders, 1);
+    // A resize reaches the backend surface.
+    runtime.frame(160, 80);
+    assert_eq!(runtime.renderer().surface().width(), 160);
+    assert_eq!(runtime.renderer().surface().height(), 80);
 }
 
 #[test]
@@ -188,9 +300,18 @@ fn pausing_the_harness_freezes_frames_so_quiescence_cannot_hang()
     let mut agent = Agent::new(app(), 1.0);
     agent.set_paused(true);
     assert!(agent.is_paused());
+    let frames_before = agent.frames();
     assert!(!agent.frame(), "a paused frame renders nothing");
-    // Two frozen frames count as quiescent instead of timing out.
-    agent.wait_until_quiescent(8)?;
+    assert_eq!(
+        agent.frames(),
+        frames_before,
+        "paused frames are not counted"
+    );
+    // Quiescence while paused is an explicit error, not a silent pass.
+    assert!(matches!(
+        agent.wait_until_quiescent(8),
+        Err(zelo_harness::HarnessError::Paused)
+    ));
     agent.set_paused(false);
     assert!(!agent.is_paused());
     assert!(agent.frame(), "resuming renders again");

@@ -95,6 +95,11 @@ impl CpuRenderer {
         self.surface.resize(physical_width, physical_height);
     }
 
+    /// Zeroes the whole surface (mask scratchpads reuse one renderer).
+    pub fn clear_surface(&mut self) {
+        self.surface.pixels_mut().fill(0);
+    }
+
     #[must_use]
     pub fn surface(&self) -> &SurfaceBuffer {
         &self.surface
@@ -125,6 +130,17 @@ impl CpuRenderer {
     #[must_use]
     pub fn resources(&self) -> &RenderResources {
         &self.resources
+    }
+
+    /// Takes the renderer's resources out (leaving fresh empty ones), so an
+    /// embedding backend can share one store between two renderer faces.
+    pub fn take_resources(&mut self) -> RenderResources {
+        std::mem::take(&mut self.resources)
+    }
+
+    /// Replaces the renderer's resources with a previously taken bundle.
+    pub fn install_resources(&mut self, resources: RenderResources) {
+        self.resources = resources;
     }
 
     #[must_use]

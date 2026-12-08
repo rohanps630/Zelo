@@ -188,6 +188,14 @@ pub(crate) fn draw_icon(
     let y0 = rect.y * ctx.scale;
     let w = rect.width * ctx.scale;
     let h = rect.height * ctx.scale;
+    // Skip the mask rasterization entirely when the icon misses the clip.
+    if x0 + w <= ctx.clip[0] as f32
+        || y0 + h <= ctx.clip[1] as f32
+        || x0 >= ctx.clip[2] as f32
+        || y0 >= ctx.clip[3] as f32
+    {
+        return;
+    }
     let stroke_w = (w.min(h) * 0.13).max(1.5 * ctx.scale);
 
     let commands = match kind {

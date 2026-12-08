@@ -2,15 +2,23 @@ use super::*;
 use zelo_core::Rect;
 
 #[test]
-fn single_line_scrolling_keeps_the_caret_inside_the_well() {
+fn single_line_scrolling_keeps_the_caret_inside_the_well() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut edit = TextEdit::single_line().with_font_size(20.0);
     edit.insert("a long value that will not fit");
 
-    // The caret is far past the 100px content box, so the field shifts.
+    // The caret is far past the 100px content box, so the field shifts by
+    // exactly caret - width = 330 - 100.
     edit.scroll_caret_into_view(100.0);
-    assert!(edit.scroll_x() > 0.0);
     assert_eq!(edit.caret_offset_x(), 30.0 * 20.0 * 0.55);
-    assert!(edit.scroll_x() <= edit.caret_offset_x());
+    assert_eq!(edit.scroll_x(), 230.0);
+
+    // The mounted view carries the shift as negative left padding.
+    let theme = crate::Theme::dark();
+    let mut arena = zelo_core::Arena::new();
+    let node_id = edit.view(&theme).w(120.0).mount(&mut arena)?;
+    let node = arena.get(node_id).ok_or("mounted field node")?;
+    assert_eq!(node.layout.padding.left, 10.0 - 230.0);
 
     // Moving back to the start scrolls the well back to zero.
     edit.move_line_start(false);
@@ -21,6 +29,7 @@ fn single_line_scrolling_keeps_the_caret_inside_the_well() {
     let mut area = TextEdit::multiline().with_text("line one\nline two");
     area.scroll_caret_into_view(10.0);
     assert_eq!(area.scroll_x(), 0.0);
+    Ok(())
 }
 
 #[test]

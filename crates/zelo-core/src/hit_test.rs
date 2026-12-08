@@ -86,17 +86,43 @@ pub fn hit_label(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
     fallback
 }
 
+/// On-screen bounds of `node`, including every ancestor's paint offset.
+#[must_use]
+pub fn effective_bounds(arena: &Arena, node: NodeId) -> Option<crate::geometry::Rect> {
+    let mut total = Point::ZERO;
+    let mut cursor = Some(node);
+    let mut steps = 0usize;
+    while let Some(id) = cursor {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            return None;
+        }
+        let current = arena.get(id)?;
+        total = total + current.offset;
+        cursor = current.parent;
+    }
+    arena
+        .get(node)
+        .map(|current| current.bounds.translated(total))
+}
+
 /// Finds the topmost visible node containing `point` (back-to-front paint order).
 #[must_use]
 pub fn hit_test(arena: &Arena, root: NodeId, point: Point) -> Option<NodeId> {
+    hit_test_at(arena, root, point, Point::ZERO)
+}
+
+fn hit_test_at(arena: &Arena, root: NodeId, point: Point, accum: Point) -> Option<NodeId> {
     let node = arena.get(root)?;
+    let total = accum + node.offset;
     // A disabled subtree is inert, so the pointer passes through all of it.
-    if !node.visible || node.disabled || !node.bounds.contains(point) {
+    // Paint offsets move the hit area exactly as they move the pixels.
+    if !node.visible || node.disabled || !node.bounds.translated(total).contains(point) {
         return None;
     }
     // Reverse child order so later-painted (topmost) children win.
     for &child_id in node.children.iter().rev() {
-        if let Some(hit) = hit_test(arena, child_id, point) {
+        if let Some(hit) = hit_test_at(arena, child_id, point, total) {
             return Some(hit);
         }
     }

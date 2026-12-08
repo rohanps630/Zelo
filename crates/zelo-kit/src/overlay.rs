@@ -75,6 +75,10 @@ impl OverlayHost {
         escape: bool,
         trigger: Option<NodeKey>,
     ) {
+        // A rebuild loop opening overlays must not grow the stack without bound.
+        if self.stack.len() >= 32 {
+            return;
+        }
         self.stack.push(OverlayState {
             kind,
             dismiss_on_click_outside: outside,
@@ -105,6 +109,14 @@ impl OverlayHost {
     /// Closes every overlay.
     pub fn close_all(&mut self) {
         self.stack.clear();
+        self.last_closed = None;
+    }
+
+    /// Closes every overlay, returning focus to the top layer's trigger.
+    pub fn close_all_restoring(&mut self, arena: &mut Arena) -> bool {
+        let trigger = self.stack.last().and_then(|state| state.trigger);
+        self.close_all();
+        restore_trigger_focus(arena, trigger)
     }
 
     /// Restores focus to the trigger of the top overlay, if it has one.
@@ -343,6 +355,42 @@ mod tests {
         set_focus(&mut arena, None)?;
         assert!(overlays.close_top_restoring(&mut arena));
         assert_eq!(arena.focused(), Some(button));
+        Ok(())
+    }
+
+    #[test]
+    fn escape_and_restore_focus_paths_return_focus_to_the_trigger() -> Result<(), PhaseError> {
+        use zelo_core::NodeKey;
+
+        let (mut arena, root, button) = page()?;
+        let key = NodeKey::of("open-menu");
+        if let Some(node) = arena.get_mut(button)? {
+            node.key = Some(key);
+        }
+
+        // Escape variant: restores exactly like close_top_restoring.
+        let mut overlays = OverlayHost::new();
+        overlays.open_menu_for(key);
+        overlays.mount_into(&mut arena, root, |_| {
+            Some(col().overlay().child(crate::button("Act")))
+        })?;
+        set_focus(&mut arena, None)?;
+        assert!(overlays.handle_escape_restoring(&mut arena));
+        assert_eq!(arena.focused(), Some(button));
+
+        // restore_focus on the still-open top overlay.
+        set_focus(&mut arena, None)?;
+        overlays.open_menu_for(key);
+        assert!(overlays.restore_focus(&mut arena));
+        assert_eq!(arena.focused(), Some(button));
+
+        // A trigger that no longer resolves leaves focus untouched (false).
+        set_focus(&mut arena, None)?;
+        overlays.close_all();
+        let mut orphaned = OverlayHost::new();
+        orphaned.open_menu_for(NodeKey::of("gone"));
+        assert!(!orphaned.restore_focus(&mut arena));
+        assert_eq!(arena.focused(), None);
         Ok(())
     }
 

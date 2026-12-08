@@ -23,6 +23,8 @@ pub enum HarnessError {
     QuiescenceTimeout { max_ms: u64 },
     #[error("no visible node is labelled {label:?}")]
     MissingLabel { label: String },
+    #[error("agent is paused; unpause before waiting for quiescence")]
+    Paused,
 }
 
 /// Machine-checkable layout and accessibility invariant violations for CI and coding agents.

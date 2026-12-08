@@ -1,5 +1,10 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+#[cfg(not(target_arch = "wasm32"))]
+type ClockInstant = std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+type ClockInstant = web_time::Instant;
+
 use zelo_core::{
     ActionId, Arena, EntityStore, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point,
     SemanticRole, Size, hit_interactive_key,
@@ -44,7 +49,7 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     root_key: Option<NodeKey>,
     last_stats: ReconcileStats,
     interaction: Interaction,
-    pub(super) last_tick: Option<std::time::Instant>,
+    pub(super) last_tick: Option<ClockInstant>,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
     pub(super) surface_valid: bool,
@@ -260,30 +265,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.last_error.as_deref()
     }
 
-    /// Records a swallowed pipeline error so a failed frame never looks blank.
-    pub(super) fn note<T, E: std::fmt::Display>(
-        &mut self,
-        what: &'static str,
-        result: Result<T, E>,
-    ) -> Option<T> {
-        match result {
-            Ok(value) => Some(value),
-            Err(error) => {
-                self.last_error = Some(format!("{what}: {error}"));
-                None
-            }
-        }
-    }
-
-    /// Moves to `next`, recording a phase-lock violation instead of ignoring it.
-    fn enter_phase(&mut self, next: FramePhase) {
-        let result = self.arena.transition_phase(next);
-        debug_assert!(result.is_ok(), "frame phase lock violated: {result:?}");
-        if let Err(error) = result {
-            self.last_error = Some(format!("transition_phase: {error}"));
-        }
-    }
-
     /// Rebuilds the retained tree in place, reconciling the view by key.
     ///
     /// Matching the new view against the live nodes keeps every `NodeId` that
@@ -317,13 +298,21 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
 
         if let Some(key) = focused_key {
-            let target = self
-                .arena
-                .iter()
-                .find(|(_, node)| {
+            // Fast path: the previously focused node usually survives the
+            // rebuild in place — check it before scanning the whole arena.
+            let current = self.arena.focused().filter(|id| {
+                self.arena.get(*id).is_some_and(|node| {
                     node.visible && node.focusable && !node.disabled && node.key == Some(key)
                 })
-                .map(|(id, _)| id);
+            });
+            let target = current.or_else(|| {
+                self.arena
+                    .iter()
+                    .find(|(_, node)| {
+                        node.visible && node.focusable && !node.disabled && node.key == Some(key)
+                    })
+                    .map(|(id, _)| id)
+            });
             let focused = zelo_core::set_focus(&mut self.arena, target);
             let _ = self.note("set_focus", focused);
         }
@@ -339,7 +328,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// resumes slowly instead of teleporting its springs, and the first frame
     /// after an idle stretch uses a fixed step rather than the wall-clock gap.
     pub fn frame(&mut self, physical_width: u32, physical_height: u32) {
-        let now = std::time::Instant::now();
+        let now = ClockInstant::now();
         let dt = self.last_tick.map_or(RESUME_DT, |last| {
             now.duration_since(last).as_secs_f32().clamp(0.0, MAX_DT)
         });
@@ -423,8 +412,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                     self.renderer
                         .render(&list, &self.last_dirty, self.app.background())
                 {
-                    let _ = error;
-                    render_error = Some("render failed".to_owned());
+                    render_error = Some(format!("render: {error}"));
                 }
                 self.surface_valid = true;
             }
@@ -515,6 +503,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             pressed_key: self.interaction.pressed().map(|target| target.key),
             clicks: self.interaction.clicks(),
             timers: &mut self.timers,
+            motion: &mut self.motion,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };

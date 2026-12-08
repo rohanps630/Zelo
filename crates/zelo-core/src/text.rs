@@ -82,9 +82,15 @@ pub struct TextSpan {
 }
 
 impl TextSpan {
-    /// A span over `start..end` (byte indices into the run text).
+    /// A span over `start..end` (byte indices into the run text); a reversed
+    /// range is normalized so `start <= end` always holds.
     #[must_use]
     pub const fn new(start: usize, end: usize) -> Self {
+        let (start, end) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
         Self {
             start,
             end,

@@ -8,7 +8,7 @@ use zelo_core::{
 use zelo_paint::{PaintArena, TextRunSpec};
 
 /// Returns the bounding box of every pixel brighter than `threshold`, in pixels.
-fn ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
+fn bright_ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
     let mut min_x = u32::MAX;
     let mut min_y = u32::MAX;
     let mut max_x = 0u32;
@@ -27,6 +27,42 @@ fn ink_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, 
     (min_x != u32::MAX).then_some((min_x, min_y, max_x, max_y))
 }
 
+/// Count of dark pixels (`r < threshold`) — the non-vacuous ink check on a
+/// white surface (bright-pixel checks pass on a blank white frame).
+fn dark_pixel_count(surface: &SurfaceBuffer, threshold: u8) -> usize {
+    let mut count = 0usize;
+    for y in 0..surface.height() {
+        for x in 0..surface.width() {
+            if surface.pixel_at(x, y).is_some_and(|px| px.r < threshold) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn dark_bounds(surface: &SurfaceBuffer, threshold: u8) -> Option<(u32, u32, u32, u32)> {
+    let mut min_x = u32::MAX;
+    let mut min_y = u32::MAX;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    for y in 0..surface.height() {
+        for x in 0..surface.width() {
+            if surface.pixel_at(x, y).is_some_and(|px| px.r < threshold) {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    (min_x != u32::MAX).then_some((min_x, min_y, max_x, max_y))
+}
+
+fn is_dark(surface: &SurfaceBuffer, x: u32, y: u32) -> bool {
+    painted(surface, x, y).r < 128
+}
+
 #[test]
 fn centered_text_is_horizontally_and_vertically_symmetric() {
     let mut renderer = CpuRenderer::new(240, 80);
@@ -41,7 +77,8 @@ fn centered_text_is_horizontally_and_vertically_symmetric() {
     let dirty = DirtyRegions::new();
     assert_eq!(renderer.render(&list, &dirty, Color::BLACK), Ok(()));
 
-    let (min_x, min_y, max_x, max_y) = ink_bounds(renderer.surface(), 128).unwrap_or((0, 0, 0, 0));
+    let (min_x, min_y, max_x, max_y) =
+        bright_ink_bounds(renderer.surface(), 128).unwrap_or((0, 0, 0, 0));
     let center_x = (min_x + max_x) as f32 * 0.5;
     let center_y = (min_y + max_y) as f32 * 0.5;
     // Horizontal centering is exact to the shaped advance; vertical centering is
@@ -314,9 +351,23 @@ fn paths_fill_stroke_and_reuse_their_cached_mask() -> Result<(), Box<dyn std::er
     list.push_path(Point::ZERO, wave_id);
     let dirty = DirtyRegions::new();
     assert_eq!(stroke_renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+    // The quad's midpoint is (25, 17.5): blue ink there, white in the bay
+    // below it, and all ink inside the path's y-range.
+    let on_curve = painted(stroke_renderer.surface(), 25, 17);
     assert!(
-        ink_bounds(stroke_renderer.surface(), 100).is_some(),
-        "the stroked wave paints ink"
+        on_curve.b > 150 && on_curve.r < 110,
+        "the curve midpoint is stroked blue: {on_curve:?}"
+    );
+    assert_eq!(
+        painted(stroke_renderer.surface(), 25, 42),
+        Color::WHITE,
+        "the bay under the curve stays clear"
+    );
+    let bounds =
+        dark_bounds(stroke_renderer.surface(), 200).ok_or("the stroked wave paints ink")?;
+    assert!(
+        bounds.1 >= 8 && bounds.3 <= 52,
+        "ink stays near the wave: {bounds:?}"
     );
     Ok(())
 }
@@ -330,10 +381,29 @@ fn every_builtin_icon_paints_some_ink() {
         list.push_icon(Rect::new(8.0, 8.0, 32.0, 32.0), kind, Color::BLACK);
         let dirty = DirtyRegions::new();
         assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+        let surface = renderer.surface();
         assert!(
-            ink_bounds(renderer.surface(), 128).is_some(),
-            "{kind:?} paints ink"
+            dark_pixel_count(surface, 128) > 0,
+            "{kind:?} paints dark ink on white"
         );
+        assert!(
+            dark_bounds(surface, 200).is_some(),
+            "{kind:?} has ink bounds"
+        );
+        let bounds = dark_bounds(surface, 200).unwrap_or((0, 0, 0, 0));
+        assert!(
+            bounds.0 >= 6 && bounds.1 >= 6 && bounds.2 <= 42 && bounds.3 <= 42,
+            "{kind:?} ink stays inside its rect: {bounds:?}"
+        );
+        if kind == IconKind::Plus {
+            assert!(is_dark(surface, 24, 24), "plus centre is inked");
+            assert!(is_dark(surface, 24, 16), "plus vertical bar is inked");
+            assert!(!is_dark(surface, 10, 10), "plus corner stays clear");
+        }
+        if kind == IconKind::Minus {
+            assert!(is_dark(surface, 24, 24), "minus bar is inked");
+            assert!(!is_dark(surface, 24, 12), "above the minus bar stays clear");
+        }
     }
 }
 
@@ -367,4 +437,78 @@ fn rich_text_spans_paint_their_own_colour_and_underline() {
         })
     });
     assert!(underline_pixels.count() >= 10, "the span is underlined");
+}
+
+#[test]
+fn bold_span_paints_heavier_than_plain_text() {
+    fn ink_in_strip(spans: &[TextSpan]) -> usize {
+        let mut renderer = CpuRenderer::new(320, 80);
+        let mut paint_arena = PaintArena::new();
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(10.0, 10.0), "Word word", 20.0, Color::BLACK)
+                .frame(Size::new(300.0, 40.0))
+                .spans(spans),
+        );
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+        (0..80)
+            .filter(|&x| is_dark(renderer.surface(), x, 22))
+            .count()
+    }
+    let plain = ink_in_strip(&[]);
+    let bold = ink_in_strip(&[TextSpan::new(0, 4).weight(zelo_core::FontWeight::Bold)]);
+    assert!(
+        bold > plain,
+        "bold span inks more pixels than plain: {bold} vs {plain}"
+    );
+}
+
+#[test]
+fn out_of_range_span_renders_identically_to_no_span() {
+    fn render(spans: &[TextSpan]) -> Vec<u8> {
+        let mut renderer = CpuRenderer::new(200, 60);
+        let mut paint_arena = PaintArena::new();
+        let mut list = paint_arena.begin_frame(1.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(10.0, 10.0), "Plain", 20.0, Color::BLACK)
+                .frame(Size::new(180.0, 40.0))
+                .spans(spans),
+        );
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+        renderer.surface().pixels().to_vec()
+    }
+    let plain = render(&[]);
+    // End past the buffer and a start inside a char boundary pair: both are
+    // clamped/skipped by the span guards, never a panic, never different ink.
+    let wild = render(&[TextSpan::new(0, 9999).color(Color::BLACK)]);
+    assert_eq!(plain, wild, "a clamped black span changes nothing");
+}
+
+#[test]
+fn path_mask_cache_is_keyed_by_scale() -> Result<(), Box<dyn std::error::Error>> {
+    let mut renderer = CpuRenderer::new(240, 160);
+    let path = PathData::polygon(
+        vec![
+            Point::new(5.0, 5.0),
+            Point::new(30.0, 5.0),
+            Point::new(17.0, 25.0),
+        ],
+        Color::rgb(240, 40, 40),
+    );
+    let id = renderer.insert_path(path).ok_or("path uploads")?;
+    let mut paint_arena = PaintArena::new();
+    for scale in [1.0_f32, 1.0, 2.0] {
+        let mut list = paint_arena.begin_frame(scale);
+        list.push_path(Point::new(10.0, 10.0), id);
+        let dirty = DirtyRegions::new();
+        assert_eq!(renderer.render(&list, &dirty, Color::WHITE), Ok(()));
+    }
+    assert_eq!(
+        renderer.cached_path_masks(),
+        2,
+        "one mask per device scale, reused within a scale"
+    );
+    Ok(())
 }

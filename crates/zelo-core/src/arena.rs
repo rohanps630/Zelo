@@ -14,6 +14,8 @@ use crate::text::{FontWeight, TextAlign};
 pub use crate::geometry::IconKind;
 pub use crate::semantic::{NumericValue, SemanticRole};
 
+mod reuse;
+
 new_key_type! {
     /// Generational handle to a UI node in [`Arena`].
     pub struct NodeId;
@@ -167,93 +169,6 @@ impl Default for Node {
     }
 }
 
-impl Node {
-    /// Folds a rebuilt node into this live one, returning the dirt to schedule.
-    ///
-    /// `bounds`, `prev_bounds`, the key, the children, and the scoped
-    /// subscriptions are preserved, so only properties that actually changed are
-    /// dirtied: a hover restyle marks `PAINT` alone and never reflows the frame,
-    /// while a layout, text, or visibility change marks `LAYOUT | PAINT`.
-    pub fn reuse(&mut self, next: Self) -> DirtyFlags {
-        let layout_changed = self.layout_differs(&next);
-        let paint_changed = self.paint_differs(&next);
-        // Offset/opacity move pixels without touching geometry, so they dirty
-        // `TRANSFORM` alone — never layout, never a full paint.
-        let transform_changed =
-            self.offset != next.offset || self.opacity != next.opacity.clamp(0.0, 1.0);
-        // The live node keeps its place in the tree: `reconcile_children`
-        // re-parents and reorders it, never the plan, which has no parent yet.
-        let parent = self.parent;
-        let (bounds, prev_bounds, prev_offset) = (self.bounds, self.prev_bounds, self.prev_offset);
-        let text_size = self.text_size;
-        let key = self.key;
-        let focused = self.focused;
-        // Pending dirt from this frame is kept: `mark_dirty` adds the new flags.
-        let dirty = self.dirty;
-        let children = std::mem::take(&mut self.children);
-        let subscriptions = std::mem::take(&mut self.subscriptions);
-        *self = next;
-        self.parent = parent;
-        (self.bounds, self.prev_bounds, self.prev_offset) = (bounds, prev_bounds, prev_offset);
-        self.opacity = self.opacity.clamp(0.0, 1.0);
-        self.text_size = text_size;
-        self.key = key;
-        // A control that just became disabled drops focus instead of keeping it.
-        self.focused = focused && !self.disabled;
-        self.dirty = dirty;
-        self.children = children;
-        self.subscriptions = subscriptions;
-        let mut flags = DirtyFlags::NONE;
-        if layout_changed {
-            flags.insert(DirtyFlags::LAYOUT);
-        }
-        if paint_changed || layout_changed {
-            flags.insert(DirtyFlags::PAINT);
-        }
-        if transform_changed {
-            flags.insert(DirtyFlags::TRANSFORM);
-        }
-        flags
-    }
-
-    /// True when the rebuild would change geometry, text shaping, or visibility.
-    fn layout_differs(&self, next: &Self) -> bool {
-        self.layout != next.layout
-            || self.text != next.text
-            || self.visible != next.visible
-            || self.font_size != next.font_size
-            || self.font_weight != next.font_weight
-            || self.wrap != next.wrap
-    }
-
-    /// True when the rebuild would change what this node paints or announces.
-    fn paint_differs(&self, next: &Self) -> bool {
-        self.bg_color != next.bg_color
-            || self.fg_color != next.fg_color
-            || self.border_width != next.border_width
-            || self.border_color != next.border_color
-            || self.radius != next.radius
-            || self.shadow != next.shadow
-            || self.icon != next.icon
-            || self.gradient != next.gradient
-            || self.path != next.path
-            || self.text_spans != next.text_spans
-            || self.image != next.image
-            || self.image_fit != next.image_fit
-            || self.selection != next.selection
-            || self.label != next.label
-            || self.role != next.role
-            || self.focusable != next.focusable
-            || self.disabled != next.disabled
-            || self.checked != next.checked
-            || self.numeric != next.numeric
-            || self.expanded != next.expanded
-            || self.pointer_events != next.pointer_events
-            || self.text_align != next.text_align
-            || self.center_vertical != next.center_vertical
-    }
-}
-
 /// Error returned when violating phase-locked arena invariants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhaseError {
@@ -353,6 +268,20 @@ impl Arena {
     pub fn append_child(&mut self, parent: NodeId, child: NodeId) -> Result<(), PhaseError> {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
+        }
+        // Reject cycles: attaching a node under itself or under one of its
+        // own descendants would hang every ancestor walk. No-op like missing
+        // nodes (bounded walk, so a pre-existing cycle cannot hang this too).
+        {
+            let mut cursor = Some(parent);
+            let mut steps = 0usize;
+            while let Some(id) = cursor {
+                steps += 1;
+                if steps > self.nodes.len() + 1 || id == child {
+                    return Ok(());
+                }
+                cursor = self.nodes.get(id).and_then(|node| node.parent);
+            }
         }
         if let Some(child_node) = self.nodes.get_mut(child) {
             child_node.parent = Some(parent);

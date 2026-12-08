@@ -100,7 +100,7 @@ impl RenderResources {
 /// A renderer the runtime can drive: the paint trait plus the resource and
 /// surface access the frame loop needs. `CpuRenderer` is the default backend;
 /// a GPU backend implements this instead of being hard-wired into `Runtime`.
-pub trait RenderBackend: zelo_paint::Renderer {
+pub trait RenderBackend: zelo_paint::Renderer<Error: std::fmt::Display> {
     fn new_surface(physical_width: u32, physical_height: u32) -> Self
     where
         Self: Sized;

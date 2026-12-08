@@ -268,13 +268,21 @@ impl<'a> PaintList<'a> {
         });
     }
 
-    /// Records a linear-gradient fill; stops are copied into the bump arena.
+    /// Records a linear-gradient fill; stops are clamped, sorted, capped at
+    /// 32, and copied into the bump arena (the rasterizer budget).
     pub fn push_linear_gradient(&mut self, rect: Rect, radius: f32, gradient: &LinearGradient) {
         if !gradient.is_visible() {
             return;
         }
         let snapped = snap_rect_to_physical(rect, self.scale_factor);
-        let stops = self.bump.alloc_slice_copy(&gradient.stops);
+        let mut sorted: Vec<GradientStop> = gradient
+            .stops
+            .iter()
+            .map(|stop| GradientStop::new(stop.offset, stop.color))
+            .collect();
+        sorted.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        sorted.truncate(32);
+        let stops = self.bump.alloc_slice_copy(&sorted);
         self.commands.push(PaintCommand::LinearGradient {
             rect: snapped,
             radius,

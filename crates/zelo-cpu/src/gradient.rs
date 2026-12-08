@@ -9,20 +9,26 @@ use zelo_core::{Color, GradientStop, Rect};
 use crate::shadow::rounded_box_distance;
 use crate::{DrawContext, SurfaceBuffer};
 
-/// Interpolated ramp colour at `t` in `0.0..=1.0` (stops sorted, ends clamped).
+/// Interpolated ramp colour at `t` in `0.0..=1.0`.
+///
+/// Stops arrive sorted and clamped from `PaintList::push_linear_gradient`;
+/// offsets are still clamped defensively here because `stops` is a pub field
+/// and callers can bypass the constructors.
 #[must_use]
 pub fn sample_gradient(stops: &[GradientStop], t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
     let Some(first) = stops.first() else {
         return Color::TRANSPARENT;
     };
-    if t <= first.offset || stops.len() == 1 {
+    if t <= first.offset.clamp(0.0, 1.0) || stops.len() == 1 {
         return first.color;
     }
     for pair in stops.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        if t <= b.offset {
-            let span = (b.offset - a.offset).max(f32::EPSILON);
-            let local = ((t - a.offset) / span).clamp(0.0, 1.0);
+        let (a_off, b_off) = (a.offset.clamp(0.0, 1.0), b.offset.clamp(0.0, 1.0));
+        if t <= b_off {
+            let span = (b_off - a_off).max(f32::EPSILON);
+            let local = ((t - a_off) / span).clamp(0.0, 1.0);
             return blend(a.color, b.color, local);
         }
     }
@@ -65,31 +71,47 @@ pub(crate) fn draw_linear_gradient(
     }
 
     let radians = angle_degrees.to_radians();
-    let (dx, dy) = (radians.cos(), radians.sin());
+    let (dir_x, dir_y) = (radians.cos(), radians.sin());
     let cx = (rx0 + rx1) * 0.5;
     let cy = (ry0 + ry1) * 0.5;
     // Half the axis projection of the rect diagonal extents the ramp.
-    let half = ((rx1 - rx0).abs() * dx.abs() + (ry1 - ry0).abs() * dy.abs()) * 0.5;
+    let half = ((rx1 - rx0).abs() * dir_x.abs() + (ry1 - ry0).abs() * dir_y.abs()) * 0.5;
     if half <= 0.0 {
         return;
     }
     let radius_px = radius * scale;
+    let half_w = (rx1 - rx0) * 0.5;
+    let half_h = (ry1 - ry0) * 0.5;
+    let solid_w = (half_w - radius_px).max(0.0);
+    let solid_h = (half_h - radius_px).max(0.0);
+    // 256-entry colour LUT: the ramp is sampled once per call, not per pixel.
+    let lut: [Color; 256] =
+        std::array::from_fn(|index| sample_gradient(stops, index as f32 / 255.0));
+    let t_step = dir_x / (2.0 * half);
 
     for y in y0..y1 {
         let py = y as f32 + 0.5;
+        let dy = (py - cy).abs();
+        let mut t = (((x0 as f32 + 0.5) - cx) * dir_x + (py - cy) * dir_y) / (2.0 * half) + 0.5;
         for x in x0..x1 {
             let px = x as f32 + 0.5;
-            let distance = rounded_box_distance(px, py, rx0, ry0, rx1, ry1, radius_px);
+            let dist_x = (px - cx).abs();
+            // Straight-band pixels skip the hypot (same shortcut as the
+            // rounded-rect rasterizer); only corners pay for the distance field.
+            let distance = if dist_x <= solid_w || dy <= solid_h {
+                -((half_w - dist_x).min(half_h - dy))
+            } else {
+                rounded_box_distance(px, py, rx0, ry0, rx1, ry1, radius_px)
+            };
             let coverage = (0.5 - distance).clamp(0.0, 1.0) * ctx.opacity * ctx.clip_coverage(x, y);
-            if coverage <= 0.0 {
-                continue;
+            if coverage > 0.0 {
+                let index = (t.clamp(0.0, 1.0) * 255.0).round() as usize;
+                let color = lut[index.min(255)];
+                if color.a > 0 {
+                    surface.blend_pixel(x, y, color, coverage);
+                }
             }
-            let projection = (px - cx) * dx + (py - cy) * dy;
-            let t = (projection / (2.0 * half) + 0.5).clamp(0.0, 1.0);
-            let color = sample_gradient(stops, t);
-            if color.a > 0 {
-                surface.blend_pixel(x, y, color, coverage);
-            }
+            t += t_step;
         }
     }
 }
@@ -97,7 +119,9 @@ pub(crate) fn draw_linear_gradient(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zelo_core::Color as Core;
+    use crate::CpuRenderer;
+    use zelo_core::{Color as Core, LinearGradient, Rect};
+    use zelo_paint::{DirtyRegions, PaintArena, Renderer as _};
 
     #[test]
     fn ramp_clamps_ends_and_interpolates_midpoints() {
@@ -109,5 +133,51 @@ mod tests {
         assert_eq!(sample_gradient(&stops, 1.0), Core::rgb(100, 200, 40));
         assert_eq!(sample_gradient(&stops, 0.5), Core::rgb(50, 100, 20));
         assert_eq!(sample_gradient(&[], 0.5), Core::TRANSPARENT);
+    }
+
+    #[test]
+    fn stop_offsets_clamp_and_with_stop_sorts() {
+        assert_eq!(GradientStop::new(-2.0, Core::WHITE).offset, 0.0);
+        assert_eq!(GradientStop::new(3.0, Core::WHITE).offset, 1.0);
+
+        let gradient = LinearGradient::two_stop(0.0, Core::rgb(255, 0, 0), Core::rgb(0, 0, 255))
+            .with_stop(GradientStop::new(0.25, Core::rgb(0, 255, 0)));
+        let offsets: Vec<f32> = gradient.stops.iter().map(|stop| stop.offset).collect();
+        assert_eq!(offsets, [0.0, 0.25, 1.0]);
+
+        // Duplicate offsets sample without dividing by zero.
+        let dup = [
+            GradientStop::new(0.5, Core::rgb(10, 0, 0)),
+            GradientStop::new(0.5, Core::rgb(20, 0, 0)),
+            GradientStop::new(1.0, Core::rgb(30, 0, 0)),
+        ];
+        let sampled = sample_gradient(&dup, 0.5);
+        assert!(
+            sampled.r == 10 || sampled.r == 20,
+            "duplicate offset picks a side: {sampled:?}"
+        );
+    }
+
+    #[test]
+    fn vertical_gradient_runs_top_to_bottom_at_90_degrees() {
+        let mut renderer = CpuRenderer::new(40, 80);
+        let mut arena = PaintArena::new();
+        let mut list = arena.begin_frame(1.0);
+        list.push_linear_gradient(
+            Rect::new(0.0, 0.0, 40.0, 80.0),
+            0.0,
+            &LinearGradient::two_stop(90.0, Core::rgb(255, 0, 0), Core::rgb(0, 0, 255)),
+        );
+        assert_eq!(
+            renderer.render(&list, &DirtyRegions::new(), Core::WHITE),
+            Ok(())
+        );
+        let top = renderer.surface().pixel_at(20, 4).unwrap_or(Core::WHITE);
+        let bottom = renderer.surface().pixel_at(20, 75).unwrap_or(Core::WHITE);
+        assert!(top.r > 200 && top.b < 60, "top is red-ish: {top:?}");
+        assert!(
+            bottom.b > 200 && bottom.r < 60,
+            "bottom is blue-ish: {bottom:?}"
+        );
     }
 }

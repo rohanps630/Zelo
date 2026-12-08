@@ -7,12 +7,9 @@
 //!
 //! [`SemanticRole::Dialog`]: zelo_core::SemanticRole::Dialog
 
-use zelo_core::{
-    Arena, DirtyFlags, Key, KeyChord, NodeId, Overflow, Position, SemanticRole, focus_next,
-    focus_prev,
-};
+use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole, focus_next, focus_prev};
 
-use super::{App, AppEvent, Runtime, Update};
+use super::{App, AppEvent, Runtime};
 use zelo_cpu::RenderBackend;
 
 /// Scope that traps `Tab`: the first visible dialog, else the view root.
@@ -97,69 +94,11 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if moved {
             self.needs_rebuild = true;
             self.needs_redraw = true;
-            self.scroll_focused_into_view();
+            // Scrolling the focused control into view is the app-owned
+            // ScrollState's job (see `Cx::scroll_focused_into_view`): the
+            // runtime cannot outvote the state the next rebuild applies.
         }
         moved
-    }
-
-    /// Keeps the newly focused control inside every clipping ancestor.
-    ///
-    /// Focus traversal owns this adjustment so a view never hand-computes how
-    /// far a scroll layer must shift to reveal the focused row.
-    fn scroll_focused_into_view(&mut self) {
-        let Some(focused) = self.arena.focused() else {
-            return;
-        };
-        let Some(bounds) = self.arena.get(focused).map(|node| node.bounds) else {
-            return;
-        };
-        let mut ancestors = Vec::new();
-        let mut cursor = self.arena.get(focused).and_then(|node| node.parent);
-        while let Some(id) = cursor {
-            ancestors.push(id);
-            cursor = self.arena.get(id).and_then(|node| node.parent);
-        }
-        for id in ancestors {
-            let Some(node) = self.arena.get(id) else {
-                continue;
-            };
-            if node.bounds.is_empty()
-                || !matches!(
-                    node.layout.overflow,
-                    Overflow::Hidden | Overflow::Clip | Overflow::Scroll
-                )
-            {
-                continue;
-            }
-            let clip = node.bounds;
-            let shift = if bounds.y < clip.y {
-                clip.y - bounds.y
-            } else if bounds.bottom() > clip.bottom() {
-                clip.bottom() - bounds.bottom()
-            } else {
-                0.0
-            };
-            if shift == 0.0 {
-                continue;
-            }
-            let children = node.children.clone();
-            for child in children {
-                let Some(layer) = self.arena.get(child) else {
-                    continue;
-                };
-                if layer.layout.position != Position::Absolute {
-                    continue;
-                }
-                let top = layer.layout.inset.top.unwrap_or(0.0) + shift;
-                if let Ok(Some(layer)) = self.arena.get_mut(child) {
-                    layer.layout.inset.top = Some(top);
-                }
-                let _ = self
-                    .arena
-                    .mark_dirty(child, DirtyFlags::LAYOUT.union(DirtyFlags::PAINT));
-                break;
-            }
-        }
     }
 
     /// Moves focus to `node` when assistive technology requests `Action::Focus`.
@@ -184,8 +123,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
     /// Runs the one activation path shared by pointer clicks, `Enter`/`Space`, and AccessKit.
     ///
-    /// A disabled, invisible, or unkeyed node is never activated, so a screen
-    /// reader and the keyboard both leave an inert control alone.
+    /// Exactly one reducer runs per activation: a node declaring `.action(..)`
+    /// routes to `App::on_action` only; any other keyed node raises
+    /// `AppEvent::Activate`. A disabled or invisible node never activates.
     pub(crate) fn activate_node(&mut self, node: NodeId) -> bool {
         let Some(target) = self.arena.get(node) else {
             return false;
@@ -193,31 +133,40 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if target.disabled || !target.visible {
             return false;
         }
-        let Some(key) = target.key else {
-            return false;
-        };
-        self.activate_with_action(node, key, target.label.clone())
+        let action = target.action;
+        let key = target.key;
+        let label = target.label.clone();
+        match (action, key) {
+            (Some(action), _) => {
+                let update = self.dispatch_action(action);
+                self.apply(update)
+            }
+            (None, Some(key)) => {
+                let update = self.dispatch(AppEvent::Activate { node, key, label });
+                self.apply(update)
+            }
+            (None, None) => false,
+        }
     }
 
-    /// Runs the activation path, then routes a declarative [`ActionId`] if set.
-    ///
-    /// Both paths stay available: `AppEvent::Activate` carries the identity of
-    /// what was pressed, while `.action(id)` delivers the typed command to the
-    /// same `App::on_action` the keymap uses.
+    /// Pointer-release activation with the same one-reducer rule as
+    /// [`Self::activate_node`]: typed action if declared, else `Activate`.
     pub(crate) fn activate_with_action(
         &mut self,
         node: NodeId,
         key: zelo_core::NodeKey,
         label: Option<String>,
     ) -> bool {
-        let action = self.arena.get(node).and_then(|target| target.action);
-        let mut update = self.dispatch(AppEvent::Activate { node, key, label });
-        if let Some(action) = action
-            && self.dispatch_action(action) == Update::Rebuild
-        {
-            update = Update::Rebuild;
+        match self.arena.get(node).and_then(|target| target.action) {
+            Some(action) => {
+                let update = self.dispatch_action(action);
+                self.apply(update)
+            }
+            None => {
+                let update = self.dispatch(AppEvent::Activate { node, key, label });
+                self.apply(update)
+            }
         }
-        self.apply(update)
     }
 }
 

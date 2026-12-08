@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, EntityStore, ImageId, ImageStore, Keymap, NodeId, NodeKey, PathData, PathId, PathStore,
-    Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev, hit_interactive,
-    hit_interactive_key, hit_label, set_focus,
+    Arena, EntityStore, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData,
+    PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev,
+    hit_interactive, hit_interactive_key, hit_label, set_focus,
 };
-use zelo_kit::InteractionState;
+use zelo_kit::{InteractionState, ScrollState};
 use zelo_platform::Clipboard;
 
 use super::WakeupSender;
@@ -50,6 +50,8 @@ pub struct Cx<'a> {
     pub clicks: u32,
     /// Deferred message queue; apps schedule through [`Cx::after`].
     pub(super) timers: &'a mut TimerQueue,
+    /// Runtime motion registry; reduced-motion is toggled through [`Cx::set_reduced_motion`].
+    pub(super) motion: &'a mut MotionRegistry,
     pub viewport: Size,
     pub scale_factor: f32,
 }
@@ -188,6 +190,31 @@ impl Cx<'_> {
     #[must_use]
     pub fn hover_label(&self, point: Point) -> Option<String> {
         hit_interactive(self.arena, point).map(|(label, _)| label)
+    }
+
+    /// Enables or disables reduced motion for every retained spring track:
+    /// while reduced, tracks snap to their targets instead of travelling.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.motion.set_reduced_motion(reduced);
+    }
+
+    /// Scrolls `state` the minimum amount that puts the focused control back
+    /// inside `view` (screen-space rect), returning `true` when it moved.
+    ///
+    /// This is the app-side half of Tab traversal: the runtime moves focus,
+    /// the app's own scroll state follows here during `view`.
+    pub fn scroll_focused_into_view(&self, state: &mut ScrollState, view: Rect) -> bool {
+        let Some(focused) = self.arena.focused() else {
+            return false;
+        };
+        let Some(bounds) = self.arena.get(focused).map(|node| node.bounds) else {
+            return false;
+        };
+        let offset = state.offset();
+        state.scroll_into_view(
+            bounds.y + offset - view.y,
+            bounds.bottom() + offset - view.y,
+        )
     }
 
     /// Bounds of the first visible node carrying `label`.

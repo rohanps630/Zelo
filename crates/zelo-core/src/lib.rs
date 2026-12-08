@@ -20,11 +20,12 @@ pub use arena::{
     Arena, DirtyFlags, EntityId, FramePhase, Node, NodeId, PhaseError, SemanticRole, SubscriptionId,
 };
 pub use geometry::{
-    BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, Rect, Size,
+    BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, PointerButton, Rect,
+    Size,
 };
 pub use hit_test::{
-    collect_focusable, focus_next, focus_prev, hit_interactive, hit_interactive_key,
-    hit_interactive_node, hit_label, hit_test, next_focusable, set_focus,
+    collect_focusable, effective_bounds, focus_next, focus_prev, hit_interactive,
+    hit_interactive_key, hit_interactive_node, hit_label, hit_test, next_focusable, set_focus,
 };
 pub use image::{ImageData, ImageFit, ImageId, ImageStore};
 pub use input::{Key, KeyChord, Modifiers};

@@ -52,6 +52,11 @@ impl PathMaskCache {
         self.masks.is_empty()
     }
 
+    /// Evicts every cached mask for `id` (all scales), e.g. on path removal.
+    pub fn remove_path(&mut self, id: PathId) {
+        self.masks.retain(|(cached_id, _), _| *cached_id != id);
+    }
+
     fn get_or_rasterize(
         &mut self,
         id: PathId,
@@ -133,8 +138,8 @@ pub(crate) fn draw_path(
     let Some(cached) = cache.get_or_rasterize(id, data, scale) else {
         return;
     };
-    let gx0 = (origin.x * scale).round() as i32 + cached.left;
-    let gy0 = (origin.y * scale).round() as i32 + cached.top;
+    let gx0 = ((origin.x * scale).round() as i32).saturating_add(cached.left);
+    let gy0 = ((origin.y * scale).round() as i32).saturating_add(cached.top);
     for row in 0..cached.height {
         let py = gy0 + row as i32;
         if py < ctx.clip[1] as i32 || py >= ctx.clip[3] as i32 {

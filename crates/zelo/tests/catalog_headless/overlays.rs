@@ -24,11 +24,21 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
     agent.press_key(Key::Escape)?;
     assert_clean(&agent, "dialog dismissed");
     assert!(!has_control(&agent, "Confirm"));
+    assert_eq!(
+        focused_label(&agent).as_deref(),
+        Some("Open dialog"),
+        "escape returns focus to the dialog trigger"
+    );
 
     agent.click_label("Open dialog")?;
     agent.click_at(Point::new(6.0, 6.0))?;
     assert_clean(&agent, "dialog dismissed by the scrim");
     assert!(!has_control(&agent, "Confirm"));
+    assert_eq!(
+        focused_label(&agent).as_deref(),
+        Some("Open dialog"),
+        "scrim dismissal returns focus to the dialog trigger"
+    );
 
     agent.target_mut().app_mut().open_page(PageId::Menu);
     agent.target_mut().rebuild();
@@ -41,6 +51,15 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
         "Archive announces disabled"
     );
     assert_eq!(expanded_nodes(&agent), 1);
+    agent.press_key(Key::Escape)?;
+    assert_clean(&agent, "menu dismissed by escape");
+    assert!(!has_control(&agent, "Duplicate"), "the menu closed");
+    assert_eq!(
+        focused_label(&agent).as_deref(),
+        Some("Open menu"),
+        "menu escape returns focus to its trigger"
+    );
+    agent.click_label("Open menu")?;
     agent.click_label("Delete")?;
     assert_clean(&agent, "menu command ran");
     assert!(!has_control(&agent, "Duplicate"), "the menu closed");

@@ -9,7 +9,6 @@ use zelo_core::{Arena, ImageFit, NodeKey};
 use zelo_kit::{OverlayKind, SortOrder};
 
 use super::page::PageId;
-use super::util::scroll_into_view;
 use super::{Catalog, SCROLL_ROW_H, SCROLL_ROWS, labels, rebuild_if};
 use crate::app::{Cx, Update};
 
@@ -238,9 +237,9 @@ impl Catalog {
         let metrics = self.metrics;
         let in_sidebar = bounds.x + bounds.width <= metrics.sidebar_w + 1.0;
         if in_sidebar {
-            scroll_into_view(&mut self.sidebar_scroll, metrics.sidebar_view, bounds);
+            let _ = cx.scroll_focused_into_view(&mut self.sidebar_scroll, metrics.sidebar_view);
         } else {
-            scroll_into_view(&mut self.stage_scroll, metrics.stage_view, bounds);
+            let _ = cx.scroll_focused_into_view(&mut self.stage_scroll, metrics.stage_view);
         }
     }
 

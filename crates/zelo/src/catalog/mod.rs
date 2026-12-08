@@ -1,5 +1,8 @@
 //! CPUI-style component catalog: a filterable sidebar and one dedicated,
-//! interactive page for every widget Zelo ships, on the real CPU runtime.
+//! interactive page for every core widget Zelo ships (`PageId::ALL`), on the
+//! real CPU runtime. The newer stateful widgets (accordion, tree, colour
+//! picker, combobox, drawer/popover/context-menu) are covered by `zelo-kit`
+//! unit tests rather than catalog pages.
 //!
 //! The catalog is opt-in (`features = ["catalog"]`), so a consumer never links demo
 //! code. It replaces the v0.2 window-wide gallery with the shape a desktop
@@ -108,6 +111,8 @@ pub struct Catalog {
     stage_scroll: ScrollState,
     metrics: Metrics,
     last_focus: Option<NodeKey>,
+    nav_query: Option<String>,
+    nav_cache: Vec<(Category, Vec<PageId>)>,
     pending_focus: bool,
     drag: Drag,
     drag_rect: Rect,
@@ -174,6 +179,8 @@ impl Catalog {
             stage_scroll: ScrollState::new(0.0),
             metrics: Metrics::default(),
             last_focus: None,
+            nav_query: None,
+            nav_cache: Vec::new(),
             pending_focus: false,
             drag: Drag::None,
             drag_rect: Rect::ZERO,

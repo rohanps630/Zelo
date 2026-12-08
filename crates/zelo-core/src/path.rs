@@ -112,6 +112,11 @@ impl PathStore {
         self.paths.get(&id)
     }
 
+    /// Removes and returns a stored path, freeing its slot.
+    pub fn remove(&mut self, id: PathId) -> Option<PathData> {
+        self.paths.remove(&id)
+    }
+
     /// Number of stored paths.
     #[must_use]
     pub fn len(&self) -> usize {

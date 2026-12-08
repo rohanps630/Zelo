@@ -128,7 +128,16 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn next_timer_deadline(&self) -> Option<Instant> {
-        Runtime::next_timer_in(self).map(|remaining| Instant::now() + remaining)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Runtime::next_timer_in(self).map(|remaining| Instant::now() + remaining)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            // No std clock on the web target; the rAF loop drives timers.
+            let _ = self;
+            None
+        }
     }
 
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {

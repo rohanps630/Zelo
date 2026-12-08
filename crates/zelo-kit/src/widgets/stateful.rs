@@ -195,6 +195,13 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
         ])
 }
 
+/// Finite, ordered bounds for numeric states (NaN bounds would panic `clamp`).
+fn sane_bounds(min: f32, max: f32) -> (f32, f32) {
+    let min = if min.is_finite() { min } else { 0.0 };
+    let max = if max.is_finite() { max } else { min };
+    if max < min { (max, min) } else { (min, max) }
+}
+
 /// Numeric input state: a clamped value with a fixed step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NumberInputState {
@@ -207,9 +214,13 @@ pub struct NumberInputState {
 impl NumberInputState {
     #[must_use]
     pub fn new(value: f32, min: f32, max: f32, step: f32) -> Self {
-        let (min, max) = if max < min { (max, min) } else { (min, max) };
+        let (min, max) = sane_bounds(min, max);
         Self {
-            value: value.clamp(min, max),
+            value: if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                min
+            },
             min,
             max,
             step: step.max(f32::EPSILON),
@@ -315,9 +326,13 @@ pub struct RangeSliderState {
 impl RangeSliderState {
     #[must_use]
     pub fn new(value: f32, min: f32, max: f32, step: f32) -> Self {
-        let (min, max) = if max < min { (max, min) } else { (min, max) };
+        let (min, max) = sane_bounds(min, max);
         Self {
-            value: value.clamp(min, max),
+            value: if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                min
+            },
             min,
             max,
             step: step.max(f32::EPSILON),
@@ -395,85 +410,5 @@ pub fn range_slider(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::col;
-    use zelo_core::{Arena, FramePhase, Size, compute_layout};
-
-    fn mount(el: El) -> Result<Arena, zelo_core::PhaseError> {
-        let mut arena = Arena::new();
-        let root = el.w(400.0).h(400.0).mount(&mut arena)?;
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, Size::new(400.0, 400.0))?;
-        Ok(arena)
-    }
-
-    #[test]
-    fn accordion_state_toggles_and_opens_exclusively() {
-        let mut state = AccordionState::new(3);
-        assert!(state.is_open(0) && !state.is_open(1));
-        assert!(state.toggle(1));
-        assert!(state.is_open(1));
-        assert!(state.open_exclusive(2));
-        assert!(!state.is_open(0) && !state.is_open(1) && state.is_open(2));
-        assert!(!state.toggle(99), "out of range is a no-op");
-    }
-
-    #[test]
-    fn number_and_range_states_clamp_and_snap() {
-        let mut number = NumberInputState::new(5.0, 0.0, 10.0, 2.0);
-        assert!(number.increment());
-        assert_eq!(number.value(), 7.0);
-        assert!(number.set_from_text("99"));
-        assert_eq!(number.value(), 10.0);
-        assert!(!number.increment(), "already at max");
-        assert!(!number.set_from_text("abc"));
-
-        let mut range = RangeSliderState::new(0.0, 0.0, 100.0, 5.0);
-        assert!(range.set_from_pointer(Rect::new(0.0, 0.0, 200.0, 20.0), Point::new(103.0, 10.0)));
-        assert_eq!(range.value(), 50.0);
-        assert_eq!(range.normalized(), 0.5);
-        assert!(range.step_by(-1));
-        assert_eq!(range.value(), 45.0);
-    }
-
-    #[test]
-    fn stateful_widgets_mount_cleanly() -> Result<(), zelo_core::PhaseError> {
-        let theme = Theme::dark();
-        let edit = TextEdit::single_line().with_text("42");
-        let arena = mount(col().gap(8.0).children([
-            collapsible(
-                &theme,
-                "Details",
-                crate::text("Body"),
-                CollapsibleState::new(true),
-                InteractionState::IDLE,
-            ),
-            accordion(
-                &theme,
-                vec![
-                    ("One".to_owned(), crate::text("First")),
-                    ("Two".to_owned(), crate::text("Second")),
-                ],
-                &AccordionState::new(2),
-                |_| InteractionState::IDLE,
-            ),
-            number_input(
-                &theme,
-                "Amount",
-                &NumberInputState::new(42.0, 0.0, 100.0, 1.0),
-                &edit,
-                InteractionState::IDLE,
-            ),
-            range_slider(
-                &theme,
-                "Volume",
-                &RangeSliderState::new(50.0, 0.0, 100.0, 5.0),
-                200.0,
-                InteractionState::IDLE,
-            ),
-        ]))?;
-        assert!(arena.len() > 10, "every widget mounted: {}", arena.len());
-        Ok(())
-    }
-}
+#[path = "stateful/tests.rs"]
+mod tests;

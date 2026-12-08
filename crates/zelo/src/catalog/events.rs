@@ -6,7 +6,7 @@
 //! press on a `Slider`-role control — the split handles and the scrollbar thumbs —
 //! starts a drag, because those controls never take a pointer activation.
 
-use zelo_core::{Key, KeyChord, NodeId, Point, Rect, SemanticRole};
+use zelo_core::{Arena, Key, KeyChord, NodeId, Point, Rect, SemanticRole};
 use zelo_kit::{OverlayKind, ScrollState, SplitOrientation, SplitState};
 
 use super::page::PageId;
@@ -30,7 +30,7 @@ impl Catalog {
             AppEvent::PointerDown { position, .. } => self.press_at(position, cx),
             AppEvent::PointerMoved(position) => self.move_to(position, cx),
             AppEvent::PointerUp { .. } | AppEvent::FocusChanged(false) => self.end_drag(),
-            AppEvent::Resized { .. } => self.resized(),
+            AppEvent::Resized { .. } => self.resized(&mut *cx.arena),
             AppEvent::Scroll { delta_y, .. } => self.wheel(delta_y, cx),
             AppEvent::KeyDown { key } => self.key_down(key, cx),
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } => self.type_into_focus(&event, cx),
@@ -46,7 +46,7 @@ impl Catalog {
         }
         let Some((_, node)) = cx.hit_key(position) else {
             let closed = self.select_open || self.menu_open;
-            self.close_transient();
+            self.close_transient(&mut *cx.arena);
             let had_focus = cx.focused_label.is_some();
             cx.focus_node(None);
             return rebuild_if(closed || had_focus);
@@ -63,7 +63,7 @@ impl Catalog {
             .and_then(|parent| cx.arena.get(parent))
             .map(|parent| parent.bounds);
         if !is_overlay_target(&label) {
-            self.close_transient();
+            self.close_transient(&mut *cx.arena);
         }
         self.record_anchor(&label, Some(bounds));
         match role {
@@ -265,11 +265,11 @@ impl Catalog {
     }
 
     /// A resize drops transient layers so no anchor can outlive its trigger.
-    fn resized(&mut self) -> Update {
+    fn resized(&mut self, arena: &mut Arena) -> Update {
         self.tooltip = false;
         self.drag = Drag::None;
         let closed = self.select_open || self.menu_open;
-        self.close_transient();
+        self.close_transient(arena);
         rebuild_if(closed)
     }
 
@@ -371,15 +371,16 @@ impl Catalog {
         }
     }
 
-    /// Closes an open dropdown or command menu and its stack entry.
-    fn close_transient(&mut self) {
+    /// Closes an open dropdown or command menu and its stack entry,
+    /// returning focus to the control that opened it.
+    fn close_transient(&mut self, arena: &mut Arena) {
         if !(self.select_open || self.menu_open) {
             return;
         }
         self.select_open = false;
         self.menu_open = false;
         if self.overlays.top_kind() == Some(OverlayKind::Menu) {
-            self.overlays.close_top();
+            let _ = self.overlays.close_top_restoring(arena);
         }
     }
 }

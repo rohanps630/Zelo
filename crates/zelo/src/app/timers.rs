@@ -13,13 +13,17 @@ use std::time::Instant;
 use web_time::Instant;
 
 use super::{App, AppEvent, Runtime, WorkerMessage};
+use zelo_core::FramePhase;
 use zelo_cpu::RenderBackend;
+
+/// Maximum pending timers; schedules beyond the cap are dropped rather than
+/// growing the queue without bound from a rebuild loop.
+const MAX_TIMERS: usize = 1024;
 
 #[derive(Debug)]
 struct Timer {
-    /// Stable absolute deadline for `ControlFlow::WaitUntil`.
-    deadline: Instant,
-    /// Remaining time, advanced by real or virtual time steps.
+    /// Remaining time on the queue's single clock, advanced by real elapsed
+    /// time (`fire_due`) or explicit virtual steps (`advance_timers`).
     remaining: Duration,
     message: WorkerMessage,
 }
@@ -43,66 +47,51 @@ impl TimerQueue {
 
     /// Schedules `message` to be delivered after `delay`.
     pub(super) fn after(&mut self, delay: Duration, message: WorkerMessage) {
-        let now = Instant::now();
-        if self.timers.is_empty() {
-            // A fresh batch measures wall time from its first deadline, not
-            // from whenever the queue happened to be created.
-            self.last_wall = now;
+        if self.timers.len() >= MAX_TIMERS {
+            return;
         }
-        let deadline = now.checked_add(delay).unwrap_or(now);
+        if self.timers.is_empty() {
+            // A fresh batch measures wall time from its first schedule, not
+            // from whenever the queue happened to be created.
+            self.last_wall = Instant::now();
+        }
         self.timers.push(Timer {
-            deadline,
             remaining: delay,
             message,
         });
     }
 
     /// Earliest absolute deadline, used by the native loop to sleep until it.
+    /// Derived from the single remaining-time clock: the wall anchor plus the
+    /// smallest remaining duration.
     #[must_use]
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn next_deadline(&self) -> Option<Instant> {
-        self.timers.iter().map(|timer| timer.deadline).min()
+        let remaining = self.time_until_next()?;
+        Some(
+            self.last_wall
+                .checked_add(remaining)
+                .unwrap_or(self.last_wall),
+        )
     }
 
-    /// Time until the earliest deadline (zero once it has passed).
+    /// Time until the earliest timer fires on the queue's single clock.
     #[must_use]
     pub(super) fn time_until_next(&self) -> Option<Duration> {
-        let now = Instant::now();
-        self.timers
-            .iter()
-            .map(|timer| {
-                timer
-                    .deadline
-                    .checked_duration_since(now)
-                    .unwrap_or(Duration::ZERO)
-            })
-            .min()
+        self.timers.iter().map(|timer| timer.remaining).min()
     }
 
-    /// Advances every timer by `dt` and returns the messages that became due.
+    /// Advances every timer by `dt` and returns the messages that became due,
+    /// in schedule order. Partitions in place: no waiting-list allocation.
     pub(super) fn tick(&mut self, dt: Duration) -> Vec<WorkerMessage> {
         self.last_wall = Instant::now();
-        let mut due = Vec::new();
-        let mut waiting = Vec::with_capacity(self.timers.len());
-        for timer in self.timers.drain(..) {
-            let Timer {
-                deadline,
-                remaining,
-                message,
-            } = timer;
-            let remaining = remaining.saturating_sub(dt);
-            if remaining.is_zero() {
-                due.push(message);
-            } else {
-                waiting.push(Timer {
-                    deadline,
-                    remaining,
-                    message,
-                });
-            }
-        }
-        self.timers = waiting;
-        due
+        self.timers
+            .extract_if(.., |timer| {
+                timer.remaining = timer.remaining.saturating_sub(dt);
+                timer.remaining.is_zero()
+            })
+            .map(|timer| timer.message)
+            .collect()
     }
 
     /// Fires every timer whose wall-clock deadline has passed.
@@ -116,6 +105,30 @@ impl TimerQueue {
 }
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// Records a swallowed pipeline error so a failed frame never looks blank.
+    pub(super) fn note<T, E: std::fmt::Display>(
+        &mut self,
+        what: &'static str,
+        result: Result<T, E>,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                self.last_error = Some(format!("{what}: {error}"));
+                None
+            }
+        }
+    }
+
+    /// Moves to `next`, recording a phase-lock violation instead of ignoring it.
+    pub(super) fn enter_phase(&mut self, next: FramePhase) {
+        let result = self.arena.transition_phase(next);
+        debug_assert!(result.is_ok(), "frame phase lock violated: {result:?}");
+        if let Err(error) = result {
+            self.last_error = Some(format!("transition_phase: {error}"));
+        }
+    }
+
     /// Advances scheduled timers by `dt` and delivers every message that fired.
     ///
     /// Headless runs use fixed increments so a delayed message is deterministic;
@@ -167,6 +180,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
     }
 
+    /// Enables or disables reduced motion for every retained spring track.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.motion.set_reduced_motion(reduced);
+    }
+
+    #[must_use]
+    pub fn is_reduced_motion(&self) -> bool {
+        self.motion.is_reduced_motion()
+    }
+
     /// Time until the earliest timer fires, on any target.
     #[must_use]
     pub fn next_timer_in(&self) -> Option<Duration> {
@@ -195,5 +218,34 @@ mod tests {
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(9));
         assert!(queue.next_deadline().is_none());
+    }
+
+    #[test]
+    fn simultaneous_timers_fire_in_schedule_order() {
+        let mut queue = TimerQueue::new();
+        queue.after(Duration::from_millis(10), Box::new(1_u32));
+        queue.after(Duration::from_millis(10), Box::new(2_u32));
+        queue.after(Duration::from_millis(10), Box::new(3_u32));
+        let due = queue.tick(Duration::from_millis(10));
+        let fired: Vec<u32> = due
+            .iter()
+            .filter_map(|message| message.downcast_ref::<u32>().copied())
+            .collect();
+        assert_eq!(fired, [1, 2, 3]);
+
+        // The single clock: virtual ticks move `time_until_next` immediately.
+        queue.after(Duration::from_millis(50), Box::new(4_u32));
+        assert_eq!(queue.time_until_next(), Some(Duration::from_millis(50)));
+        assert!(queue.tick(Duration::from_millis(49)).is_empty());
+        assert_eq!(queue.time_until_next(), Some(Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn scheduling_is_capped() {
+        let mut queue = TimerQueue::new();
+        for _ in 0..MAX_TIMERS + 32 {
+            queue.after(Duration::from_secs(1), Box::new(0_u32));
+        }
+        assert_eq!(queue.timers.len(), MAX_TIMERS);
     }
 }
