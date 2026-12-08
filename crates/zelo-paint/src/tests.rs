@@ -31,6 +31,19 @@ fn snapping_rounds_to_the_nearest_physical_edge() {
 }
 
 #[test]
+fn snapping_sanitises_non_finite_inputs() {
+    let nan_rect =
+        snap_rect_to_physical(Rect::new(f32::NAN, f32::INFINITY, f32::NAN, 10.0), f32::NAN);
+    assert!(nan_rect.x.is_finite() && nan_rect.y.is_finite());
+    assert!(nan_rect.width.is_finite() && nan_rect.height.is_finite());
+    assert_eq!(nan_rect, Rect::new(0.0, 0.0, 0.0, 10.0));
+
+    let inf_scale = snap_rect_to_physical(Rect::new(1.2, 1.2, 10.0, 10.0), f32::INFINITY);
+    assert_eq!(inf_scale.x, 1.0, "infinite scale falls back to 1.0");
+    assert!(inf_scale.width.is_finite() && inf_scale.height.is_finite());
+}
+
+#[test]
 fn elevation_extends_dirty_regions_past_its_surface() -> Result<(), zelo_core::PhaseError> {
     let mut arena = Arena::new();
     let root = arena.insert(Node {

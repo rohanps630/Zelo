@@ -10,9 +10,37 @@ pub struct SurfaceBuffer {
     pixels: Vec<u8>,
 }
 
+/// Largest framebuffer `SurfaceBuffer` will materialise, in bytes (512 MiB):
+/// enough for 8K @2×DPR, small enough that a hostile or non-finite size can
+/// never trigger a multi-gigabyte aborting allocation.
+pub const MAX_SURFACE_BYTES: usize = 512 * 1024 * 1024;
+
 impl SurfaceBuffer {
+    /// Clamps requested dimensions so the RGBA buffer stays within
+    /// [`MAX_SURFACE_BYTES`], halving the larger side until it fits. The
+    /// returned dimensions are what `width()`/`height()` will report, so
+    /// callers must not assume their requested size was honoured verbatim.
+    fn clamped_dims(width: u32, height: u32) -> (u32, u32) {
+        let (mut width, mut height) = (width.max(1), height.max(1));
+        while (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4)
+            > MAX_SURFACE_BYTES
+        {
+            if width >= height && width > 1 {
+                width /= 2;
+            } else if height > 1 {
+                height /= 2;
+            } else {
+                break;
+            }
+        }
+        (width, height)
+    }
+
     #[must_use]
     pub fn new(width: u32, height: u32) -> Self {
+        let (width, height) = Self::clamped_dims(width, height);
         let len = (width as usize)
             .saturating_mul(height as usize)
             .saturating_mul(4);
@@ -24,6 +52,7 @@ impl SurfaceBuffer {
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
+        let (width, height) = Self::clamped_dims(width, height);
         if self.width == width && self.height == height {
             return;
         }

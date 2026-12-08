@@ -128,15 +128,23 @@ impl GpuRenderer {
         {
             let mut list = self.scratch_arena.begin_frame(scale);
             build(&mut list);
-            let _ = scratch.render(&list, &DirtyRegions::new(), Color::TRANSPARENT);
+            match scratch.render(&list, &DirtyRegions::new(), Color::TRANSPARENT) {
+                Ok(()) => {}
+                Err(never) => match never {},
+            }
         }
         let back = scratch.take_resources();
         scratch.install_resources(spare);
         self.resources = back;
         let mut surface = SurfaceBuffer::new(width, height);
-        surface
-            .pixels_mut()
-            .copy_from_slice(&scratch.surface().pixels()[..width as usize * height as usize * 4]);
+        // Checked slice: a scratch-surface size disagreement yields a blank
+        // mask (transparent) instead of panicking the render thread.
+        let needed = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        if let Some(src) = scratch.surface().pixels().get(..needed) {
+            surface.pixels_mut().copy_from_slice(src);
+        }
         self.scratch = Some(scratch);
         surface
     }

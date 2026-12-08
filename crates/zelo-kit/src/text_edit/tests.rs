@@ -249,3 +249,44 @@ fn pointer_placement_drags_a_selection_and_double_click_selects_a_word() {
     assert!(emoji.text().is_char_boundary(emoji.cursor()));
     assert_eq!(emoji.cursor(), 7, "the emoji start, never its bytes");
 }
+
+#[test]
+fn buffer_and_history_stay_within_byte_budgets() {
+    // set_text caps at MAX_TEXT_BYTES on a char boundary.
+    let huge = "é".repeat(MAX_TEXT_BYTES); // 2 bytes per char, 2 MiB total
+    let mut edit = TextEdit::multiline().with_text(huge);
+    assert_eq!(edit.text().len(), MAX_TEXT_BYTES);
+    assert!(edit.text().is_char_boundary(edit.text().len()));
+
+    // Inserting into a full buffer is a no-op (and records no history).
+    let before = edit.text().to_owned();
+    edit.insert("more");
+    assert_eq!(edit.text(), before);
+    assert!(!edit.can_undo());
+
+    // Replacing a selection in a full buffer fits exactly the freed room.
+    edit.select_all();
+    edit.insert("small");
+    assert_eq!(edit.text(), "small");
+
+    // Undo history respects its byte budget: 200 KiB steps would retain
+    // ~38 MiB across 20 snapshots, so the oldest steps must drop.
+    let mut growing = TextEdit::multiline();
+    let chunk = "x".repeat(200 * 1024);
+    for _ in 0..20 {
+        growing.insert(&chunk);
+    }
+    assert!(growing.can_undo());
+    let mut undos = 0_usize;
+    while growing.can_undo() {
+        growing.undo();
+        undos += 1;
+        if undos > 20 {
+            break;
+        }
+    }
+    assert!(
+        undos < 20,
+        "history byte budget dropped oldest steps: {undos}"
+    );
+}

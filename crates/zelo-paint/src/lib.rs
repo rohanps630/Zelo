@@ -87,9 +87,24 @@ pub enum PaintCommand<'a> {
 }
 
 /// Snaps a logical rect's two edges to the physical pixel grid without mutating layout.
+///
+/// Non-finite inputs sanitise instead of propagating: a non-finite scale
+/// falls back to `1.0`, and non-finite coordinates to `0.0`, so a poisoned
+/// rect can never inject NaN edges into rasterisation.
 #[must_use]
 pub fn snap_rect_to_physical(rect: Rect, scale_factor: f32) -> Rect {
-    let dpr = scale_factor.max(1.0);
+    let dpr = if scale_factor.is_finite() {
+        scale_factor.max(1.0)
+    } else {
+        1.0
+    };
+    let finite = |value: f32| if value.is_finite() { value } else { 0.0 };
+    let rect = Rect::new(
+        finite(rect.x),
+        finite(rect.y),
+        finite(rect.width),
+        finite(rect.height),
+    );
     let x0 = (rect.x * dpr).round() / dpr;
     let y0 = (rect.y * dpr).round() / dpr;
     let x1 = (rect.right() * dpr).round() / dpr;

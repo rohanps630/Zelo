@@ -47,7 +47,16 @@ impl SpringTrack {
     }
 
     pub fn set_target(&mut self, target: f32) {
-        self.target = target;
+        // A non-finite target can never settle (every comparison is false),
+        // which would keep the runtime animating forever. Rest on the
+        // current value instead.
+        self.target = if target.is_finite() {
+            target
+        } else if self.value.is_finite() {
+            self.value
+        } else {
+            0.0
+        };
     }
 
     #[must_use]
@@ -58,6 +67,22 @@ impl SpringTrack {
 
     /// Advances the spring by `dt_secs` (clamped for stability) and returns `true` if still active.
     pub fn step(&mut self, dt_secs: f32) -> bool {
+        // Repair a non-finite value/target (e.g. `SpringTrack::new(f32::NAN, ..)`
+        // stays a const constructor): NaN never satisfies `is_settled`, so an
+        // unrepaired track would animate forever and poison paint values.
+        if !self.value.is_finite() || !self.target.is_finite() || !self.velocity.is_finite() {
+            let rest = if self.target.is_finite() {
+                self.target
+            } else if self.value.is_finite() {
+                self.value
+            } else {
+                0.0
+            };
+            self.value = rest;
+            self.target = rest;
+            self.velocity = 0.0;
+            return false;
+        }
         if !dt_secs.is_finite() {
             // A NaN step must never poison the track into never settling.
             return !self.is_settled();
@@ -100,9 +125,16 @@ pub enum Easing {
 
 impl Easing {
     /// Eased progress for `t` clamped to `0.0..=1.0`; endpoints are exact.
+    ///
+    /// A non-finite `t` evaluates as `0.0` (start) instead of propagating
+    /// NaN into paint values (`f32::clamp` passes NaN straight through).
     #[must_use]
     pub fn eval(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
+        let t = if t.is_finite() {
+            t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         match self {
             Self::Linear => t,
             Self::EaseIn => t * t * t,
@@ -146,6 +178,10 @@ impl TweenTrack {
     /// One-shot tween from `from` to `to` over `duration` seconds.
     #[must_use]
     pub fn new(from: f32, to: f32, duration: f32, easing: Easing) -> Self {
+        // Non-finite endpoints/durations sanitise to a resting start value
+        // (duration follows `f32::max` semantics: NaN collapses to 0).
+        let from = if from.is_finite() { from } else { 0.0 };
+        let to = if to.is_finite() { to } else { from };
         Self {
             from,
             to,
@@ -416,6 +452,35 @@ mod tests {
         assert!(spring.step(f32::NAN), "still travelling, but unmoved");
         assert!(near(spring.value, 0.0));
         assert!(!spring.is_settled());
+    }
+
+    #[test]
+    fn non_finite_motion_values_sanitise_instead_of_never_settling() {
+        assert_eq!(Easing::EaseInOut.eval(f32::NAN), 0.0);
+        assert_eq!(Easing::Linear.eval(f32::INFINITY), 0.0);
+
+        // A NaN spring rests at 0 on the first step instead of animating forever.
+        let mut nan_spring = SpringTrack::new(f32::NAN, SpringConfig::SNAPPY);
+        assert!(
+            !nan_spring.step(1.0 / 120.0),
+            "repaired spring settles at once"
+        );
+        assert!(nan_spring.is_settled());
+        assert!(near(nan_spring.value, 0.0));
+
+        // A NaN target rests on the current value.
+        let mut spring = SpringTrack::new(3.0, SpringConfig::SNAPPY);
+        spring.set_target(f32::NAN);
+        for _ in 0..600 {
+            spring.step(1.0 / 120.0);
+        }
+        assert!(spring.is_settled());
+        assert!(near(spring.value, 3.0));
+
+        // NaN tween endpoints collapse to a resting start.
+        let tween = TweenTrack::new(f32::NAN, f32::INFINITY, 1.0, Easing::Linear);
+        assert!(tween.value().is_finite());
+        assert!(near(tween.value(), 0.0));
     }
 
     #[test]

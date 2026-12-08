@@ -31,7 +31,13 @@ impl GpuRenderer {
             let shared = std::mem::take(&mut self.resources);
             let spare = self.fallback.take_resources();
             self.fallback.install_resources(shared);
-            let _ = self.fallback.render(paint, dirty, clear_color);
+            // The CPU fallback's error type is `Infallible` today; match it
+            // exhaustively so a future fallible backend fails to compile
+            // here instead of silently leaving a stale mirror.
+            match self.fallback.render(paint, dirty, clear_color) {
+                Ok(()) => {}
+                Err(never) => match never {},
+            }
             let back = self.fallback.take_resources();
             self.fallback.install_resources(spare);
             self.resources = back;

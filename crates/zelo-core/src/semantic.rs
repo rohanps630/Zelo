@@ -73,10 +73,23 @@ impl NumericValue {
     }
 
     /// Value clamped inside an explicit `min..=max` range, such as a slider.
+    ///
+    /// Bounds are sanitised first (`f64::clamp` *panics* on inverted or NaN
+    /// bounds): non-finite `min` becomes `0.0`, non-finite `max` becomes the
+    /// sanitised `min`, inverted bounds are swapped, and a non-finite
+    /// `value` lands on the sanitised `min`.
     #[must_use]
     pub fn between(value: f64, min: f64, max: f64) -> Self {
+        let min = if min.is_finite() { min } else { 0.0 };
+        let max = if max.is_finite() { max } else { min };
+        let (min, max) = if max < min { (max, min) } else { (min, max) };
+        let value = if value.is_finite() {
+            value.clamp(min, max)
+        } else {
+            min
+        };
         Self {
-            value: value.clamp(min, max),
+            value,
             min: Some(min),
             max: Some(max),
         }
@@ -124,5 +137,22 @@ mod tests {
         assert_eq!(unbounded.value, -3.5);
         assert_eq!(unbounded.min, None);
         assert_eq!(unbounded.max, None);
+    }
+
+    #[test]
+    fn numeric_value_between_sanitises_inverted_and_non_finite_bounds() {
+        // `f64::clamp` panics on inverted/NaN bounds; `between` must not.
+        let inverted = NumericValue::between(0.5, 10.0, 0.0);
+        assert_eq!(inverted.value, 0.5);
+        assert_eq!(inverted.min, Some(0.0));
+        assert_eq!(inverted.max, Some(10.0));
+
+        let nan_bounds = NumericValue::between(5.0, f64::NAN, f64::INFINITY);
+        assert_eq!(nan_bounds.min, Some(0.0));
+        assert_eq!(nan_bounds.max, Some(0.0));
+        assert_eq!(nan_bounds.value, 0.0);
+
+        let nan_value = NumericValue::between(f64::NAN, 2.0, 4.0);
+        assert_eq!(nan_value.value, 2.0);
     }
 }

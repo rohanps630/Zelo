@@ -9,10 +9,16 @@ use zelo_platform::WakeCallback;
 /// Type-erased message sent from a background thread or async task to `App::on_message`.
 pub type WorkerMessage = Box<dyn Any + Send>;
 
+/// Maximum queued worker messages (mirrors the timer queue's cap): a chatty
+/// or buggy worker must not OOM the UI process while the loop is busy.
+/// Excess messages are dropped newest-first and counted; the loop still wakes.
+pub const MAX_PENDING_MESSAGES: usize = 1024;
+
 #[derive(Default)]
 struct SharedWakeup {
     queue: Mutex<VecDeque<WorkerMessage>>,
     waker: Mutex<Option<WakeCallback>>,
+    dropped: std::sync::atomic::AtomicUsize,
 }
 
 /// Cloneable, `Send + Sync` handle for pushing messages from background threads
@@ -39,9 +45,24 @@ impl WakeupSender {
     /// [`App::on_message`]: crate::app::App::on_message
     pub fn send<T: Send + 'static>(&self, message: T) {
         if let Ok(mut queue) = self.shared.queue.lock() {
-            queue.push_back(Box::new(message));
+            if queue.len() >= MAX_PENDING_MESSAGES {
+                self.shared
+                    .dropped
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                queue.push_back(Box::new(message));
+            }
         }
         self.wake();
+    }
+
+    /// Number of messages dropped because the queue hit
+    /// [`MAX_PENDING_MESSAGES`] (a chatty-worker smoke alarm).
+    #[must_use]
+    pub fn dropped(&self) -> usize {
+        self.shared
+            .dropped
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Wakes the sleeping platform event loop without queuing a message.
@@ -111,5 +132,22 @@ impl WakeupQueue {
             .queue
             .lock()
             .map_or_else(|_| Vec::new(), |mut queue| queue.drain(..).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wakeup_queue_caps_pending_messages_and_counts_drops() {
+        let queue = WakeupQueue::new();
+        let sender = queue.sender();
+        for _ in 0..(MAX_PENDING_MESSAGES + 5) {
+            sender.send(1_u32);
+        }
+        assert_eq!(sender.dropped(), 5);
+        assert_eq!(queue.drain().len(), MAX_PENDING_MESSAGES);
+        assert_eq!(sender.dropped(), 5, "draining does not reset the counter");
     }
 }

@@ -24,6 +24,27 @@ struct Snapshot {
 
 const MAX_HISTORY: usize = 128;
 
+/// Largest buffer the edit model will hold (1 MiB), enforced on every entry
+/// path (`set_text`, `insert`/paste) at a char boundary. Without a cap, a
+/// huge paste — times up to 128 full-buffer undo snapshots — is an
+/// unbounded-memory footgun.
+pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+/// Total bytes retained across undo snapshots (16 MiB budget): oldest
+/// steps drop first once the budget is exceeded.
+const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
+
+/// Truncates `value` to at most `max` bytes, floored to a char boundary.
+fn floored_len(value: &str, max: usize) -> usize {
+    if value.len() <= max {
+        return value.len();
+    }
+    let mut end = max;
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
 /// Grapheme-safe text edit state with selection, clipboard, undo/redo, and IME preedit.
 #[derive(Debug, Clone)]
 pub struct TextEdit {
@@ -168,9 +189,12 @@ impl TextEdit {
         self.preedit.as_deref()
     }
 
-    /// Replaces the whole buffer, resetting history and caret.
+    /// Replaces the whole buffer (capped at [`MAX_TEXT_BYTES`]), resetting
+    /// history and caret.
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.text = text.into();
+        let capped = floored_len(&self.text, MAX_TEXT_BYTES);
+        self.text.truncate(capped);
         self.cursor = self.text.len();
         self.anchor = self.cursor;
         self.undo.clear();
@@ -205,6 +229,13 @@ impl TextEdit {
         if self.undo.len() > MAX_HISTORY {
             let _ = self.undo.remove(0);
         }
+        // Byte budget: with a near-cap buffer, 128 snapshots could retain
+        // 128 MiB. Drop oldest steps until the retained total fits.
+        let mut retained: usize = self.undo.iter().map(|s| s.text.len()).sum();
+        while self.undo.len() > 1 && retained > MAX_HISTORY_BYTES {
+            let oldest = self.undo.remove(0);
+            retained -= oldest.text.len();
+        }
         self.redo.clear();
     }
 
@@ -232,6 +263,19 @@ impl TextEdit {
                 .filter(|c| *c != '\n' && *c != '\r')
                 .collect()
         };
+        if filtered.is_empty() {
+            return;
+        }
+        // Cap the resulting buffer at MAX_TEXT_BYTES (accounting for the
+        // selection this insert replaces), truncating the pasted text at a
+        // char boundary rather than the buffer mid-grapheme.
+        let selected_len = self
+            .selection()
+            .map_or(0, |(start, end)| end.saturating_sub(start));
+        let room = MAX_TEXT_BYTES.saturating_sub(self.text.len().saturating_sub(selected_len));
+        let mut filtered = filtered;
+        let capped = floored_len(&filtered, room);
+        filtered.truncate(capped);
         if filtered.is_empty() {
             return;
         }

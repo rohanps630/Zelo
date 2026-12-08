@@ -144,8 +144,10 @@ mod tests {
         assert_eq!(store.insert_rgba(2, 2, vec![0; 12]), None);
 
         let id = store.insert_rgba(2, 2, vec![255; 16]);
-        assert!(id.is_some());
-        let Some(id) = id else { return };
+        let Some(id) = id else {
+            assert_eq!(store.len(), 999, "a well-formed 2x2 RGBA image must insert");
+            return;
+        };
         assert_eq!(store.len(), 1);
         assert_eq!(store.get(id).map(ImageData::width), Some(2));
         assert_eq!(store.get(id).map(ImageData::height), Some(2));

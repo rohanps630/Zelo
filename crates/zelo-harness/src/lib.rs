@@ -234,7 +234,9 @@ impl HeadlessSession {
         let mut list = self.paint_arena.begin_frame(self.scale_factor);
         let mut dirty = DirtyRegions::new();
         emit_arena(arena, root, &mut list, &mut dirty);
-        let _ = self.renderer.render(&list, &dirty, clear_color);
+        // `Infallible` today; the assert keeps a silent blank frame
+        // impossible if the harness renderer ever becomes fallible.
+        debug_assert!(self.renderer.render(&list, &dirty, clear_color).is_ok());
     }
 
     /// Builds a `PaintList` via `paint_fn` and renders it into the pooled CPU surface.
@@ -245,7 +247,7 @@ impl HeadlessSession {
         let mut list = self.paint_arena.begin_frame(self.scale_factor);
         paint_fn(&mut list);
         let dirty = DirtyRegions::new();
-        let _ = self.renderer.render(&list, &dirty, clear_color);
+        debug_assert!(self.renderer.render(&list, &dirty, clear_color).is_ok());
     }
 
     /// Encodes the current framebuffer to PNG bytes in memory.

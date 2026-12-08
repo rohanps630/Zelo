@@ -6,13 +6,38 @@ use zelo_core::{Color, ImageData, ImageFit, Rect};
 
 use crate::{DrawContext, SurfaceBuffer};
 
+/// Largest image `decode_png` will materialise, in pixels (4096×4096).
+///
+/// The cap is enforced from the IHDR *before* any pixel buffer is allocated:
+/// `Reader::output_buffer_size` is derived from untrusted header dimensions,
+/// and the `png` decoder's own byte limit does not cover the caller-side
+/// `vec![0; output_buffer_size]` allocation below.
+pub const MAX_IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
+/// Largest single image dimension `decode_png` will materialise.
+pub const MAX_IMAGE_DIM: u32 = 16_384;
+
 /// Decodes a PNG byte slice into `(width, height, rgba8_pixels)`.
 pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    // Bound the decoder's internal allocations too (decompression bombs):
+    // input bytes are already in memory; this caps expanded scratch.
+    decoder.set_limits(png::Limits {
+        bytes: (MAX_IMAGE_PIXELS as usize).saturating_mul(4),
+    });
     let mut reader = decoder
         .read_info()
         .map_err(|err| format!("png header: {err}"))?;
+    let (width, height) = {
+        let info = reader.info();
+        (info.width, info.height)
+    };
+    let pixels = u64::from(width) * u64::from(height);
+    if width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM || pixels > MAX_IMAGE_PIXELS {
+        return Err(format!(
+            "png dimensions {width}x{height} exceed the decode limit ({MAX_IMAGE_PIXELS} pixels, {MAX_IMAGE_DIM}px per side)"
+        ));
+    }
     let buffer_size = reader.output_buffer_size();
     let mut raw = vec![0u8; buffer_size];
     let info = reader
@@ -21,9 +46,16 @@ pub fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let frame = raw
         .get(..info.buffer_size())
         .ok_or_else(|| "png frame truncated".to_owned())?;
+    // RGBA frames are moved out of the decode buffer instead of copied.
+    if info.color_type == png::ColorType::Rgba {
+        raw.truncate(info.buffer_size());
+        return Ok((info.width, info.height, raw));
+    }
     let pixel_count = (info.width as usize).saturating_mul(info.height as usize);
     let mut rgba = Vec::with_capacity(pixel_count.saturating_mul(4));
     match info.color_type {
+        // Handled by the early return above; kept so the match stays exhaustive
+        // without an unreachable panic path.
         png::ColorType::Rgba => rgba.extend_from_slice(frame),
         png::ColorType::Rgb => {
             for &[r, g, b] in frame.as_chunks::<3>().0 {

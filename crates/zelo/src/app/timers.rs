@@ -248,4 +248,21 @@ mod tests {
         }
         assert_eq!(queue.timers.len(), MAX_TIMERS);
     }
+
+    #[test]
+    fn fire_due_uses_elapsed_wall_time_since_the_last_tick() {
+        let mut queue = TimerQueue::new();
+        queue.after(Duration::from_millis(10), Box::new(7_u32));
+        // Nothing is due immediately after scheduling.
+        assert!(queue.fire_due().is_empty());
+        // Rewind the wall anchor by 20ms: the 10ms timer must be due even
+        // though no virtual tick advanced the queue.
+        let Some(rewound) = Instant::now().checked_sub(Duration::from_millis(20)) else {
+            return;
+        };
+        queue.last_wall = rewound;
+        let due = queue.fire_due();
+        assert_eq!(due.len(), 1, "wall-clock fire_due delivers elapsed timers");
+        assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(7));
+    }
 }
