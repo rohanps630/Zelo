@@ -1,69 +1,12 @@
 //! Exhaustive headless verification of the full gallery across themes and DPRs.
 
-use zelo::app::Runtime;
-use zelo::gallery::Gallery;
-use zelo_core::{Key, Modifiers, Point, Rect, SemanticRole, Size};
-use zelo_harness::{Agent, HarnessError, HarnessTarget, InvariantViolation, check_invariants};
+#[path = "gallery_headless/harness.rs"]
+mod harness;
 
-const VIEWPORT: Size = Size::new(900.0, 680.0);
+use harness::*;
 
-fn gallery(scale_factor: f32) -> Agent<Runtime<Gallery>> {
-    let runtime = Runtime::new(Gallery::new(), VIEWPORT);
-    Agent::new(runtime, scale_factor)
-}
-
-fn missing(label: &str) -> HarnessError {
-    HarnessError::MissingLabel {
-        label: label.to_owned(),
-    }
-}
-
-/// Clicks the theme toggle, whose label is the mode it switches to.
-fn toggle_theme(agent: &mut Agent<Runtime<Gallery>>) -> Result<(), HarnessError> {
-    for label in ["Light", "Dark"] {
-        if agent.label_center(label).is_some() {
-            agent.click_label(label)?;
-            return Ok(());
-        }
-    }
-    Err(missing("Light|Dark"))
-}
-
-/// Presses `label`, then runs its spring to rest, proving the frame goes idle.
-fn click_and_settle(agent: &mut Agent<Runtime<Gallery>>, label: &str) -> Result<u32, HarnessError> {
-    let point = agent.label_center(label).ok_or_else(|| missing(label))?;
-    agent.target_mut().pointer_move(point);
-    agent.target_mut().pointer_down(point);
-    agent.target_mut().pointer_up(point);
-    let mut frames = 0;
-    while agent.frame() {
-        frames += 1;
-        assert!(frames < 600, "{label} kept animating for {frames} frames");
-    }
-    Ok(frames)
-}
-
-/// Number of mounted virtual-list rows.
-fn mounted_rows(agent: &Agent<Runtime<Gallery>>) -> usize {
-    agent
-        .arena()
-        .iter()
-        .filter(|(_, node)| {
-            node.role == zelo_core::SemanticRole::Button
-                && node
-                    .label
-                    .as_deref()
-                    .is_some_and(|label| label.starts_with("Row "))
-        })
-        .count()
-}
-
-fn assert_clean(agent: &Agent<Runtime<Gallery>>, context: &str) {
-    let violations: Vec<InvariantViolation> =
-        check_invariants(agent.arena(), agent.viewport_rect());
-    assert!(violations.is_empty(), "{context}: {violations:?}");
-    assert!(agent.arena().root().is_some(), "{context}: no root node");
-}
+use zelo_core::{Key, Modifiers, Point, Size};
+use zelo_harness::HarnessTarget;
 
 #[test]
 fn gallery_renders_cleanly_in_every_theme_and_dpr() -> Result<(), Box<dyn std::error::Error>> {
@@ -267,10 +210,6 @@ fn idle_gallery_frames_repaint_nothing() -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-/// The requested DPR must reach the presented surface, not just the agent field.
-///
-/// Without it, the `1.0 / 1.5 / 2.0` sweep only ever rendered at `1.0x`, so
-/// every HiDPI pixel bug in the gallery passed unnoticed.
 #[test]
 fn the_agent_dpr_sizes_the_presented_surface() -> Result<(), Box<dyn std::error::Error>> {
     for scale_factor in [1.0_f32, 1.5, 2.0] {
@@ -311,41 +250,6 @@ fn gallery_survives_resizing_between_dprs() -> Result<(), Box<dyn std::error::Er
         assert!(png.starts_with(&[137, 80, 78, 71]));
     }
     Ok(())
-}
-
-/// Bounds of the first visible node carrying `label`, in logical pixels.
-fn label_bounds(agent: &Agent<Runtime<Gallery>>, label: &str) -> Option<Rect> {
-    agent
-        .arena()
-        .iter()
-        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
-        .map(|(_, node)| node.bounds)
-}
-
-/// Painted value of the single-line text input.
-fn input_text(agent: &Agent<Runtime<Gallery>>) -> Option<String> {
-    agent.arena().iter().find_map(|(_, node)| {
-        (node.role == SemanticRole::TextInput && node.label.as_deref() == Some("Type your name…"))
-            .then(|| node.text.clone())
-            .flatten()
-    })
-}
-
-/// Painted value of the multi-line textarea on the Containers tab.
-fn textarea_text(agent: &Agent<Runtime<Gallery>>) -> Option<String> {
-    agent.arena().iter().find_map(|(_, node)| {
-        (node.role == SemanticRole::TextInput
-            && node.label.as_deref() == Some("Write something longer…"))
-        .then(|| node.text.clone())
-        .flatten()
-    })
-}
-
-/// True when a focusable control carrying `label` is mounted.
-fn has_button(agent: &Agent<Runtime<Gallery>>, label: &str) -> bool {
-    agent.arena().iter().any(|(_, node)| {
-        node.visible && node.role == SemanticRole::Button && node.label.as_deref() == Some(label)
-    })
 }
 
 #[test]
@@ -501,5 +405,61 @@ fn clicking_places_the_caret_and_double_click_selects_a_word()
         Some("\ntwo"),
         "Option+Backspace deletes the whole word, not one character"
     );
+    Ok(())
+}
+
+#[test]
+fn every_enabled_gallery_control_is_a_tab_stop() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = gallery(1.0);
+    agent.wait_until_quiescent(8)?;
+    for tab in ["Controls", "Containers", "Rows"] {
+        agent.click_label(tab)?;
+        assert_clean(&agent, tab);
+        let (stops, total) = tab_stops(&agent);
+        assert!(total > 0, "{tab} mounts controls");
+        assert_eq!(
+            stops, total,
+            "{tab}: only {stops}/{total} controls are Tab stops"
+        );
+    }
+
+    // The one control that is disabled never becomes a stop.
+    agent.click_label("Controls")?;
+    let disabled = agent
+        .arena()
+        .iter()
+        .find(|(_, node)| node.label.as_deref() == Some("Disabled"))
+        .map(|(_, node)| node);
+    assert!(disabled.is_some_and(|node| node.disabled && !node.focusable));
+    Ok(())
+}
+
+#[test]
+fn tab_and_space_operate_controls_from_the_keyboard() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = gallery(1.0);
+    agent.wait_until_quiescent(8)?;
+
+    tab_to(&mut agent, "Checkbox")?;
+    let checked = checked_of(&agent, "Checkbox").ok_or_else(|| missing("Checkbox"))?;
+    agent.press_key(Key::Space)?;
+    assert_clean(&agent, "space toggles the checkbox");
+    assert_eq!(
+        checked_of(&agent, "Checkbox"),
+        Some(!checked),
+        "Space toggles the checkbox exactly as a click does"
+    );
+
+    tab_to(&mut agent, "Switch")?;
+    let on = checked_of(&agent, "Switch").ok_or_else(|| missing("Switch"))?;
+    let frames = press_and_settle(&mut agent, Key::Space)?;
+    assert!(frames > 2, "the switch thumb springs, not jumps");
+    assert_clean(&agent, "space toggles the switch");
+    assert_eq!(checked_of(&agent, "Switch"), Some(!on));
+
+    // Shift+Tab walks back to the control the forward pass just left.
+    let after_space = focused_label(&agent);
+    agent.press_key_with(Key::Tab, Modifiers::SHIFT)?;
+    assert_clean(&agent, "shift tab");
+    assert_ne!(focused_label(&agent), after_space, "Shift+Tab walks back");
     Ok(())
 }

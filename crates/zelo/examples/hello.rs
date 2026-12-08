@@ -1,5 +1,5 @@
-//! Interactive live-window Zelo example: hover, clicks, and a theme toggle on
-//! the CPU, with no hand-written interaction bookkeeping.
+//! Interactive live-window Zelo example: hover, clicks, a keyboard shortcut, and
+//! a theme toggle on the CPU, with no hand-written interaction bookkeeping.
 
 use std::process::ExitCode;
 
@@ -11,6 +11,9 @@ struct HelloApp {
     dark: bool,
     clicks: u32,
 }
+
+/// Action registered once in [`HelloApp::init`] for the primary-`R` shortcut.
+const RESET: ActionId = ActionId::new("hello.reset");
 
 impl HelloApp {
     fn new() -> Self {
@@ -27,9 +30,36 @@ impl HelloApp {
             Theme::light()
         }
     }
+
+    /// Label of the theme toggle: the mode it switches to.
+    fn theme_label(&self) -> &'static str {
+        if self.dark {
+            "Light theme"
+        } else {
+            "Dark theme"
+        }
+    }
+
+    /// The one activation reducer, shared by the pointer, the keyboard, and AT.
+    fn activate(&mut self, label: &str) -> Update {
+        match label {
+            "Click me" => self.clicks = self.clicks.saturating_add(1),
+            "Reset" => self.clicks = 0,
+            "Light theme" | "Dark theme" => self.dark = !self.dark,
+            _ => return Update::None,
+        }
+        Update::Rebuild
+    }
 }
 
 impl App for HelloApp {
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        // Bound once here instead of on every rebuild, so the shortcut survives
+        // any amount of state churn.
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character('r')), RESET);
+    }
+
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = self.theme();
         // The runtime tracks hover and focus, so each button paints itself from
@@ -45,7 +75,7 @@ impl App for HelloApp {
             theme.surface
         };
         let subtitle = if self.clicks == 0 {
-            "Click a button to test reactive layout and native text."
+            "Click a button, Tab to one and press Enter, or press \u{2318}R to reset."
         } else {
             "Reactive layout, native text, and dirty-rect repaint all agree."
         };
@@ -57,7 +87,7 @@ impl App for HelloApp {
             .border(1.0, theme.border)
             .radius(12.0)
             .children([
-                text("Zelo — Native CPU UI")
+                text("Zelo \u{2014} Native CPU UI")
                     .font_size(24.0)
                     .fg(theme.text)
                     .text_align(TextAlign::Start),
@@ -76,34 +106,43 @@ impl App for HelloApp {
                         .fg(theme.text)
                         .border(1.0, theme.border)
                         .radius(8.0),
-                    button(if self.dark {
-                        "Light theme"
-                    } else {
-                        "Dark theme"
-                    })
-                    .w(132.0)
-                    .h(38.0)
-                    .bg(theme.accent)
-                    .fg(theme.accent_text)
-                    .radius(8.0),
+                    button(self.theme_label())
+                        .w(132.0)
+                        .h(38.0)
+                        .bg(theme.accent)
+                        .fg(theme.accent_text)
+                        .radius(8.0),
                 ]),
             ])])
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        let AppEvent::PointerDown { position, .. } = event else {
-            return Update::None;
-        };
-        let Some((label, node)) = cx.hit_label(position) else {
-            return Update::None;
-        };
-        cx.focus_node(Some(node));
-        match label.as_str() {
-            "Click me" => self.clicks = self.clicks.saturating_add(1),
-            "Reset" => self.clicks = 0,
-            "Light theme" | "Dark theme" => self.dark = !self.dark,
-            _ => return Update::None,
+        match event {
+            AppEvent::PointerDown { position, .. } => {
+                let Some((_, node)) = cx.hit_key(position) else {
+                    // A press on empty space drops focus, so no ring is left behind.
+                    cx.focus_node(None);
+                    return Update::None;
+                };
+                cx.focus_node(Some(node));
+                let label = cx.arena.get(node).and_then(|target| target.label.clone());
+                match label {
+                    Some(label) => self.activate(&label),
+                    None => Update::None,
+                }
+            }
+            AppEvent::Activate {
+                label: Some(label), ..
+            } => self.activate(&label),
+            _ => Update::None,
         }
+    }
+
+    fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
+        if action != RESET {
+            return Update::None;
+        }
+        self.clicks = 0;
         Update::Rebuild
     }
 
@@ -112,13 +151,13 @@ impl App for HelloApp {
     }
 
     fn title(&self) -> Option<String> {
-        Some(format!("Zelo — Hello ({})", self.clicks))
+        Some(format!("Zelo \u{2014} Hello ({})", self.clicks))
     }
 }
 
 fn main() -> ExitCode {
     let options = WindowOptions {
-        title: "Zelo — Hello".to_owned(),
+        title: "Zelo \u{2014} Hello".to_owned(),
         size: Size::new(760.0, 420.0),
     };
     match run(options, HelloApp::new()) {

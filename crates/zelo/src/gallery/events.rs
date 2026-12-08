@@ -3,7 +3,7 @@
 //! Hover and press are tracked by the runtime, so this module only resolves what
 //! a press *means*: it never keeps its own hover snapshot.
 
-use zelo_core::{Key, SemanticRole};
+use zelo_core::{Key, NodeId, Rect, SemanticRole};
 use zelo_kit::OverlayKind;
 
 use crate::app::{AppEvent, Cx, Update};
@@ -14,42 +14,11 @@ impl Gallery {
     pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
         match event.clone() {
             AppEvent::KeyDown { key } if key.key == Key::Escape => self.dismiss_top_overlay(),
-            AppEvent::KeyDown { key } if key.key == Key::Tab => {
-                let scope = if self.dialog_open {
-                    cx.arena
-                        .iter()
-                        .find(|(_, node)| node.visible && node.role == SemanticRole::Dialog)
-                        .map(|(id, _)| id)
-                } else {
-                    cx.arena.root()
-                };
-                let next = cx.advance_focus(scope, key.modifiers.shift);
-                self.focused_input = next.and_then(|id| {
-                    let node = cx.arena.get(id)?;
-                    (node.role == SemanticRole::TextInput)
-                        .then(|| node.label.as_deref() == Some(AREA_HINT))
-                });
-                Update::Rebuild
-            }
-            AppEvent::KeyDown { key }
-                if matches!(key.key, Key::Enter | Key::Space) && self.focused_input.is_none() =>
-            {
-                match cx.focused_label.clone() {
-                    Some(label) => {
-                        if label == "Menu"
-                            && let Some(bounds) = cx.bounds_of(&label)
-                        {
-                            self.menu_anchor = bounds;
-                        } else if matches!(label.as_str(), "Select" | "Choose…")
-                            && let Some(bounds) = cx.bounds_of(&label)
-                        {
-                            self.select_anchor = bounds;
-                        }
-                        self.activate(&label)
-                    }
-                    None => Update::None,
-                }
-            }
+            AppEvent::Activate {
+                node,
+                label: Some(label),
+                ..
+            } => self.activate_control(&label, node, cx),
             AppEvent::PointerDown { position, .. } => self.press_at(position, cx),
             AppEvent::PointerMoved(position) => self.move_to(position, cx),
             AppEvent::PointerUp { .. } => {
@@ -84,6 +53,29 @@ impl Gallery {
                 self.type_into_focus(&event, cx)
             }
             _ => Update::None,
+        }
+    }
+
+    /// Anchors a trigger and runs its activation.
+    ///
+    /// Keyboard and assistive activation reach the very same reducer the pointer
+    /// uses, so `Space` on a focused `Checkbox` or `Switch` toggles it exactly
+    /// as a click does, and `Enter` on a focused `Menu` opens it in place.
+    fn activate_control(&mut self, label: &str, node: NodeId, cx: &Cx<'_>) -> Update {
+        let bounds = cx.arena.get(node).map(|target| target.bounds);
+        self.anchor_for(label, bounds);
+        self.activate(label)
+    }
+
+    /// Records the anchor bounds of a `Menu` or `Select` trigger before it opens.
+    fn anchor_for(&mut self, label: &str, bounds: Option<Rect>) {
+        let Some(bounds) = bounds else {
+            return;
+        };
+        if label == "Menu" {
+            self.menu_anchor = bounds;
+        } else if matches!(label, "Select" | "Choose…") {
+            self.select_anchor = bounds;
         }
     }
 
@@ -138,7 +130,6 @@ impl Gallery {
         }
 
         let Some((label, node)) = cx.hit_label(position) else {
-            self.focused_input = None;
             if self.select_open {
                 self.select_open = false;
                 self.overlays.close_top();
@@ -166,7 +157,6 @@ impl Gallery {
 
         let role = cx.arena.get(node).map(|target| target.role);
         let is_text_input = role == Some(SemanticRole::TextInput);
-        self.focused_input = is_text_input.then(|| label == AREA_HINT);
         if is_text_input {
             if let Some(index) = cx.hit_test_text(node, position) {
                 let clicks = cx.clicks;
@@ -192,15 +182,7 @@ impl Gallery {
             cx.focus_node(Some(node));
             return Update::Rebuild;
         }
-        if matches!(label.as_str(), "Select" | "Choose…" | "Menu")
-            && let Some(bounds) = bounds
-        {
-            if label == "Menu" {
-                self.menu_anchor = bounds;
-            } else {
-                self.select_anchor = bounds;
-            }
-        }
+        self.anchor_for(&label, bounds);
         cx.focus_node(Some(node));
         let update = self.activate(&label);
         if update == Update::None {
@@ -286,7 +268,7 @@ impl Gallery {
                 None
             }
         });
-        let Some(multiline) = self.focused_input.or(arena_focus) else {
+        let Some(multiline) = arena_focus else {
             return Update::None;
         };
         let edit = if multiline {

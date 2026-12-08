@@ -54,6 +54,13 @@ pub struct Modifiers {
     pub meta: bool,
 }
 
+/// Command on macOS, Control on Linux and Windows.
+#[cfg(target_os = "macos")]
+const PRIMARY_MODIFIER: Modifiers = Modifiers::META;
+/// Command on macOS, Control on Linux and Windows.
+#[cfg(not(target_os = "macos"))]
+const PRIMARY_MODIFIER: Modifiers = Modifiers::CTRL;
+
 impl Modifiers {
     pub const NONE: Self = Self {
         shift: false,
@@ -81,6 +88,15 @@ impl Modifiers {
     #[must_use]
     pub const fn any(self) -> bool {
         self.shift || self.ctrl || self.alt || self.meta
+    }
+
+    /// The platform's primary accelerator: Command on macOS, Control elsewhere.
+    ///
+    /// Shortcuts declared with it (`KeyChord::primary(Key::Character('s'))`) work
+    /// on every desktop instead of hard-coding one platform's modifier.
+    #[must_use]
+    pub const fn primary() -> Self {
+        PRIMARY_MODIFIER
     }
 
     #[must_use]
@@ -130,6 +146,15 @@ impl KeyChord {
     pub const fn with_modifiers(key: Key, modifiers: Modifiers) -> Self {
         Self { key, modifiers }
     }
+
+    /// Chord using the platform's primary accelerator for `key`.
+    #[must_use]
+    pub const fn primary(key: Key) -> Self {
+        Self {
+            key,
+            modifiers: Modifiers::primary(),
+        }
+    }
 }
 
 impl From<Key> for KeyChord {
@@ -161,5 +186,18 @@ mod tests {
         assert_eq!(Key::from_char('j'), Key::Character('j'));
         assert!(Key::Character('j').is_textual());
         assert!(!Key::Escape.is_textual());
+    }
+
+    #[test]
+    fn the_primary_chord_uses_the_platform_accelerator() {
+        let save = KeyChord::primary(Key::Character('s'));
+        assert_eq!(save.key, Key::Character('s'));
+        assert_eq!(save.modifiers, Modifiers::primary());
+        assert!(save.modifiers.any());
+        #[cfg(target_os = "macos")]
+        assert_eq!(save.modifiers, Modifiers::META);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(save.modifiers, Modifiers::CTRL);
+        assert_ne!(save, KeyChord::new(Key::Character('s')));
     }
 }

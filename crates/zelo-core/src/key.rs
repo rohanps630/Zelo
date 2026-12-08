@@ -45,6 +45,24 @@ impl NodeKey {
         }
     }
 
+    /// Key of an element addressed by the chain of `El::key(..)` values from the
+    /// view root down to it.
+    ///
+    /// [`NodeKey::scoped`] nests an explicit key under its parent's key, so a
+    /// view resolves exactly the key it will declare: the two steppers of
+    /// `NodeKey::path(&["steppers", "width", "plus"])` and
+    /// `NodeKey::path(&["steppers", "height", "plus"])` stay distinct even
+    /// though both buttons are labelled `"+"`. An empty path never matches a
+    /// live node.
+    #[must_use]
+    pub fn path(segments: &[&str]) -> Self {
+        let mut key = None;
+        for segment in segments {
+            key = Some(Self::scoped(key, Self::of(*segment)));
+        }
+        key.unwrap_or_else(|| Self::from_raw(0))
+    }
+
     /// Positional fallback for an element without an explicit key.
     ///
     /// Pairing the parent's key with the child's index keeps an unkeyed list
@@ -97,6 +115,24 @@ mod tests {
             NodeKey::scoped(Some(NodeKey::of("height")), NodeKey::of("plus")),
             "explicit keys under different parents stay distinct"
         );
+    }
+
+    #[test]
+    fn a_path_matches_the_key_the_plan_scopes_for_the_same_declarations() {
+        let root = NodeKey::of("steppers");
+        let width = NodeKey::scoped(Some(root), NodeKey::of("width"));
+        assert_eq!(NodeKey::path(&["steppers"]), root);
+        assert_eq!(NodeKey::path(&["steppers", "width"]), width);
+        assert_eq!(
+            NodeKey::path(&["steppers", "width", "plus"]),
+            NodeKey::scoped(Some(width), NodeKey::of("plus"))
+        );
+        assert_ne!(
+            NodeKey::path(&["steppers", "width", "plus"]),
+            NodeKey::path(&["steppers", "height", "plus"]),
+            "the parent segment keeps identical local keys apart"
+        );
+        assert_eq!(NodeKey::path(&[]), NodeKey::from_raw(0));
     }
 
     #[test]

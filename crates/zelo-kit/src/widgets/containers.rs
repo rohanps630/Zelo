@@ -63,8 +63,9 @@ pub fn tabs(
                 theme.text_secondary
             };
             let mut tab = El::new()
-                .role(SemanticRole::Button)
+                .role(SemanticRole::Tab)
                 .focusable(true)
+                .checked(active)
                 .label(*label)
                 .text_display(label)
                 .text_align(TextAlign::Center)
@@ -204,6 +205,7 @@ pub fn select(
     };
 
     crate::row()
+        .role(SemanticRole::Button)
         .gap(8.0)
         .align(AlignItems::Center)
         .h(36.0)
@@ -212,6 +214,7 @@ pub fn select(
         .border(border.0, border.1)
         .radius(theme.radius_sm)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
         .label(label)
         .children([
             crate::text(label)
@@ -253,8 +256,9 @@ pub fn select_menu(
                 Color::TRANSPARENT
             };
             let mut row = crate::row()
-                .role(SemanticRole::Button)
+                .role(SemanticRole::MenuItem)
                 .focusable(true)
+                .checked(active)
                 .label(*option)
                 .gap(8.0)
                 .align(AlignItems::Center)
@@ -287,6 +291,7 @@ pub fn select_menu(
         .collect();
 
     crate::col()
+        .role(SemanticRole::Menu)
         .w(width.max(120.0))
         .p(4.0)
         .gap(2.0)

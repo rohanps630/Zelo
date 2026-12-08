@@ -108,12 +108,9 @@ impl<A: App> PlatformApp for Runtime<A> {
         if request.action != accesskit::Action::Click {
             return false;
         }
-        let node = NodeId::from_raw(request.target_node.0);
-        if self.arena().get(node).is_none() {
-            return false;
-        }
-        let update = self.dispatch(AppEvent::AccessClick { node });
-        self.apply(update)
+        // Assistive technology runs the same activation path as `Enter`/`Space`,
+        // so a disabled control is ignored here exactly as it is there.
+        self.activate_node(NodeId::from_raw(request.target_node.0))
     }
 }
 

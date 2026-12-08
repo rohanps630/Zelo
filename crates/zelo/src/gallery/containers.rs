@@ -63,6 +63,7 @@ impl Gallery {
                     };
                     row()
                         .role(SemanticRole::Button)
+                        .focusable(true)
                         .label(label.as_str())
                         .align(AlignItems::Center)
                         .h(SCROLL_ROW_HEIGHT)

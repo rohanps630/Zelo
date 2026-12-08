@@ -1,14 +1,15 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
 use zelo_core::{
-    ActionId, Arena, EntityStore, FramePhase, KeyChord, Keymap, MotionRegistry, NodeId, NodeKey,
-    Point, Size,
+    ActionId, Arena, EntityStore, FramePhase, Key, KeyChord, Keymap, MotionRegistry, NodeId,
+    NodeKey, Point, Size,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure};
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena};
 use zelo_platform::{Clipboard, CursorIcon};
 
-use super::interaction::{click_count, cursor_at, hover_label};
+use super::interaction::{Interaction, cursor_at};
+use super::keyboard;
 use super::reconcile::{ReconcileStats, reconcile};
 use super::{App, AppEvent, Cx, Update};
 
@@ -39,10 +40,7 @@ pub struct Runtime<A: App> {
     root: Option<NodeId>,
     root_key: Option<NodeKey>,
     last_stats: ReconcileStats,
-    hovered_label: Option<String>,
-    pressed_label: Option<String>,
-    clicks: u32,
-    last_press: Option<(Point, std::time::Instant, u32)>,
+    interaction: Interaction,
     last_tick: Option<std::time::Instant>,
     needs_rebuild: bool,
     pub(super) needs_redraw: bool,
@@ -60,8 +58,8 @@ impl<A: App> std::fmt::Debug for Runtime<A> {
             .field("nodes", &self.arena.len())
             .field("viewport", &self.viewport)
             .field("scale_factor", &self.scale_factor)
-            .field("hovered_label", &self.hovered_label)
-            .field("pressed_label", &self.pressed_label)
+            .field("hovered_label", &self.interaction.hovered_label())
+            .field("pressed_label", &self.interaction.pressed_label())
             .field("last_error", &self.last_error)
             .finish()
     }
@@ -91,10 +89,7 @@ impl<A: App> Runtime<A> {
             root: None,
             root_key: None,
             last_stats: ReconcileStats::default(),
-            hovered_label: None,
-            pressed_label: None,
-            clicks: 1,
-            last_press: None,
+            interaction: Interaction::default(),
             last_tick: None,
             needs_rebuild: true,
             needs_redraw: true,
@@ -106,6 +101,8 @@ impl<A: App> Runtime<A> {
             last_error: None,
         };
         runtime.rebuild();
+        // Startup work runs once, after the first view is mounted.
+        runtime.with_cx(|app, cx| app.init(cx));
         runtime
     }
 
@@ -148,13 +145,28 @@ impl<A: App> Runtime<A> {
     /// Label of the interactive control under the pointer, tracked by the runtime.
     #[must_use]
     pub fn hovered_label(&self) -> Option<&str> {
-        self.hovered_label.as_deref()
+        self.interaction.hovered_label()
+    }
+
+    /// Stable key of the interactive control under the pointer.
+    ///
+    /// Two controls labelled `"+"` keep distinct keys, so an app can style the
+    /// one the pointer is really over instead of both.
+    #[must_use]
+    pub fn hovered_key(&self) -> Option<NodeKey> {
+        self.interaction.hovered().map(|target| target.key)
     }
 
     /// Label of the interactive control the pointer pressed, tracked by the runtime.
     #[must_use]
     pub fn pressed_label(&self) -> Option<&str> {
-        self.pressed_label.as_deref()
+        self.interaction.pressed_label()
+    }
+
+    /// Stable key of the interactive control the pointer pressed.
+    #[must_use]
+    pub fn pressed_key(&self) -> Option<NodeKey> {
+        self.interaction.pressed().map(|target| target.key)
     }
 
     #[must_use]
@@ -398,33 +410,7 @@ impl<A: App> Runtime<A> {
     /// rebuilt exactly when a control's state actually differs instead of on
     /// every pixel of pointer movement.
     fn sync_interaction(&mut self, event: &AppEvent) -> bool {
-        match event {
-            AppEvent::PointerMoved(position) => {
-                let hovered = hover_label(&self.arena, *position);
-                if hovered == self.hovered_label {
-                    return false;
-                }
-                self.hovered_label = hovered;
-                true
-            }
-            AppEvent::PointerDown { position, .. } => {
-                let hovered = hover_label(&self.arena, *position);
-                let now = std::time::Instant::now();
-                self.clicks = click_count(self.last_press, *position, now);
-                self.last_press = Some((*position, now, self.clicks));
-                let changed = hovered != self.hovered_label || self.pressed_label != hovered;
-                self.hovered_label = hovered.clone();
-                self.pressed_label = hovered;
-                changed
-            }
-            AppEvent::PointerUp { .. } => self.pressed_label.take().is_some(),
-            AppEvent::FocusChanged(false) => {
-                let pressed = self.pressed_label.take().is_some();
-                let hovered = self.hovered_label.take().is_some();
-                pressed || hovered
-            }
-            _ => false,
-        }
+        self.interaction.sync(&self.arena, event)
     }
 
     pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
@@ -446,6 +432,7 @@ impl<A: App> Runtime<A> {
     /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
     fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
         let focused_label = self.focused_label();
+        let focused_key = self.focused_key();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,
@@ -453,9 +440,12 @@ impl<A: App> Runtime<A> {
             clipboard: &mut self.clipboard,
             text: Some(self.renderer.text_engine_mut()),
             focused_label,
-            hovered_label: self.hovered_label.clone(),
-            pressed_label: self.pressed_label.clone(),
-            clicks: self.clicks,
+            focused_key,
+            hovered_label: self.interaction.hovered_label().map(str::to_owned),
+            hovered_key: self.interaction.hovered().map(|target| target.key),
+            pressed_label: self.interaction.pressed_label().map(str::to_owned),
+            pressed_key: self.interaction.pressed().map(|target| target.key),
+            clicks: self.interaction.clicks(),
             viewport: self.viewport,
             scale_factor: self.scale_factor,
         };
@@ -478,10 +468,21 @@ impl<A: App> Runtime<A> {
         false
     }
 
+    /// Handles a key press or release, including focus traversal and activation.
+    ///
+    /// `Tab`/`Shift+Tab` traverse focus here, so an app never hand-wires focus
+    /// cycling, and `Enter`/`Space` run the same activation path as assistive
+    /// technology instead of reaching the app as a raw key event.
     pub(crate) fn handle_key(&mut self, chord: KeyChord, pressed: bool) -> bool {
         if !pressed {
             let update = self.dispatch(AppEvent::KeyUp { key: chord });
             return self.apply(update);
+        }
+        if chord.key == Key::Tab {
+            return self.traverse_focus(chord.modifiers.shift);
+        }
+        if let Some(target) = keyboard::activation_target(&self.arena, chord) {
+            return self.activate_node(target);
         }
         let focus = self.arena.focused();
         if !self.keymap.is_empty()
@@ -491,6 +492,35 @@ impl<A: App> Runtime<A> {
             return self.apply(update);
         }
         let update = self.dispatch(AppEvent::KeyDown { key: chord });
+        self.apply(update)
+    }
+
+    /// Moves focus by one Tab stop, trapping it inside an open dialog.
+    fn traverse_focus(&mut self, reverse: bool) -> bool {
+        let moved = keyboard::traverse(&mut self.arena, reverse);
+        if moved {
+            self.needs_rebuild = true;
+            self.needs_redraw = true;
+        }
+        moved
+    }
+
+    /// Runs the one activation path shared by `Enter`/`Space` and AccessKit.
+    ///
+    /// A disabled, invisible, or unkeyed node is never activated, so a screen
+    /// reader and the keyboard both leave an inert control alone.
+    pub(crate) fn activate_node(&mut self, node: NodeId) -> bool {
+        let Some(target) = self.arena.get(node) else {
+            return false;
+        };
+        if target.disabled || !target.visible {
+            return false;
+        }
+        let Some(key) = target.key else {
+            return false;
+        };
+        let label = target.label.clone();
+        let update = self.dispatch(AppEvent::Activate { node, key, label });
         self.apply(update)
     }
 }

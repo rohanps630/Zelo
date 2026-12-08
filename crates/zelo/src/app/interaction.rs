@@ -1,19 +1,120 @@
 //! Runtime-owned pointer interaction: hover, press, click counting, and cursor shapes.
 //!
-//! Keeping this out of [`super::Runtime`] leaves the frame loop readable and the
-//! click-counting rules testable on their own.
+//! Targets are tracked by [`NodeKey`] *and* by label, so two sibling steppers
+//! whose buttons both read `"+"` never share hover, press, or click state. A
+//! disabled control resolves to no target at all: [`hit_interactive_key`] passes
+//! through it, so it never takes hover, press, or a pointer activation.
 
-use zelo_core::{Arena, NodeId, Point, SemanticRole, hit_interactive, hit_test};
+use zelo_core::{Arena, NodeId, NodeKey, Point, SemanticRole, hit_interactive_key, hit_test};
 use zelo_platform::CursorIcon;
+
+use super::AppEvent;
 
 /// Presses inside this distance of the previous one count as repeated clicks.
 pub(super) const CLICK_SLOP: f32 = 4.0;
 /// Maximum time between consecutive presses to count as a double/triple click.
 pub(super) const DOUBLE_CLICK_WINDOW: std::time::Duration = std::time::Duration::from_millis(450);
 
-/// Label of the interactive control under `point`, if any.
-pub(super) fn hover_label(arena: &Arena, point: Point) -> Option<String> {
-    hit_interactive(arena, point).map(|(label, _)| label)
+/// One interactive control resolved under the pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Target {
+    pub node: NodeId,
+    pub key: NodeKey,
+    pub label: Option<String>,
+}
+
+impl Target {
+    /// Resolves the control under `point`, if one is enabled there.
+    fn at(arena: &Arena, point: Point) -> Option<Self> {
+        let (key, node) = hit_interactive_key(arena, point)?;
+        let label = arena.get(node).and_then(|node| node.label.clone());
+        Some(Self { node, key, label })
+    }
+
+    /// Identity that survives a rebuild: the handle may change while the key,
+    /// which is what the hover and press state really follow, stays.
+    fn identity(&self) -> (NodeKey, Option<&str>) {
+        (self.key, self.label.as_deref())
+    }
+}
+
+/// True when both snapshots name the same control.
+fn same_control(left: Option<&Target>, right: Option<&Target>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => left.identity() == right.identity(),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+/// Runtime-owned hover, press, and click state, keyed by [`NodeKey`].
+#[derive(Debug, Default)]
+pub(super) struct Interaction {
+    hovered: Option<Target>,
+    pressed: Option<Target>,
+    clicks: u32,
+    last_press: Option<(Point, std::time::Instant, u32)>,
+}
+
+impl Interaction {
+    pub(super) fn hovered(&self) -> Option<&Target> {
+        self.hovered.as_ref()
+    }
+
+    pub(super) fn pressed(&self) -> Option<&Target> {
+        self.pressed.as_ref()
+    }
+
+    pub(super) fn hovered_label(&self) -> Option<&str> {
+        self.hovered
+            .as_ref()
+            .and_then(|target| target.label.as_deref())
+    }
+
+    pub(super) fn pressed_label(&self) -> Option<&str> {
+        self.pressed
+            .as_ref()
+            .and_then(|target| target.label.as_deref())
+    }
+
+    pub(super) fn clicks(&self) -> u32 {
+        self.clicks
+    }
+
+    /// Folds `event` in, returning `true` when the hover or press target changed.
+    ///
+    /// Moving *inside* the same control changes nothing, so a settled hover
+    /// repaints nothing instead of rebuilding on every pixel of pointer travel.
+    pub(super) fn sync(&mut self, arena: &Arena, event: &AppEvent) -> bool {
+        match event {
+            AppEvent::PointerMoved(position) => {
+                let hovered = Target::at(arena, *position);
+                if same_control(hovered.as_ref(), self.hovered.as_ref()) {
+                    return false;
+                }
+                self.hovered = hovered;
+                true
+            }
+            AppEvent::PointerDown { position, .. } => {
+                let hovered = Target::at(arena, *position);
+                let now = std::time::Instant::now();
+                self.clicks = click_count(self.last_press, *position, now);
+                self.last_press = Some((*position, now, self.clicks));
+                let changed = !same_control(hovered.as_ref(), self.hovered.as_ref())
+                    || self.pressed != hovered;
+                self.hovered = hovered.clone();
+                self.pressed = hovered;
+                changed
+            }
+            AppEvent::PointerUp { .. } => self.pressed.take().is_some(),
+            AppEvent::FocusChanged(false) => {
+                let pressed = self.pressed.take().is_some();
+                let hovered = self.hovered.take().is_some();
+                pressed || hovered
+            }
+            _ => false,
+        }
+    }
 }
 
 /// True when `current` is close enough to `previous` to be a repeated click.
@@ -53,7 +154,9 @@ pub(super) fn cursor_at(arena: &Arena, root: NodeId, point: Point) -> CursorIcon
         if node.role == SemanticRole::TextInput {
             return CursorIcon::Text;
         }
-        if node.focusable {
+        let interactive = !node.disabled
+            && (node.focusable || node.role.is_control() || node.role == SemanticRole::Dialog);
+        if interactive {
             return CursorIcon::Pointer;
         }
         cursor = node.parent;
@@ -107,5 +210,29 @@ mod tests {
             1,
             "a late press restarts"
         );
+    }
+
+    #[test]
+    fn targets_compare_by_key_and_label_not_by_handle() {
+        let key = NodeKey::of("plus");
+        let first = Target {
+            node: NodeId::from_raw(1),
+            key,
+            label: Some("+".to_owned()),
+        };
+        let rebuilt = Target {
+            node: NodeId::from_raw(2),
+            key,
+            label: Some("+".to_owned()),
+        };
+        let other = Target {
+            node: NodeId::from_raw(3),
+            key: NodeKey::of("minus"),
+            label: Some("-".to_owned()),
+        };
+        assert!(same_control(Some(&first), Some(&rebuilt)));
+        assert!(!same_control(Some(&first), Some(&other)));
+        assert!(!same_control(Some(&first), None));
+        assert!(same_control(None, None));
     }
 }

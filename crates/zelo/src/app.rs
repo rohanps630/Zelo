@@ -2,6 +2,7 @@
 
 mod cx;
 mod interaction;
+mod keyboard;
 mod platform;
 mod reconcile;
 mod runtime;
@@ -13,7 +14,9 @@ pub use cx::Cx;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
 
-use zelo_core::{ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, Point, Size};
+use zelo_core::{
+    ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, NodeKey, Point, Size,
+};
 use zelo_kit::El;
 use zelo_platform::{PlatformError, PointerButton, WindowOptions, run_winit_app};
 
@@ -62,12 +65,29 @@ pub enum AppEvent {
     AccessClick {
         node: NodeId,
     },
+    /// The runtime activated a control: `Enter`/`Space` on the focused control,
+    /// or an assistive technology click. Pointer presses stay
+    /// [`AppEvent::PointerDown`], so an app keeps one activation reducer and
+    /// calls it from both.
+    Activate {
+        node: NodeId,
+        key: NodeKey,
+        label: Option<String>,
+    },
 }
 
 /// A Zelo application: a retained view builder plus an event/action reducer.
 pub trait App: Sized + 'static {
     /// Builds (or rebuilds) the retained view tree for the current state.
     fn view(&mut self, cx: &mut Cx<'_>) -> El;
+
+    /// Runs once after the first view is mounted, before the first frame.
+    ///
+    /// Apps register keybindings, entities, and other startup work here once
+    /// instead of on every rebuild.
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        let _ = cx;
+    }
 
     /// Handles an input event.
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update;

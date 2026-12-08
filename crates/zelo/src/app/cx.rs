@@ -5,8 +5,8 @@
 //! `cx.state_of("Primary")` rather than a hand-written state struct.
 
 use zelo_core::{
-    Arena, EntityStore, Keymap, NodeId, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next,
-    focus_prev, hit_interactive, hit_label, set_focus,
+    Arena, EntityStore, Keymap, NodeId, NodeKey, Point, Rect, Size, TextHitRequest, TextHitTest,
+    focus_next, focus_prev, hit_interactive, hit_interactive_key, hit_label, set_focus,
 };
 use zelo_kit::InteractionState;
 use zelo_platform::Clipboard;
@@ -23,10 +23,16 @@ pub struct Cx<'a> {
     ///
     /// Views use it to draw focus rings without tracking focus themselves.
     pub focused_label: Option<String>,
+    /// Stable key of the element that held keyboard focus this frame.
+    pub focused_key: Option<NodeKey>,
     /// Label of the interactive control under the pointer (runtime-owned).
     pub hovered_label: Option<String>,
+    /// Stable key of the interactive control under the pointer.
+    pub hovered_key: Option<NodeKey>,
     /// Label of the interactive control the pointer pressed (runtime-owned).
     pub pressed_label: Option<String>,
+    /// Stable key of the interactive control the pointer pressed.
+    pub pressed_key: Option<NodeKey>,
     /// Click count of the current press: `2` is a double click.
     pub clicks: u32,
     pub viewport: Size,
@@ -37,8 +43,11 @@ impl std::fmt::Debug for Cx<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Cx")
             .field("focused_label", &self.focused_label)
+            .field("focused_key", &self.focused_key)
             .field("hovered_label", &self.hovered_label)
+            .field("hovered_key", &self.hovered_key)
             .field("pressed_label", &self.pressed_label)
+            .field("pressed_key", &self.pressed_key)
             .field("clicks", &self.clicks)
             .field("viewport", &self.viewport)
             .field("scale_factor", &self.scale_factor)
@@ -71,6 +80,50 @@ impl Cx<'_> {
             state = state.focus();
         }
         state
+    }
+
+    /// Hover, press, and focus state of the element keyed by `key`.
+    ///
+    /// Two steppers whose buttons both read `"+"` keep distinct keys
+    /// ([`NodeKey::path`]), so hovering, pressing, or focusing one never
+    /// changes the other.
+    #[must_use]
+    pub fn state_of_key(&self, key: NodeKey) -> InteractionState {
+        let mut state = InteractionState::IDLE;
+        if self.hovered_key == Some(key) {
+            state = state.hover();
+        }
+        if self.pressed_key == Some(key) {
+            state = state.press();
+        }
+        if self.focused_key == Some(key) {
+            state = state.focus();
+        }
+        state
+    }
+
+    /// True when the pointer is over the element keyed by `key`.
+    #[must_use]
+    pub fn is_hovered(&self, key: NodeKey) -> bool {
+        self.state_of_key(key).is_hovered()
+    }
+
+    /// True when the pointer pressed the element keyed by `key`.
+    #[must_use]
+    pub fn is_pressed(&self, key: NodeKey) -> bool {
+        self.state_of_key(key).is_pressed()
+    }
+
+    /// True when the element keyed by `key` holds keyboard focus.
+    #[must_use]
+    pub fn is_focused(&self, key: NodeKey) -> bool {
+        self.state_of_key(key).is_focused()
+    }
+
+    /// Nearest interactive node under `point`, preferring its stable key.
+    #[must_use]
+    pub fn hit_key(&self, point: Point) -> Option<(NodeKey, NodeId)> {
+        hit_interactive_key(self.arena, point)
     }
 
     /// Nearest labelled node under `point`, preferring an interactive ancestor.

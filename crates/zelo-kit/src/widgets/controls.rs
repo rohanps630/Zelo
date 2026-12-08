@@ -97,7 +97,8 @@ pub fn button_styled(
         .font_weight(FontWeight::Medium)
         .radius(theme.radius_sm)
         .focusable(state.is_enabled())
-        .pointer_events(state.is_enabled());
+        .pointer_events(state.is_enabled())
+        .disabled(!state.is_enabled());
     if let Some((width, color)) = border {
         el = el.border(width, color);
     }
@@ -137,8 +138,10 @@ pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> 
     };
 
     El::new()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::Switch)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .checked(on)
         .label(label)
         .text_display(label)
         .text_align(TextAlign::Center)
@@ -203,8 +206,10 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
     };
 
     crate::row()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::Checkbox)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .checked(checked)
         .label(label)
         .gap(8.0)
         .align(AlignItems::Center)
@@ -247,8 +252,10 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
     };
 
     crate::row()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::Radio)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .checked(selected)
         .label(label)
         .gap(8.0)
         .align(AlignItems::Center)
@@ -286,8 +293,10 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
     };
 
     El::new()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::Switch)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .checked(on)
         .label(label)
         .w(42.0)
         .h(24.0)
@@ -333,8 +342,10 @@ pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) ->
     };
 
     let mut el = El::new()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::Slider)
         .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .numeric(f64::from(value), 0.0, 1.0)
         .label("Slider")
         .w(width)
         .h(24.0)

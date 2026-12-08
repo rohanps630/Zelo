@@ -100,6 +100,7 @@ pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> Inter
         .collect();
 
     crate::col()
+        .role(SemanticRole::Menu)
         .w(200.0)
         .p(4.0)
         .gap(2.0)
@@ -132,9 +133,10 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
     };
 
     let mut row = crate::row()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::MenuItem)
         .focusable(enabled)
         .pointer_events(enabled)
+        .disabled(!enabled)
         .label(item.label)
         .gap(8.0)
         .align(AlignItems::Center)

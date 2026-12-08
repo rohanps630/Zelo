@@ -19,12 +19,13 @@ pub use gallery::Gallery;
 pub mod prelude {
     pub use crate::app::{App, AppEvent, Cx, Runtime, Update, run};
     pub use zelo_core::{
-        AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display, Edges, Entity,
-        EntityId, EntityStore, FlexDirection, FlexWrap, FramePhase, GridPlacement, GridTemplate,
-        GridTrack, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine, LayoutStyle,
-        Modifiers, MotionRegistry, Node, NodeId, Overflow, Point, Position, Rect, SemanticRole,
-        Size, SpringConfig, SpringTrack, TextAlign, TextMeasure, compute_layout,
-        compute_layout_with_measure, focus_next, focus_prev, hit_test, next_focusable, set_focus,
+        ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display,
+        Edges, Entity, EntityId, EntityStore, FlexDirection, FlexWrap, FramePhase, GridPlacement,
+        GridTemplate, GridTrack, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine,
+        LayoutStyle, Modifiers, MotionRegistry, Node, NodeId, NodeKey, NumericValue, Overflow,
+        Point, Position, Rect, SemanticRole, Size, SpringConfig, SpringTrack, TextAlign,
+        TextMeasure, compute_layout, compute_layout_with_measure, focus_next, focus_prev, hit_test,
+        next_focusable, set_focus,
     };
     pub use zelo_kit::{El, Style, Theme, button, col, grid, row, text};
     pub use zelo_kit::{OverlayHost, OverlayKind, TextEdit, VirtualList, text_input, textarea};

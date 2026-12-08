@@ -5,64 +5,10 @@ use std::hash::Hash;
 use zelo_core::{
     AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection, FlexWrap,
     FontWeight, GridTemplate, GridTrack, IconKind, Inset, JustifyContent, Node, NodeId, NodeKey,
-    Overflow, PhaseError, Position, SemanticRole, TextAlign,
+    NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
-/// Chained layout and surface styling props (`.p(16).gap(8).radius(8)`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Style {
-    pub padding: Edges,
-    pub gap: f32,
-    pub radius: f32,
-    pub fill: Option<Color>,
-    pub border_width: f32,
-    pub border_color: Option<Color>,
-}
-
-impl Style {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            padding: Edges::ZERO,
-            gap: 0.0,
-            radius: 0.0,
-            fill: None,
-            border_width: 0.0,
-            border_color: None,
-        }
-    }
-
-    #[must_use]
-    pub const fn p(mut self, padding: f32) -> Self {
-        self.padding = Edges::all(padding);
-        self
-    }
-
-    #[must_use]
-    pub const fn gap(mut self, gap: f32) -> Self {
-        self.gap = gap;
-        self
-    }
-
-    #[must_use]
-    pub const fn radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
-        self
-    }
-
-    #[must_use]
-    pub const fn bg(mut self, color: Color) -> Self {
-        self.fill = Some(color);
-        self
-    }
-
-    #[must_use]
-    pub const fn border(mut self, width: f32, color: Color) -> Self {
-        self.border_width = width;
-        self.border_color = Some(color);
-        self
-    }
-}
+pub use crate::style::Style;
 
 /// Declarative, chained pure-Rust UI builder that mounts directly into [`Arena`].
 #[derive(Debug, Clone)]
@@ -403,6 +349,41 @@ impl El {
     #[must_use]
     pub fn focused(mut self, focused: bool) -> Self {
         self.node.focused = focused;
+        self
+    }
+
+    /// Refuses pointer, keyboard, and assistive input for this control.
+    ///
+    /// A disabled control never takes focus, never shows hover or press styling,
+    /// and never fires a pointer, key, or `AccessClick` activation, so a view
+    /// needs no extra guard around it.
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.node.disabled = disabled;
+        if disabled {
+            self.node.focused = false;
+        }
+        self
+    }
+
+    /// Checked state announced for a checkbox, switch, radio option, or tab.
+    #[must_use]
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.node.checked = Some(checked);
+        self
+    }
+
+    /// Value and bounds of a range control, announced as a numeric value.
+    #[must_use]
+    pub fn numeric(mut self, value: f64, min: f64, max: f64) -> Self {
+        self.node.numeric = Some(NumericValue::between(value, min, max));
+        self
+    }
+
+    /// Expanded state of a disclosure or menu trigger.
+    #[must_use]
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.node.expanded = Some(expanded);
         self
     }
 

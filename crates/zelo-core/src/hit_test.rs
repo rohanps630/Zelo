@@ -2,14 +2,43 @@
 
 use crate::arena::{Arena, Node, NodeId, PhaseError, SemanticRole};
 use crate::geometry::Point;
+use crate::key::NodeKey;
 
 /// True when `node` behaves as an interactive control for hover and press state.
+///
+/// A disabled control is inert: the pointer passes through it, the keyboard never
+/// reaches it, and assistive technology never activates it, so it is not
+/// interactive at all.
 fn is_interactive(node: &Node) -> bool {
-    node.focusable
-        || matches!(
-            node.role,
-            SemanticRole::Button | SemanticRole::TextInput | SemanticRole::Dialog
-        )
+    !node.disabled
+        && (node.focusable || node.role.is_control() || node.role == SemanticRole::Dialog)
+}
+
+/// Nearest interactive ancestor of the topmost node under `point`.
+///
+/// The key-based interaction state of the runtime resolves its hover, press, and
+/// activation targets through this walk, so a control without a label still
+/// responds while a disabled one stays inert.
+#[must_use]
+pub fn hit_interactive_node(arena: &Arena, point: Point) -> Option<NodeId> {
+    let root = arena.root()?;
+    let mut cursor = hit_test(arena, root, point);
+    while let Some(id) = cursor {
+        let node = arena.get(id)?;
+        if is_interactive(node) {
+            return Some(id);
+        }
+        cursor = node.parent;
+    }
+    None
+}
+
+/// Nearest interactive ancestor of the topmost node under `point`, with its key.
+#[must_use]
+pub fn hit_interactive_key(arena: &Arena, point: Point) -> Option<(NodeKey, NodeId)> {
+    let id = hit_interactive_node(arena, point)?;
+    let key = arena.get(id)?.key?;
+    Some((key, id))
 }
 
 /// Nearest interactive ancestor of the topmost node under `point`, with its label.
@@ -61,7 +90,8 @@ pub fn hit_label(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
 #[must_use]
 pub fn hit_test(arena: &Arena, root: NodeId, point: Point) -> Option<NodeId> {
     let node = arena.get(root)?;
-    if !node.visible || !node.bounds.contains(point) {
+    // A disabled subtree is inert, so the pointer passes through all of it.
+    if !node.visible || node.disabled || !node.bounds.contains(point) {
         return None;
     }
     // Reverse child order so later-painted (topmost) children win.
@@ -85,7 +115,8 @@ fn collect_focusable_rec(arena: &Arena, id: NodeId, out: &mut Vec<NodeId>) {
     let Some(node) = arena.get(id) else {
         return;
     };
-    if !node.visible {
+    // Hidden and disabled subtrees hold no Tab stops at all.
+    if !node.visible || node.disabled {
         return;
     }
     if node.focusable && !node.bounds.is_empty() {
@@ -110,11 +141,14 @@ pub fn next_focusable(arena: &Arena, root: NodeId, current: Option<NodeId>) -> O
 }
 
 /// Moves keyboard focus to `target`, clearing every other focused node.
+///
+/// A disabled control never takes focus, so asking for one clears focus instead
+/// of leaving a ring on a control that refuses input.
 pub fn set_focus(arena: &mut Arena, target: Option<NodeId>) -> Result<(), PhaseError> {
     let ids: Vec<NodeId> = arena.iter().map(|(id, _)| id).collect();
     for id in ids {
         if let Some(node) = arena.get_mut(id)? {
-            node.focused = Some(id) == target;
+            node.focused = Some(id) == target && !node.disabled;
         }
     }
     Ok(())
@@ -278,6 +312,92 @@ mod tests {
             Some("Action".to_owned())
         );
         assert_eq!(hit_label(&arena, Point::new(20.0, 95.0)), None);
+        Ok(())
+    }
+
+    /// Row of three keyed buttons laid out at `100px` each, middle one disabled.
+    fn three_buttons() -> Result<(Arena, NodeId, Vec<NodeId>), PhaseError> {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                direction: FlexDirection::Row,
+                height: Some(40.0),
+                width: Some(300.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let mut buttons = Vec::new();
+        for index in 0..3 {
+            let button = arena.insert(Node {
+                role: SemanticRole::Button,
+                focusable: true,
+                key: Some(NodeKey::of(format!("step {index}"))),
+                label: Some(format!("Step {index}")),
+                disabled: index == 1,
+                layout: LayoutStyle {
+                    width: Some(100.0),
+                    height: Some(40.0),
+                    flex_shrink: 0.0,
+                    ..LayoutStyle::default()
+                },
+                ..Node::default()
+            })?;
+            arena.append_child(root, button)?;
+            buttons.push(button);
+        }
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(300.0, 40.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+        Ok((arena, root, buttons))
+    }
+
+    #[test]
+    fn disabled_controls_are_inert_for_the_pointer_and_the_keyboard() -> Result<(), PhaseError> {
+        let (mut arena, root, buttons) = three_buttons()?;
+        let over_disabled = Point::new(150.0, 20.0);
+
+        // The pointer falls through the disabled button to the row behind it.
+        assert_eq!(hit_test(&arena, root, over_disabled), Some(root));
+        assert_eq!(hit_interactive_node(&arena, over_disabled), None);
+        assert_eq!(hit_interactive(&arena, over_disabled), None);
+        assert_eq!(
+            hit_interactive(&arena, Point::new(50.0, 20.0)).map(|(label, _)| label),
+            Some("Step 0".to_owned())
+        );
+
+        // Tab traversal skips it, so the third button follows the first directly.
+        assert_eq!(
+            collect_focusable(&arena, root),
+            vec![buttons[0], buttons[2]]
+        );
+        assert_eq!(
+            next_focusable(&arena, root, Some(buttons[0])),
+            Some(buttons[2])
+        );
+
+        // Focus never lands on the disabled button, whatever is asked for.
+        arena.transition_phase(FramePhase::InputMutation)?;
+        assert_eq!(
+            focus_next(&mut arena, root, Some(buttons[0]))?,
+            Some(buttons[2])
+        );
+        assert!(arena.get(buttons[1]).is_some_and(|node| !node.focused));
+        Ok(())
+    }
+
+    #[test]
+    fn interactive_targets_expose_their_stable_key() -> Result<(), PhaseError> {
+        let (arena, _, buttons) = three_buttons()?;
+        assert_eq!(
+            hit_interactive_key(&arena, Point::new(50.0, 20.0)),
+            Some((NodeKey::of("step 0"), buttons[0]))
+        );
+        assert_eq!(
+            hit_interactive_key(&arena, Point::new(250.0, 20.0)),
+            Some((NodeKey::of("step 2"), buttons[2]))
+        );
+        assert_eq!(hit_interactive_key(&arena, Point::new(150.0, 20.0)), None);
         Ok(())
     }
 }

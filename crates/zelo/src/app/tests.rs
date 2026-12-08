@@ -1,8 +1,10 @@
 //! Runtime tests: idle frames, rebuilds, springs, AccessKit, and titles.
 
 use super::*;
-use zelo_core::{DirtyFlags, FramePhase, MotionRegistry, Node, Point, SpringConfig, TextAlign};
-use zelo_kit::{Theme, button, col, text};
+use zelo_core::{
+    DirtyFlags, FramePhase, Key, MotionRegistry, Node, Point, SpringConfig, TextAlign,
+};
+use zelo_kit::{Theme, button, col, row, text};
 use zelo_platform::{PlatformApp, PlatformEvent, PointerButton};
 
 /// Minimal counter app exercising the public runtime surface.
@@ -282,4 +284,253 @@ fn focus_survives_a_rebuild() {
             "focus follows the labelled control across a rebuild"
         );
     }
+}
+
+/// Center of the visible node carrying `key`, in logical pixels.
+fn node_center(arena: &Arena, key: NodeKey) -> Option<Point> {
+    let (_, node) = arena
+        .iter()
+        .find(|(_, node)| node.visible && node.key == Some(key))?;
+    Some(Point::new(
+        node.bounds.x + node.bounds.width * 0.5,
+        node.bounds.y + node.bounds.height * 0.5,
+    ))
+}
+
+/// Painted fill of the visible node carrying `key`.
+fn bg_of(arena: &Arena, key: NodeKey) -> Option<Color> {
+    arena
+        .iter()
+        .find(|(_, node)| node.key == Some(key))
+        .and_then(|(_, node)| node.bg_color)
+}
+
+/// Two sibling steppers whose `"+"` and `"-"` labels are identical.
+struct Steppers {
+    values: [u32; 2],
+}
+
+/// Stable key of one part of a stepper, addressed as the view declares it.
+fn stepper_key(index: usize, part: &str) -> NodeKey {
+    let row = if index == 0 { "width" } else { "height" };
+    NodeKey::path(&["steppers", row, part])
+}
+
+/// One stepper row: `"-"`, the value, and `"+"`, both buttons labelled the same.
+fn stepper_row(cx: &Cx<'_>, row_key: &str, value: u32, index: usize) -> El {
+    let hovered = cx.is_hovered(stepper_key(index, "plus"));
+    row().key(row_key).gap(4.0).children([
+        button("-").key("minus").w(26.0).h(26.0),
+        text(format!("{value}")).w(26.0),
+        button("+").key("plus").w(26.0).h(26.0).bg(if hovered {
+            Color::rgb(120, 120, 120)
+        } else {
+            Color::rgb(40, 40, 40)
+        }),
+    ])
+}
+
+impl App for Steppers {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        col().key("steppers").p(8.0).gap(8.0).children([
+            stepper_row(cx, "width", self.values[0], 0),
+            stepper_row(cx, "height", self.values[1], 1),
+        ])
+    }
+
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        let key = match event {
+            AppEvent::Activate { key, .. } => key,
+            AppEvent::PointerDown { position, .. } => {
+                let Some((key, node)) = cx.hit_key(position) else {
+                    return Update::None;
+                };
+                cx.focus_node(Some(node));
+                key
+            }
+            _ => return Update::None,
+        };
+        for (index, value) in self.values.iter_mut().enumerate() {
+            if key == stepper_key(index, "plus") {
+                *value = value.saturating_add(1);
+                return Update::Rebuild;
+            }
+            if key == stepper_key(index, "minus") {
+                *value = value.saturating_sub(1);
+                return Update::Rebuild;
+            }
+        }
+        Update::None
+    }
+}
+
+/// Hovering, focusing, and clicking one stepper never reaches its sibling.
+///
+/// Both `"+"` buttons are labelled `"+"` and both `"-"` buttons `"-"`, so only
+/// their parent-scoped keys keep the two steppers apart.
+#[test]
+fn identical_labels_under_distinct_parents_keep_separate_state() {
+    let mut runtime = Runtime::new(Steppers { values: [0, 0] }, Size::new(240.0, 120.0));
+    runtime.frame(240, 120);
+    let plus = [stepper_key(0, "plus"), stepper_key(1, "plus")];
+    let first = node_center(runtime.arena(), plus[0]);
+    let second = node_center(runtime.arena(), plus[1]);
+    assert!(
+        first.is_some() && second.is_some(),
+        "both steppers are mounted"
+    );
+    let (Some(first), Some(second)) = (first, second) else {
+        return;
+    };
+    assert_ne!(first, second);
+
+    // Hovering one tints only that stepper's `"+"`.
+    assert!(runtime.send(AppEvent::PointerMoved(first)));
+    assert_eq!(runtime.hovered_key(), Some(plus[0]));
+    runtime.frame(240, 120);
+    assert_ne!(
+        bg_of(runtime.arena(), plus[0]),
+        bg_of(runtime.arena(), plus[1])
+    );
+
+    // Pressing it focuses only it, and clicking it only increments its value.
+    assert!(runtime.send(AppEvent::PointerDown {
+        button: PointerButton::Primary,
+        position: first,
+    }));
+    assert_eq!(runtime.pressed_key(), Some(plus[0]));
+    assert_eq!(runtime.focused_key(), Some(plus[0]));
+    assert!(runtime.send(AppEvent::PointerUp {
+        button: PointerButton::Primary,
+        position: first,
+    }));
+    runtime.frame(240, 120);
+    assert_eq!(
+        runtime.app().values,
+        [1, 0],
+        "only the clicked stepper moves"
+    );
+
+    // Space on the focused control activates that one, and only that one.
+    assert!(runtime.handle_key(KeyChord::new(Key::Space), true));
+    runtime.frame(240, 120);
+    assert_eq!(runtime.app().values, [2, 0]);
+    assert_eq!(runtime.focused_key(), Some(plus[0]));
+}
+
+/// A page with one enabled action and one disabled control.
+struct DisabledPage {
+    activations: u32,
+}
+
+/// Stable key of one part of the disabled page, addressed as the view declares it.
+fn page_key(part: &str) -> NodeKey {
+    NodeKey::path(&["page", part])
+}
+
+impl App for DisabledPage {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let hovered = cx.is_hovered(page_key("action"));
+        col().key("page").p(8.0).gap(8.0).children([
+            button("Action").key("action").h(30.0).bg(if hovered {
+                Color::rgb(0, 120, 0)
+            } else {
+                Color::rgb(0, 40, 0)
+            }),
+            button("Blocked").key("blocked").h(30.0).disabled(true),
+        ])
+    }
+
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        match event {
+            AppEvent::Activate { .. } => {
+                self.activations = self.activations.saturating_add(1);
+                Update::Rebuild
+            }
+            AppEvent::PointerDown { position, .. } => {
+                let Some((_, node)) = cx.hit_key(position) else {
+                    return Update::None;
+                };
+                cx.focus_node(Some(node));
+                Update::None
+            }
+            _ => Update::None,
+        }
+    }
+}
+
+/// An AccessKit click request aimed at the node carrying `key`.
+fn access_click<A: App>(runtime: &mut Runtime<A>, key: NodeKey) -> bool {
+    let Some(id) = runtime
+        .arena()
+        .iter()
+        .find(|(_, node)| node.key == Some(key))
+        .map(|(id, _)| id)
+    else {
+        return false;
+    };
+    runtime.on_access_action(accesskit::ActionRequest {
+        action: accesskit::Action::Click,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: accesskit::NodeId(id.raw()),
+        data: None,
+    })
+}
+
+/// A disabled control never hovers, focuses, or activates from any input source.
+#[test]
+fn disabled_controls_never_hover_focus_or_activate() {
+    let mut runtime = Runtime::new(DisabledPage { activations: 0 }, Size::new(200.0, 120.0));
+    runtime.frame(200, 120);
+    let blocked = node_center(runtime.arena(), page_key("blocked"));
+    let action = node_center(runtime.arena(), page_key("action"));
+    assert!(
+        blocked.is_some() && action.is_some(),
+        "both controls are mounted"
+    );
+    let (Some(blocked), Some(action)) = (blocked, action) else {
+        return;
+    };
+
+    // Hover and press pass straight through the disabled control.
+    runtime.send(AppEvent::PointerMoved(blocked));
+    assert_eq!(runtime.hovered_key(), None);
+    runtime.send(AppEvent::PointerDown {
+        button: PointerButton::Primary,
+        position: blocked,
+    });
+    assert_eq!(runtime.pressed_key(), None);
+    assert_eq!(runtime.focused_key(), None);
+    runtime.send(AppEvent::PointerUp {
+        button: PointerButton::Primary,
+        position: blocked,
+    });
+    runtime.frame(200, 120);
+    assert_eq!(runtime.app().activations, 0);
+
+    // The enabled control still hovers, so the page itself is unaffected.
+    runtime.send(AppEvent::PointerMoved(action));
+    assert_eq!(runtime.hovered_key(), Some(page_key("action")));
+
+    // Tab never stops on the disabled control, and Enter cannot reach it.
+    assert!(runtime.handle_key(KeyChord::new(Key::Tab), true));
+    runtime.frame(200, 120);
+    assert_eq!(runtime.focused_key(), Some(page_key("action")));
+    assert!(runtime.handle_key(KeyChord::new(Key::Tab), true));
+    runtime.frame(200, 120);
+    assert_eq!(
+        runtime.focused_key(),
+        Some(page_key("action")),
+        "the disabled control is not a Tab stop"
+    );
+
+    // Assistive technology is ignored, while the enabled control responds.
+    assert!(!access_click(&mut runtime, page_key("blocked")));
+    assert_eq!(runtime.app().activations, 0);
+    assert!(access_click(&mut runtime, page_key("action")));
+    assert_eq!(runtime.app().activations, 1);
+
+    // Enter on the focused, enabled control activates it too.
+    assert!(runtime.handle_key(KeyChord::new(Key::Enter), true));
+    assert_eq!(runtime.app().activations, 2);
 }

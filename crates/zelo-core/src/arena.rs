@@ -10,6 +10,8 @@ use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
 
+pub use crate::semantic::{NumericValue, SemanticRole};
+
 new_key_type! {
     /// Generational handle to a UI node in [`Arena`].
     pub struct NodeId;
@@ -35,40 +37,7 @@ impl NodeId {
     }
 }
 
-/// Three-bit dirty mask separating cheap motion updates from paint and layout work.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct DirtyFlags(u8);
-
-impl DirtyFlags {
-    pub const NONE: Self = Self(0);
-    pub const TRANSFORM: Self = Self(1 << 0);
-    pub const PAINT: Self = Self(1 << 1);
-    pub const LAYOUT: Self = Self(1 << 2);
-    pub const ALL: Self = Self(0b111);
-
-    #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
-    #[must_use]
-    pub const fn contains(self, other: Self) -> bool {
-        (self.0 & other.0) == other.0
-    }
-
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    pub fn insert(&mut self, other: Self) {
-        self.0 |= other.0;
-    }
-
-    pub fn clear(&mut self) {
-        self.0 = 0;
-    }
-}
+pub use crate::dirty::DirtyFlags;
 
 /// Strict three-phase frame model preventing re-entrant borrows and layout-during-paint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,18 +48,6 @@ pub enum FramePhase {
     LayoutFlush,
     /// Arena is read-only while emitting `PaintIR` and accessibility updates.
     PaintReadOnly,
-}
-
-/// Semantic role shared by hit-testing, AccessKit, and the headless agent harness.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SemanticRole {
-    #[default]
-    Container,
-    Text,
-    Button,
-    TextInput,
-    ScrollView,
-    Dialog,
 }
 
 /// Built-in font-independent vector icon shapes rasterized cleanly at any DPR.
@@ -117,7 +74,15 @@ pub struct Node {
     pub pointer_events: bool,
     pub focusable: bool,
     pub focused: bool,
+    /// When `true`, the control refuses pointer, keyboard, and assistive input.
+    pub disabled: bool,
     pub role: SemanticRole,
+    /// Checked state of a checkbox, switch, radio option, or tab.
+    pub checked: Option<bool>,
+    /// Value and bounds of a range control such as a slider.
+    pub numeric: Option<NumericValue>,
+    /// Expanded state of a disclosure or menu trigger.
+    pub expanded: Option<bool>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -158,7 +123,11 @@ impl Default for Node {
             pointer_events: true,
             focusable: false,
             focused: false,
+            disabled: false,
             role: SemanticRole::Container,
+            checked: None,
+            numeric: None,
+            expanded: None,
             label: None,
             text: None,
             font_size: 14.0,
@@ -208,7 +177,8 @@ impl Node {
         self.prev_bounds = prev_bounds;
         self.text_size = text_size;
         self.key = key;
-        self.focused = focused;
+        // A control that just became disabled drops focus instead of keeping it.
+        self.focused = focused && !self.disabled;
         self.dirty = dirty;
         self.children = children;
         self.subscriptions = subscriptions;
@@ -245,6 +215,10 @@ impl Node {
             || self.label != next.label
             || self.role != next.role
             || self.focusable != next.focusable
+            || self.disabled != next.disabled
+            || self.checked != next.checked
+            || self.numeric != next.numeric
+            || self.expanded != next.expanded
             || self.pointer_events != next.pointer_events
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical

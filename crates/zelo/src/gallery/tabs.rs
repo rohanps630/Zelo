@@ -119,6 +119,7 @@ impl Gallery {
                         };
                         row()
                             .role(SemanticRole::Button)
+                            .focusable(true)
                             .label(label.as_str())
                             .align(AlignItems::Center)
                             .gap(10.0)

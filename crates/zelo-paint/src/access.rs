@@ -1,8 +1,8 @@
 //! Direct `NodeId` -> `AccessKit` tree sync built from the retained post-layout arena.
 
 use accesskit::{
-    Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, TreeId, TreeInfo,
-    TreeUpdate,
+    Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, Toggled, TreeId,
+    TreeInfo, TreeUpdate,
 };
 use zelo_core::{Arena, NodeId, Rect, SemanticRole};
 
@@ -19,6 +19,13 @@ pub fn access_role(role: SemanticRole) -> Role {
         SemanticRole::Container => Role::GenericContainer,
         SemanticRole::Text => Role::Label,
         SemanticRole::Button => Role::Button,
+        SemanticRole::Checkbox => Role::CheckBox,
+        SemanticRole::Radio => Role::RadioButton,
+        SemanticRole::Switch => Role::Switch,
+        SemanticRole::Slider => Role::Slider,
+        SemanticRole::Tab => Role::Tab,
+        SemanticRole::Menu => Role::Menu,
+        SemanticRole::MenuItem => Role::MenuItem,
         SemanticRole::TextInput => Role::TextInput,
         SemanticRole::ScrollView => Role::ScrollView,
         SemanticRole::Dialog => Role::Dialog,
@@ -83,11 +90,29 @@ pub fn build_tree_update(
             access.set_children(children);
         }
 
-        if node.focusable {
+        if node.focusable && !node.disabled {
             access.add_action(Action::Focus);
         }
-        if node.role == SemanticRole::Button {
+        if node.role.is_control() && node.role != SemanticRole::TextInput && !node.disabled {
             access.add_action(Action::Click);
+        }
+        if let Some(checked) = node.checked {
+            access.set_toggled(Toggled::from(checked));
+        }
+        if let Some(numeric) = node.numeric {
+            access.set_numeric_value(numeric.value);
+            if let Some(min) = numeric.min {
+                access.set_min_numeric_value(min);
+            }
+            if let Some(max) = numeric.max {
+                access.set_max_numeric_value(max);
+            }
+        }
+        if let Some(expanded) = node.expanded {
+            access.set_expanded(expanded);
+        }
+        if node.disabled {
+            access.set_disabled();
         }
 
         nodes.push((access_node_id(id), access));
@@ -196,6 +221,109 @@ mod tests {
         );
         assert!(button_access.supports_action(Action::Click));
         assert!(button_access.supports_action(Action::Focus));
+        Ok(())
+    }
+
+    #[test]
+    fn accesskit_tree_carries_checked_numeric_expanded_and_disabled()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                direction: FlexDirection::Column,
+                gap: 4.0,
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let checkbox = arena.insert(Node {
+            role: SemanticRole::Checkbox,
+            focusable: true,
+            label: Some("Checkbox".to_owned()),
+            checked: Some(true),
+            layout: LayoutStyle {
+                height: Some(24.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let slider = arena.insert(Node {
+            role: SemanticRole::Slider,
+            focusable: true,
+            label: Some("Slider".to_owned()),
+            numeric: Some(zelo_core::NumericValue::between(0.25, 0.0, 1.0)),
+            layout: LayoutStyle {
+                height: Some(24.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let toggle = arena.insert(Node {
+            role: SemanticRole::Switch,
+            focusable: true,
+            label: Some("Switch".to_owned()),
+            checked: Some(false),
+            expanded: Some(true),
+            layout: LayoutStyle {
+                height: Some(24.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let disabled = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            disabled: true,
+            label: Some("Disabled".to_owned()),
+            layout: LayoutStyle {
+                height: Some(24.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        for child in [checkbox, slider, toggle, disabled] {
+            arena.append_child(root, child)?;
+        }
+
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(200.0, 200.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        let update = build_tree_update(&arena, root, 2.0, None);
+        let find = |id: NodeId| {
+            update
+                .nodes
+                .iter()
+                .find(|(node, _)| *node == access_node_id(id))
+                .map(|(_, node)| node)
+        };
+
+        let check = find(checkbox).ok_or("checkbox missing from tree")?;
+        assert_eq!(check.role(), Role::CheckBox);
+        assert_eq!(check.toggled(), Some(Toggled::True));
+        assert!(check.supports_action(Action::Click));
+
+        let range = find(slider).ok_or("slider missing from tree")?;
+        assert_eq!(range.role(), Role::Slider);
+        assert_eq!(range.numeric_value(), Some(0.25));
+        assert_eq!(range.min_numeric_value(), Some(0.0));
+        assert_eq!(range.max_numeric_value(), Some(1.0));
+
+        let switch = find(toggle).ok_or("switch missing from tree")?;
+        assert_eq!(switch.role(), Role::Switch);
+        assert_eq!(switch.toggled(), Some(Toggled::False));
+        assert_eq!(switch.is_expanded(), Some(true));
+
+        let inert = find(disabled).ok_or("disabled button missing from tree")?;
+        assert!(inert.is_disabled(), "disabled state reaches assistive tech");
+        assert!(
+            !inert.supports_action(Action::Click),
+            "a disabled control offers no click action"
+        );
+        assert!(
+            !inert.supports_action(Action::Focus),
+            "a disabled control takes no focus"
+        );
         Ok(())
     }
 }
