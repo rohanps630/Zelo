@@ -170,3 +170,84 @@ fn text_below_the_contrast_floor_is_reported() -> Result<(), PhaseError> {
     assert!(violations(&arena).is_empty(), "{:?}", violations(&arena));
     Ok(())
 }
+
+#[test]
+fn contrast_resolves_the_effective_ancestor_background() -> Result<(), PhaseError> {
+    // The dominant real pattern this used to miss: bare muted text (fg only,
+    // no bg) inside a card. The card's fill must be found by walking up.
+    let (mut arena, root) = arena_with_root()?;
+    let card = arena.insert(Node {
+        label: Some("Card".to_owned()),
+        bg_color: Some(Color::WHITE),
+        ..Node::default()
+    })?;
+    arena.append_child(root, card)?;
+    place(&mut arena, card, Rect::new(0.0, 0.0, 200.0, 100.0))?;
+    let caption = arena.insert(Node {
+        label: Some("Bare caption".to_owned()),
+        fg_color: Some(Color::rgb(205, 205, 205)),
+        ..Node::default()
+    })?;
+    arena.append_child(card, caption)?;
+    place(&mut arena, caption, Rect::new(8.0, 8.0, 160.0, 24.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::LowContrast { .. }
+        )),
+        "fg-only text on an ancestor's white card is reported"
+    );
+
+    // Translucent card over a white root composites to a light backdrop:
+    // near-black text still passes, near-white text still fails (not skipped).
+    if let Some(node) = arena.get_mut(card)? {
+        node.bg_color = Some(Color::rgba(40, 40, 40, 128));
+    }
+    if let Some(node) = arena.get_mut(root)? {
+        node.bg_color = Some(Color::WHITE);
+    }
+    if let Some(node) = arena.get_mut(caption)? {
+        node.fg_color = Some(Color::WHITE);
+    }
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::LowContrast { .. }
+        )),
+        "white text on a translucent-dark-over-white backdrop is reported"
+    );
+    Ok(())
+}
+
+#[test]
+fn large_text_uses_the_relaxed_three_to_one_floor() -> Result<(), PhaseError> {
+    let (mut arena, root) = arena_with_root()?;
+    // ~3.4:1 grey on white: fails 4.5, passes the 3.0 large-text floor.
+    let heading = arena.insert(Node {
+        label: Some("Heading".to_owned()),
+        bg_color: Some(Color::WHITE),
+        fg_color: Some(Color::rgb(140, 140, 140)),
+        font_size: 22.0,
+        ..Node::default()
+    })?;
+    arena.append_child(root, heading)?;
+    place(&mut arena, heading, Rect::new(16.0, 16.0, 200.0, 28.0))?;
+    assert!(
+        violations(&arena).is_empty(),
+        "22px text at ~3.4:1 passes the large-text floor: {:?}",
+        violations(&arena)
+    );
+
+    // Same colours at body size fail again.
+    if let Some(node) = arena.get_mut(heading)? {
+        node.font_size = 13.0;
+    }
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::LowContrast { min_required, .. } if *min_required == 4.5
+        )),
+        "13px text at the same ratio is reported at 4.5"
+    );
+    Ok(())
+}

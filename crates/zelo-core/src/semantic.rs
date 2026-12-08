@@ -27,6 +27,16 @@ pub enum SemanticRole {
     TextInput,
     ScrollView,
     Dialog,
+    /// A heading (page/section title) assistive technology can navigate by.
+    Heading,
+    /// One row inside a [`SemanticRole::Tree`]-like hierarchy (tree widget rows).
+    TreeItem,
+    /// One data row inside a table; selection rides the `checked` flag.
+    TableRow,
+    /// A determinate progress indicator; value rides `numeric` (0.0..=1.0).
+    ProgressBar,
+    /// A combo-box field (text value plus a popup list); open state rides `expanded`.
+    ComboBox,
 }
 
 impl SemanticRole {
@@ -46,6 +56,9 @@ impl SemanticRole {
                 | Self::Tab
                 | Self::MenuItem
                 | Self::TextInput
+                | Self::TreeItem
+                | Self::TableRow
+                | Self::ComboBox
         )
     }
 }
@@ -111,6 +124,9 @@ mod tests {
             SemanticRole::Tab,
             SemanticRole::MenuItem,
             SemanticRole::TextInput,
+            SemanticRole::TreeItem,
+            SemanticRole::TableRow,
+            SemanticRole::ComboBox,
         ] {
             assert!(role.is_control(), "{role:?} is a control");
         }
@@ -120,6 +136,8 @@ mod tests {
             SemanticRole::Menu,
             SemanticRole::ScrollView,
             SemanticRole::Dialog,
+            SemanticRole::Heading,
+            SemanticRole::ProgressBar,
         ] {
             assert!(!role.is_control(), "{role:?} groups controls");
         }

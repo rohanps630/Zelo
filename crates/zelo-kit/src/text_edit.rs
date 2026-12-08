@@ -52,6 +52,9 @@ pub struct TextEdit {
     cursor: usize,
     anchor: usize,
     placeholder: String,
+    /// Accessible name, kept separate from the placeholder (a placeholder is
+    /// a hint, not a name: it vanishes once typed and must not label the field).
+    label: Option<String>,
     multiline: bool,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
@@ -73,6 +76,7 @@ impl TextEdit {
             cursor: 0,
             anchor: 0,
             placeholder: String::new(),
+            label: None,
             multiline: false,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -102,6 +106,21 @@ impl TextEdit {
     pub fn with_placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
         self
+    }
+
+    /// Sets the accessible name (screen-reader label) for the field. This is
+    /// intentionally separate from the placeholder hint; when `None`, the
+    /// placeholder is used as a last-resort name.
+    #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The accessible name set via [`TextEdit::with_label`], if any.
+    #[must_use]
+    pub fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
     #[must_use]

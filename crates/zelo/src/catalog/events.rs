@@ -33,6 +33,9 @@ impl Catalog {
             AppEvent::Resized { .. } => self.resized(&mut *cx.arena),
             AppEvent::Scroll { delta_y, .. } => self.wheel(delta_y, cx),
             AppEvent::KeyDown { key } => self.key_down(key, cx),
+            AppEvent::Step {
+                label, direction, ..
+            } => self.step_by(label.as_deref().unwrap_or_default(), direction),
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } => self.type_into_focus(&event, cx),
             _ => Update::None,
         }
@@ -300,7 +303,9 @@ impl Catalog {
         }
     }
 
-    /// Arrow, Home, End, and page keys on the focused range control.
+    /// Raw keys reaching the app: text fields and table rows still own their
+    /// arrows. Range controls (slider/splits/scrollbars) never arrive here —
+    /// the runtime turns their arrows into [`AppEvent::Step`] (see `step_by`).
     fn key_down(&mut self, key: KeyChord, cx: &mut Cx<'_>) -> Update {
         if self.focused_field(cx).is_some() {
             return self.type_into_focus(&AppEvent::KeyDown { key }, cx);
@@ -308,16 +313,6 @@ impl Catalog {
         let Some(label) = cx.focused_label.clone() else {
             return Update::None;
         };
-        match label.as_str() {
-            labels::SLIDER => return self.step_slider(key.key),
-            labels::SPLIT_OUTER => return step_split(&mut self.split_outer, key.key),
-            labels::SPLIT_INNER => return step_split(&mut self.split_inner, key.key),
-            labels::SIDEBAR_DIVIDER => return step_split(&mut self.split, key.key),
-            labels::PAGE_SCROLLBAR => return step_bar(&mut self.stage_scroll, key.key),
-            labels::SIDEBAR_SCROLLBAR => return step_bar(&mut self.sidebar_scroll, key.key),
-            labels::SCROLL_VIEW_BAR => return step_bar(&mut self.scroll_view, key.key),
-            _ => {}
-        }
         let Some(index) = label
             .strip_prefix(labels::TABLE_ROW_PREFIX)
             .and_then(|rest| rest.parse::<usize>().ok())
@@ -327,14 +322,28 @@ impl Catalog {
         self.step_row(index, key.key, cx)
     }
 
+    /// Runtime-dispatched arrow stepping for the focused range control.
+    fn step_by(&mut self, label: &str, direction: i32) -> Update {
+        match label {
+            labels::SLIDER => self.step_slider(direction),
+            labels::SPLIT_OUTER => step_split(&mut self.split_outer, direction),
+            labels::SPLIT_INNER => step_split(&mut self.split_inner, direction),
+            labels::SIDEBAR_DIVIDER => step_split(&mut self.split, direction),
+            labels::PAGE_SCROLLBAR => step_bar(&mut self.stage_scroll, direction),
+            labels::SIDEBAR_SCROLLBAR => step_bar(&mut self.sidebar_scroll, direction),
+            labels::SCROLL_VIEW_BAR => step_bar(&mut self.scroll_view, direction),
+            _ => Update::None,
+        }
+    }
+
     /// Moves the slider by one step, or to either end.
-    fn step_slider(&mut self, key: Key) -> Update {
-        let next = match key {
-            Key::ArrowLeft | Key::ArrowDown => (self.slider - 0.05).clamp(0.0, 1.0),
-            Key::ArrowRight | Key::ArrowUp => (self.slider + 0.05).clamp(0.0, 1.0),
-            Key::Home => 0.0,
-            Key::End => 1.0,
-            _ => return Update::None,
+    fn step_slider(&mut self, direction: i32) -> Update {
+        let next = if direction == i32::MIN {
+            0.0
+        } else if direction == i32::MAX {
+            1.0
+        } else {
+            (self.slider + 0.05 * direction.signum() as f32).clamp(0.0, 1.0)
         };
         if (next - self.slider).abs() <= f32::EPSILON {
             return Update::None;
@@ -414,27 +423,25 @@ fn slider_ratio(bounds: Rect, point: Point) -> f32 {
 }
 
 /// Nudges a split ratio from the keyboard, or pins it to an edge with Home/End.
-fn step_split(split: &mut SplitState, key: Key) -> Update {
-    let next = match key {
-        Key::ArrowLeft | Key::ArrowUp => split.ratio() - 0.02,
-        Key::ArrowRight | Key::ArrowDown => split.ratio() + 0.02,
-        Key::Home => 0.15,
-        Key::End => 0.85,
-        _ => return Update::None,
+fn step_split(split: &mut SplitState, direction: i32) -> Update {
+    let next = match direction {
+        i32::MIN => 0.15,
+        i32::MAX => 0.85,
+        d if d > 0 => split.ratio() + 0.02,
+        _ => split.ratio() - 0.02,
     };
     rebuild_if(split.set_ratio(next))
 }
 
 /// Scrolls a scrollable region from the keyboard.
-fn step_bar(state: &mut ScrollState, key: Key) -> Update {
+fn step_bar(state: &mut ScrollState, direction: i32) -> Update {
     let page = state.viewport_height() * 0.5;
-    match key {
-        Key::ArrowUp => rebuild_if(state.scroll_by(-40.0)),
-        Key::ArrowDown => rebuild_if(state.scroll_by(40.0)),
-        Key::PageUp => rebuild_if(state.scroll_by(-page)),
-        Key::PageDown => rebuild_if(state.scroll_by(page)),
-        Key::Home => rebuild_if(state.scroll_to_start()),
-        Key::End => rebuild_if(state.scroll_to_end()),
-        _ => Update::None,
+    match direction {
+        i32::MIN => rebuild_if(state.scroll_to_start()),
+        i32::MAX => rebuild_if(state.scroll_to_end()),
+        d if d <= -10 => rebuild_if(state.scroll_by(-page)),
+        d if d >= 10 => rebuild_if(state.scroll_by(page)),
+        d if d > 0 => rebuild_if(state.scroll_by(40.0)),
+        _ => rebuild_if(state.scroll_by(-40.0)),
     }
 }

@@ -128,6 +128,8 @@ pub fn split_pane(
     let active = state.is_dragging() || handle_state.is_pressed();
     let handle_color = if active {
         theme.accent
+    } else if handle_state.is_focused() {
+        theme.focus_ring
     } else if handle_state.is_hovered() {
         theme.border_strong
     } else {
@@ -356,7 +358,7 @@ pub fn table(
                 .collect();
 
             let mut row_el = crate::row()
-                .role(SemanticRole::Button)
+                .role(SemanticRole::TableRow)
                 .focusable(true)
                 .checked(selected)
                 .label(format!("Table row {row_index}"))

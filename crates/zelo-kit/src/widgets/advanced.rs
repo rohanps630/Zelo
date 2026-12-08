@@ -2,7 +2,10 @@
 //! comboboxes, and a colour picker — each a small state struct plus a view
 //! function that paints from it, mirroring the rest of the kit.
 
-use zelo_core::{Color, FontWeight, Overflow, Point, Rect, SemanticRole};
+use zelo_core::{FontWeight, Overflow, Point, Rect, SemanticRole};
+
+#[cfg(test)]
+use zelo_core::Color;
 
 use super::menus::{MenuItem, menu};
 use crate::{El, InteractionState, Theme};
@@ -81,7 +84,7 @@ pub fn drawer(theme: &Theme, state: &DrawerState, body: El) -> El {
                 body,
             ])
             .flex_shrink(0.0),
-        El::new().flex_grow(1.0).bg(Color::rgba(0, 0, 0, 90)),
+        El::new().flex_grow(1.0).bg(theme.scrim),
     ])
 }
 
@@ -243,25 +246,45 @@ pub fn combobox(
     state: &ComboboxState,
     interaction: InteractionState,
 ) -> El {
+    combobox_styled(
+        theme,
+        "Choose an option",
+        options,
+        220.0,
+        state,
+        interaction,
+        |_| InteractionState::IDLE,
+    )
+}
+
+/// [`combobox`] with a custom placeholder, menu width, and per-option
+/// interaction states (hover/press/focus paint on the popup rows).
+#[must_use]
+pub fn combobox_styled(
+    theme: &Theme,
+    placeholder: &str,
+    options: &[&str],
+    width: f32,
+    state: &ComboboxState,
+    interaction: InteractionState,
+    option_interaction: impl Fn(&str) -> InteractionState,
+) -> El {
     let selected = state
         .selected()
         .and_then(|index| options.get(index).copied());
+    let field = super::containers::select(theme, placeholder, selected, interaction)
+        .expanded(state.is_open());
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_xs)
-        .child(super::containers::select(
-            theme,
-            "Choose an option",
-            selected,
-            interaction,
-        ));
+        .child(field);
     if state.is_open() {
         column = column.child(super::containers::select_menu(
             theme,
             options,
             selected,
-            220.0,
-            |_| InteractionState::IDLE,
+            width,
+            option_interaction,
         ));
     }
     column

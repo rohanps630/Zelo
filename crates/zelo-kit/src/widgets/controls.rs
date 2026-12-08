@@ -6,7 +6,6 @@ use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole, TextAlign
 use crate::{El, InteractionState, Theme};
 
 /// Height of a standard button, tall enough for a comfortable pointer target.
-const BUTTON_HEIGHT: f32 = 34.0;
 /// Height of a pill toggle and of a text field row.
 const ROW_HEIGHT: f32 = 28.0;
 /// Height of a checkbox, radio, and switch row.
@@ -93,10 +92,13 @@ pub fn button_styled(
     } else {
         (rest, rest_fg)
     };
-    // Use high-contrast foreground text for Primary so the focus ring reads
-    // clearly against both the accent fill and the surrounding card/canvas.
+    // Primary rings in `accent_text`, not `focus_ring`: on dark the ring
+    // colour *is* the accent fill (invisible), and `theme.text` measures
+    // only 2.2:1 against accent. `accent_text` is the on-accent foreground
+    // by construction (dark navy / white), clearing 3:1 on every fill —
+    // asserted in `theme::tests::focus_ring_meets_non_text_contrast...`.
     let ring = if matches!(variant, ButtonVariant::Primary) {
-        theme.text
+        theme.accent_text
     } else {
         theme.focus_ring
     };
@@ -117,7 +119,7 @@ pub fn button_styled(
 
     let mut el = crate::button(label)
         .px(theme.space_lg, theme.space_sm)
-        .h(BUTTON_HEIGHT)
+        .h(theme.control_h)
         .bg(bg)
         .fg(fg)
         .font_size(theme.font_md)
@@ -197,6 +199,8 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
             theme.accent
         };
         (fill, theme.accent_text)
+    } else if state.is_pressed() {
+        (theme.surface_active, theme.text_muted)
     } else if state.is_hovered() {
         (theme.surface_hover, theme.text_muted)
     } else {
@@ -254,6 +258,8 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
         theme.border
     } else if state.is_focused() {
         theme.focus_ring
+    } else if state.is_pressed() {
+        theme.accent_active
     } else if selected || state.is_hovered() {
         theme.accent
     } else {
@@ -367,6 +373,8 @@ pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: Interac
         theme.text_muted
     } else if state.is_pressed() {
         theme.accent_active
+    } else if state.is_hovered() {
+        theme.accent_hover
     } else {
         theme.accent
     };
@@ -438,6 +446,8 @@ pub fn progress(theme: &Theme, value: f32, width: f32) -> El {
     let caption = (TRACK_THICKNESS * 1.2).max(4.0);
     crate::col().gap(theme.space_sm).w(width).children([
         El::new()
+            .role(SemanticRole::ProgressBar)
+            .numeric(f64::from(value), 0.0, 1.0)
             .h(caption)
             .w(width)
             .bg(theme.border)

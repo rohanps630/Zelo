@@ -56,6 +56,31 @@ pub(super) fn activation_target(arena: &Arena, chord: KeyChord) -> Option<NodeId
     (node.visible && !node.disabled && node.role != SemanticRole::TextInput).then_some(focused)
 }
 
+/// Node + relative step `chord` requests, when it is an arrow/page/home/end
+/// key on a focused `Slider`/`Tab` control. Directions: arrows `±1`
+/// (right/up increase), PageDown/PageUp `±10`, End/Home `i32::MAX`/`MIN`.
+#[must_use]
+pub(super) fn step_target(arena: &Arena, chord: KeyChord) -> Option<(NodeId, i32)> {
+    if chord.modifiers.ctrl || chord.modifiers.alt || chord.modifiers.meta {
+        return None;
+    }
+    let direction = match chord.key {
+        Key::ArrowRight | Key::ArrowUp => 1,
+        Key::ArrowLeft | Key::ArrowDown => -1,
+        Key::PageDown => 10,
+        Key::PageUp => -10,
+        Key::End => i32::MAX,
+        Key::Home => i32::MIN,
+        _ => return None,
+    };
+    let focused = arena.focused()?;
+    let node = arena.get(focused)?;
+    let operable = node.visible
+        && !node.disabled
+        && matches!(node.role, SemanticRole::Slider | SemanticRole::Tab);
+    operable.then_some((focused, direction))
+}
+
 impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Handles a key press or release, including keymap, focus traversal, and activation.
     ///
@@ -83,6 +108,19 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         if let Some(target) = activation_target(&self.arena, chord) {
             return self.activate_node(target);
+        }
+        if let Some((target, direction)) = step_target(&self.arena, chord) {
+            let (key, label) = self
+                .arena
+                .get(target)
+                .map_or((None, None), |node| (node.key, node.label.clone()));
+            let update = self.dispatch(AppEvent::Step {
+                node: target,
+                key,
+                label,
+                direction,
+            });
+            return self.apply(update);
         }
         let update = self.dispatch(AppEvent::KeyDown { key: chord });
         self.apply(update)
@@ -334,6 +372,53 @@ mod tests {
         zelo_core::set_focus(&mut arena, Some(disabled))?;
         assert_eq!(arena.focused(), None);
         assert_eq!(activation_target(&arena, KeyChord::new(Key::Enter)), None);
+        Ok(())
+    }
+
+    #[test]
+    fn arrow_keys_step_only_focused_range_and_selection_controls()
+    -> Result<(), zelo_core::PhaseError> {
+        let mut arena = Arena::new();
+        let slider = arena.insert(zelo_core::Node {
+            role: SemanticRole::Slider,
+            focusable: true,
+            ..zelo_core::Node::default()
+        })?;
+        let button = arena.insert(zelo_core::Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            ..zelo_core::Node::default()
+        })?;
+        zelo_core::set_focus(&mut arena, Some(slider))?;
+        assert_eq!(
+            step_target(&arena, KeyChord::new(Key::ArrowRight)),
+            Some((slider, 1))
+        );
+        assert_eq!(
+            step_target(&arena, KeyChord::new(Key::ArrowDown)),
+            Some((slider, -1))
+        );
+        assert_eq!(
+            step_target(&arena, KeyChord::new(Key::PageDown)),
+            Some((slider, 10))
+        );
+        assert_eq!(
+            step_target(&arena, KeyChord::new(Key::End)),
+            Some((slider, i32::MAX))
+        );
+        assert_eq!(
+            step_target(&arena, KeyChord::new(Key::Home)),
+            Some((slider, i32::MIN))
+        );
+        assert_eq!(
+            step_target(&arena, KeyChord::primary(Key::ArrowRight)),
+            None,
+            "modified arrows belong to the keymap"
+        );
+
+        // A focused plain button keeps its arrows for the app.
+        zelo_core::set_focus(&mut arena, Some(button))?;
+        assert_eq!(step_target(&arena, KeyChord::new(Key::ArrowRight)), None);
         Ok(())
     }
 }

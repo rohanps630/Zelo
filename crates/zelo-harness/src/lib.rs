@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use zelo_core::{Arena, Color, NodeId, Rect, SemanticRole, Size};
+use zelo_core::{Arena, Color, FontWeight, NodeId, Rect, SemanticRole, Size};
 use zelo_cpu::CpuRenderer;
 use zelo_paint::{DirtyRegions, PaintArena, PaintList, Renderer, emit_arena};
 
@@ -74,7 +74,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
     let mut violations = Vec::new();
     let mut interactive = Vec::new();
 
-    for (_, node) in arena.iter() {
+    for (id, node) in arena.iter() {
         if !node.visible {
             continue;
         }
@@ -90,17 +90,22 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
                 bounds: node.bounds,
             });
         }
+        // Contrast against the *effective* background: the node's own fill
+        // composited over its ancestors' (the usual pattern — muted text in
+        // a bare child of a card — used to escape this check entirely).
+        // Large text (WCAG: >= 18px, or >= 14px bold) requires only 3:1.
         if let Some(fg) = node.fg_color
-            && let Some(bg) = node.bg_color
-            && fg.is_opaque()
-            && bg.is_opaque()
+            && let Some(bg) = effective_background(arena, Some(id))
         {
-            let ratio = fg.contrast_ratio(bg);
-            if ratio < 4.5 {
+            let large = node.font_size >= 18.0
+                || (node.font_size >= 14.0 && node.font_weight == FontWeight::Bold);
+            let min_required = if large { 3.0 } else { 4.5 };
+            let ratio = fg.over(bg).contrast_ratio(bg);
+            if ratio < min_required {
                 violations.push(InvariantViolation::LowContrast {
                     label: node.label.clone(),
                     ratio,
-                    min_required: 4.5,
+                    min_required,
                 });
             }
         }
@@ -139,6 +144,30 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
     }
 
     violations
+}
+
+/// The backdrop a node actually paints against: its own `bg_color`
+/// composited source-over through ancestor fills until opaque. `None` when
+/// no opaque ancestor exists (the backdrop is unknowable — contrast is then
+/// not judged rather than guessed).
+fn effective_background(arena: &Arena, mut current: Option<NodeId>) -> Option<Color> {
+    let mut accumulated = Color::TRANSPARENT;
+    let mut depth = 0_usize;
+    while let Some(id) = current {
+        depth += 1;
+        if depth > 64 {
+            break;
+        }
+        let node = arena.get(id)?;
+        if let Some(bg) = node.bg_color {
+            accumulated = accumulated.over(bg);
+            if accumulated.is_opaque() {
+                return Some(accumulated);
+            }
+        }
+        current = node.parent;
+    }
+    None
 }
 
 /// Serializes the arena's semantic nodes to pretty-printed JSON.

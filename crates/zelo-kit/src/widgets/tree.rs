@@ -155,7 +155,7 @@ fn tree_row(
             })
     };
     let mut row = crate::row()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::TreeItem)
         .label(node.label.clone())
         .focusable(interaction.is_enabled())
         .disabled(!interaction.is_enabled())
@@ -169,10 +169,18 @@ fn tree_row(
             disclosure,
             crate::text(node.label.clone())
                 .font_size(theme.font_md)
-                .fg(theme.text)
+                .fg(if interaction.is_enabled() {
+                    theme.text
+                } else {
+                    theme.text_muted
+                })
                 .flex_grow(1.0)
                 .text_wrap(false),
         ]);
+    // Visible keyboard focus: rows are Tab stops, so the ring must paint.
+    if interaction.is_focused() {
+        row = row.border(theme.border_thick, theme.focus_ring);
+    }
     // Only branch rows announce an expanded state; leaves leave it unset.
     if !node.is_leaf() {
         row = row.expanded(expanded);

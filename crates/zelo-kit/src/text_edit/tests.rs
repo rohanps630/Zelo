@@ -16,7 +16,10 @@ fn single_line_scrolling_keeps_the_caret_inside_the_well() -> Result<(), Box<dyn
     // The mounted view carries the shift as negative left padding.
     let theme = crate::Theme::dark();
     let mut arena = zelo_core::Arena::new();
-    let node_id = edit.view(&theme).w(120.0).mount(&mut arena)?;
+    let node_id = edit
+        .view_focused(&theme, false)
+        .w(120.0)
+        .mount(&mut arena)?;
     let node = arena.get(node_id).ok_or("mounted field node")?;
     assert_eq!(node.layout.padding.left, 10.0 - 230.0);
 
@@ -289,4 +292,35 @@ fn buffer_and_history_stay_within_byte_budgets() {
         undos < 20,
         "history byte budget dropped oldest steps: {undos}"
     );
+}
+
+#[test]
+fn disabled_field_is_disabled_in_the_arena_and_label_separate_from_placeholder()
+-> Result<(), Box<dyn std::error::Error>> {
+    let theme = crate::Theme::dark();
+    let edit = TextEdit::single_line()
+        .with_placeholder("e.g. a@b.c")
+        .with_label("Email address");
+    let mut arena = zelo_core::Arena::new();
+    let disabled = crate::InteractionState::IDLE.disable();
+    let node = edit.view_state(&theme, disabled).mount(&mut arena)?;
+    let node = arena.get(node).ok_or("field node mounted")?;
+    assert!(node.disabled, "disabled state reaches the arena node");
+    assert!(!node.focusable, "disabled field is not a Tab stop");
+    assert_eq!(
+        node.label.as_deref(),
+        Some("Email address"),
+        "accessible name comes from with_label, not the placeholder"
+    );
+
+    // Without an explicit label the placeholder remains the fallback name.
+    let unnamed = TextEdit::single_line().with_placeholder("Search…");
+    let mut arena = zelo_core::Arena::new();
+    let node = unnamed
+        .view_state(&theme, crate::InteractionState::IDLE)
+        .mount(&mut arena)?;
+    let node = arena.get(node).ok_or("field node mounted")?;
+    assert!(!node.disabled);
+    assert_eq!(node.label.as_deref(), Some("Search…"));
+    Ok(())
 }

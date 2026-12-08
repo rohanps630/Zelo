@@ -8,11 +8,9 @@ use super::controls::{ButtonVariant, button_styled, slider};
 use crate::{El, InteractionState, TextEdit, Theme};
 
 /// Height of an accordion header row.
-const HEADER_HEIGHT: f32 = 34.0;
 /// Width of a number-input stepper button.
 const STEPPER_WIDTH: f32 = 34.0;
 /// Height of a number-input row.
-const NUMBER_HEIGHT: f32 = 34.0;
 /// Diameter of an accordion disclosure icon.
 const DISCLOSURE_SIZE: f32 = 16.0;
 
@@ -162,6 +160,11 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
     } else {
         theme.surface
     };
+    let header_border = if interaction.is_focused() {
+        (theme.border_thick, theme.focus_ring)
+    } else {
+        (theme.border_hairline, theme.border)
+    };
     crate::row()
         .role(SemanticRole::Button)
         .label(format!("Section {title}"))
@@ -170,10 +173,10 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
         .disabled(!interaction.is_enabled())
         .align(AlignItems::Center)
         .gap(theme.space_sm)
-        .h(HEADER_HEIGHT)
+        .h(theme.control_h)
         .px(theme.space_md, 0.0)
         .bg(fill)
-        .border(theme.border_hairline, theme.border)
+        .border(header_border.0, header_border.1)
         .radius(theme.radius_sm)
         .children([
             El::new()
@@ -284,6 +287,41 @@ pub fn number_input(
     edit: &TextEdit,
     interaction: InteractionState,
 ) -> El {
+    number_input_styled(
+        theme,
+        label,
+        state,
+        edit,
+        interaction,
+        interaction,
+        interaction,
+    )
+}
+
+/// [`number_input`] with independent interaction states for the decrease
+/// button, the field, and the increase button (the one-state form paints
+/// both steppers hovered when either is). Steppers auto-disable at the
+/// value bounds regardless of the passed states.
+#[must_use]
+pub fn number_input_styled(
+    theme: &Theme,
+    label: &str,
+    state: &NumberInputState,
+    edit: &TextEdit,
+    field_interaction: InteractionState,
+    minus_interaction: InteractionState,
+    plus_interaction: InteractionState,
+) -> El {
+    let minus = if state.value <= state.min {
+        minus_interaction.disable()
+    } else {
+        minus_interaction
+    };
+    let plus = if state.value >= state.max {
+        plus_interaction.disable()
+    } else {
+        plus_interaction
+    };
     let minus_label = format!("{label} decrease");
     let plus_label = format!("{label} increase");
     crate::row()
@@ -291,9 +329,9 @@ pub fn number_input(
         .label(label)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(NUMBER_HEIGHT)
+        .h(theme.control_h)
         .children([
-            button_styled(theme, "-", ButtonVariant::Secondary, interaction)
+            button_styled(theme, "-", ButtonVariant::Secondary, minus)
                 .w(STEPPER_WIDTH)
                 .label(minus_label)
                 .numeric(
@@ -301,8 +339,8 @@ pub fn number_input(
                     f64::from(state.min),
                     f64::from(state.max),
                 ),
-            edit.view_state(theme, interaction).flex_grow(1.0),
-            button_styled(theme, "+", ButtonVariant::Secondary, interaction)
+            edit.view_state(theme, field_interaction).flex_grow(1.0),
+            button_styled(theme, "+", ButtonVariant::Secondary, plus)
                 .w(STEPPER_WIDTH)
                 .label(plus_label)
                 .numeric(

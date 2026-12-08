@@ -47,10 +47,11 @@ pub mod prelude {
         OverlayHost, OverlayKind, PopoverState, RangeSliderState, ScrollState, ScrollThumbMetrics,
         SortOrder, SplitOrientation, SplitState, Style, TableColumn, TableState, TextEdit, Theme,
         TreeNode, TreeState, VirtualList, accordion, badge, button, button_styled, card, checkbox,
-        col, collapsible, color_picker, combobox, context_menu, dialog, divider, divider_vertical,
-        drawer, grid, image, number_input, popover, progress, radio, range_slider, row,
-        scroll_view, scroll_view_stateful, scrollbar_interactive, select, select_menu, slider,
-        split_pane, switch, table, tabs, text, text_input, textarea, toast, toggle, tooltip, tree,
+        col, collapsible, color_picker, combobox, combobox_styled, context_menu, dialog, divider,
+        divider_vertical, drawer, grid, image, number_input, number_input_styled, popover,
+        progress, radio, range_slider, row, scroll_view, scroll_view_stateful,
+        scrollbar_interactive, select, select_menu, slider, split_pane, switch, table, tabs, text,
+        text_input, textarea, toast, toast_styled, toggle, tooltip, tree,
     };
     pub use zelo_paint::{
         DirtyRegions, PaintArena, PaintCommand, PaintList, Renderer, TextRunSpec, emit_arena,

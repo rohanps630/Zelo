@@ -4,7 +4,7 @@
 //! spacing rhythm and every page announces the same header structure: a title, a
 //! one-line description, and the `AccessKit` roles and state it demonstrates.
 
-use zelo_core::{AlignItems, FontWeight, TextAlign};
+use zelo_core::{AlignItems, FontWeight, SemanticRole, TextAlign};
 use zelo_kit::{El, Theme, badge, col, row, text};
 
 use crate::catalog::page::PageId;
@@ -20,6 +20,7 @@ pub(super) fn header(theme: &Theme, page: PageId) -> El {
         .gap(theme.space_sm)
         .child(
             text(page.title())
+                .role(SemanticRole::Heading)
                 .font_size(theme.font_heading)
                 .font_weight(FontWeight::Bold)
                 .fg(theme.text),

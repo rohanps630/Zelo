@@ -12,6 +12,8 @@ type SelectMenuFn = fn(&Theme, &[&str], Option<&str>, f32, ByLabel) -> El;
 type TableFn = fn(&Theme, &[TableColumn<'_>], &[Vec<String>], &mut TableState, f32, ByIndex) -> El;
 type TabsFn = fn(&Theme, &[&str], usize, ByLabel) -> El;
 type TreeFn = fn(&Theme, &[TreeNode], &TreeState, ByLabel) -> El;
+type ComboboxStyledFn =
+    fn(&Theme, &str, &[&str], f32, &ComboboxState, InteractionState, ByLabel) -> El;
 
 #[test]
 fn every_prelude_name_resolves() {
@@ -103,6 +105,7 @@ fn every_prelude_name_resolves() {
     let _ = collapsible;
     let _ = color_picker;
     let _ = combobox;
+    let _: ComboboxStyledFn = combobox_styled;
     let _: ContextMenuFn = context_menu;
     let _ = dialog;
     let _ = divider;
@@ -111,6 +114,7 @@ fn every_prelude_name_resolves() {
     let _: fn(Vec<GridTrack>) -> El = grid;
     let _ = image;
     let _ = number_input;
+    let _ = number_input_styled;
     let _ = popover;
     let _ = progress;
     let _ = radio;
@@ -130,6 +134,7 @@ fn every_prelude_name_resolves() {
     let _ = text_input;
     let _ = textarea;
     let _ = toast;
+    let _ = toast_styled;
     let _ = toggle;
     let _ = tooltip;
     let _: TreeFn = tree;

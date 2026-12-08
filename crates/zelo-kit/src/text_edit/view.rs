@@ -19,6 +19,9 @@ impl TextEdit {
     }
 
     /// Builds the input element for this edit state (unfocused visual style).
+    #[deprecated(
+        note = "always unfocused, so no focus ring ever paints; use view_state(theme, cx.state_of_key(..)) or view_focused(theme, focused)"
+    )]
     #[must_use]
     pub fn view(&self, theme: &Theme) -> El {
         self.view_state(theme, InteractionState::IDLE)
@@ -48,13 +51,17 @@ impl TextEdit {
         } else {
             theme.text
         };
-        let height = if self.multiline { 96.0 } else { 34.0 };
-        let (border_w, border_color) = if state.is_focused() {
-            (2.0, theme.focus_ring)
-        } else if state.is_hovered() {
-            (1.0, theme.border_strong)
+        let height = if self.multiline {
+            96.0
         } else {
-            (1.0, theme.border)
+            theme.control_h
+        };
+        let (border_w, border_color) = if state.is_focused() {
+            (theme.border_thick, theme.focus_ring)
+        } else if state.is_hovered() {
+            (theme.border_hairline, theme.border_strong)
+        } else {
+            (theme.border_hairline, theme.border)
         };
         let fill = if !state.is_enabled() {
             theme.surface
@@ -70,9 +77,14 @@ impl TextEdit {
         });
         El::new()
             .role(SemanticRole::TextInput)
-            .focusable(true)
+            .focusable(state.is_enabled())
+            .disabled(!state.is_enabled())
             .focused(focused)
-            .label(self.placeholder.clone())
+            .label(
+                self.label
+                    .clone()
+                    .unwrap_or_else(|| self.placeholder.clone()),
+            )
             .text_align(TextAlign::Start)
             .text_wrap(self.multiline)
             .center_vertical(!self.multiline)
@@ -95,6 +107,6 @@ impl TextEdit {
 
     /// Mounts the input element into `arena`, returning its node id.
     pub fn mount(&self, arena: &mut Arena, theme: &Theme) -> Result<NodeId, PhaseError> {
-        self.view(theme).mount(arena)
+        self.view_focused(theme, false).mount(arena)
     }
 }

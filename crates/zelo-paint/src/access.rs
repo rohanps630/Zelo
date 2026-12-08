@@ -29,6 +29,11 @@ pub fn access_role(role: SemanticRole) -> Role {
         SemanticRole::TextInput => Role::TextInput,
         SemanticRole::ScrollView => Role::ScrollView,
         SemanticRole::Dialog => Role::Dialog,
+        SemanticRole::Heading => Role::Heading,
+        SemanticRole::TreeItem => Role::TreeItem,
+        SemanticRole::TableRow => Role::Row,
+        SemanticRole::ProgressBar => Role::ProgressIndicator,
+        SemanticRole::ComboBox => Role::ComboBox,
     }
 }
 
@@ -72,10 +77,22 @@ pub fn build_tree_update(
         }
 
         let mut access = AccessNode::new(access_role(node.role));
+        // Name: the node's own label, or (for unlabeled controls wrapping
+        // text children) a synthesis of descendant text, so a screen reader
+        // never announces an empty name for a visible control.
         if let Some(ref label) = node.label {
             access.set_label(label.clone());
+        } else if node.role.is_control()
+            && let Some(synthesised) = descendant_text(arena, id)
+        {
+            access.set_label(synthesised);
         }
-        if let Some(ref text) = node.text {
+        // Value: only input-like roles carry a *value*; for buttons and
+        // labels the same string is already the name, and announcing it
+        // twice ("Add one, button, value Add one") is pure noise.
+        if matches!(node.role, SemanticRole::TextInput | SemanticRole::Slider)
+            && let Some(ref text) = node.text
+        {
             access.set_value(text.clone());
         }
         access.set_bounds(access_bounds(node.bounds, scale_factor));
@@ -97,7 +114,15 @@ pub fn build_tree_update(
             access.add_action(Action::Click);
         }
         if let Some(checked) = node.checked {
-            access.set_toggled(Toggled::from(checked));
+            // Toggled state is for on/off controls; selection state is for
+            // choose-one rows. Announcing a tab as "toggle on" is wrong.
+            match node.role {
+                SemanticRole::Tab
+                | SemanticRole::MenuItem
+                | SemanticRole::TableRow
+                | SemanticRole::TreeItem => access.set_selected(checked),
+                _ => access.set_toggled(Toggled::from(checked)),
+            }
         }
         if let Some(numeric) = node.numeric {
             access.set_numeric_value(numeric.value);
@@ -131,6 +156,42 @@ pub fn build_tree_update(
         tree_id: TreeId::ROOT,
         focus: access_node_id(focus.unwrap_or(root)),
     }
+}
+
+/// Concatenates visible descendant `Text` nodes (depth-first, space-joined,
+/// capped) into a synthesised accessible name for an unlabeled control.
+fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
+    const MAX_NAME_CHARS: usize = 256;
+    let mut parts: Vec<String> = Vec::new();
+    let mut total = 0_usize;
+    let mut stack: Vec<NodeId> = Vec::new();
+    if let Some(node) = arena.get(root) {
+        stack.extend(node.children.iter().rev().copied());
+    }
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible {
+            continue;
+        }
+        if node.role == SemanticRole::Text {
+            let part = node.text.clone().or_else(|| node.label.clone());
+            if let Some(part) = part.filter(|part| !part.is_empty()) {
+                total += part.chars().count();
+                if total <= MAX_NAME_CHARS {
+                    parts.push(part);
+                }
+            }
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+        if total > MAX_NAME_CHARS {
+            break;
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// What an `AccessKit` tree update announces, for `zelo check` and `zelo doctor`.
@@ -376,6 +437,89 @@ mod tests {
             !inert.supports_action(Action::Focus),
             "a disabled control takes no focus"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn selection_roles_announce_selected_not_toggled_and_names_synthesise()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            role: SemanticRole::Container,
+            layout: LayoutStyle {
+                direction: FlexDirection::Column,
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        // A checked tab: selected, never toggled.
+        let tab = arena.insert(Node {
+            role: SemanticRole::Tab,
+            checked: Some(true),
+            label: Some("Details".to_owned()),
+            ..Node::default()
+        })?;
+        // A checked checkbox: toggled, never selected.
+        let checkbox = arena.insert(Node {
+            role: SemanticRole::Checkbox,
+            checked: Some(false),
+            label: Some("Accept".to_owned()),
+            ..Node::default()
+        })?;
+        // An unlabeled button wrapping a text child: the name synthesises,
+        // and the text is not duplicated as a value.
+        let button = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            ..Node::default()
+        })?;
+        let caption = arena.insert(Node {
+            role: SemanticRole::Text,
+            text: Some("Delete file".to_owned()),
+            ..Node::default()
+        })?;
+        arena.append_child(button, caption)?;
+        // A text input keeps its content as the value.
+        let input = arena.insert(Node {
+            role: SemanticRole::TextInput,
+            label: Some("Email".to_owned()),
+            text: Some("a@b.c".to_owned()),
+            ..Node::default()
+        })?;
+        for child in [tab, checkbox, button, input] {
+            arena.append_child(root, child)?;
+        }
+
+        let update = build_tree_update(&arena, root, 1.0, None);
+        let find = |id: NodeId| {
+            update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == access_node_id(id))
+                .map(|(_, node)| node)
+        };
+        let tab = find(tab).ok_or("tab missing")?;
+        assert_eq!(tab.is_selected(), Some(true));
+        assert_eq!(tab.toggled(), None, "tabs never announce toggled");
+
+        let checkbox = find(checkbox).ok_or("checkbox missing")?;
+        assert_eq!(checkbox.toggled(), Some(Toggled::False));
+        assert_eq!(checkbox.is_selected(), None);
+
+        let button = find(button).ok_or("button missing")?;
+        assert_eq!(
+            button.label(),
+            Some("Delete file"),
+            "unlabeled controls take their name from descendant text"
+        );
+        assert_eq!(
+            button.value(),
+            None,
+            "button text is not duplicated as value"
+        );
+
+        let input = find(input).ok_or("input missing")?;
+        assert_eq!(input.value(), Some("a@b.c"), "inputs keep their value");
         Ok(())
     }
 }

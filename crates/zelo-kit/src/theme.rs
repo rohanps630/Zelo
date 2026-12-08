@@ -44,6 +44,10 @@ pub struct Theme {
     pub accent_active: Color,
     /// Soft tinted fill behind badges and selected rows.
     pub accent_subtle: Color,
+    /// Dimming scrim behind drawers and sheets (translucent black).
+    pub scrim: Color,
+    /// Dimming scrim behind modal dialogs (stronger than [`Theme::scrim`]).
+    pub scrim_strong: Color,
     /// Text and glyphs painted on top of [`Theme::accent`].
     pub accent_text: Color,
     pub danger: Color,
@@ -84,6 +88,9 @@ pub struct Theme {
     pub font_title: f32,
     /// 22px — the page heading.
     pub font_heading: f32,
+    /// Standard interactive control height (buttons, text fields, stepper
+    /// rows, accordion headers share one height so rows line up).
+    pub control_h: f32,
     /// Subtle depth for cards and resting buttons.
     pub shadow_sm: BoxShadow,
     /// Floating depth for select menus and toasts.
@@ -113,6 +120,8 @@ impl Theme {
             accent_hover: Color::rgb(125, 179, 255),
             accent_active: Color::rgb(92, 151, 236),
             accent_subtle: Color::rgba(110, 168, 254, 40),
+            scrim: Color::rgba(0, 0, 0, 90),
+            scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(10, 16, 28),
             danger: Color::rgb(248, 113, 113),
             success: Color::rgb(74, 222, 128),
@@ -134,6 +143,7 @@ impl Theme {
             font_lg: 15.0,
             font_title: 17.0,
             font_heading: 22.0,
+            control_h: 34.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 170)),
@@ -160,6 +170,8 @@ impl Theme {
             accent_hover: Color::rgb(38, 102, 230),
             accent_active: Color::rgb(20, 72, 180),
             accent_subtle: Color::rgba(26, 86, 210, 26),
+            scrim: Color::rgba(0, 0, 0, 90),
+            scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
             danger: Color::rgb(205, 44, 44),
             success: Color::rgb(20, 118, 66),
@@ -181,6 +193,7 @@ impl Theme {
             font_lg: 15.0,
             font_title: 17.0,
             font_heading: 22.0,
+            control_h: 34.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
@@ -243,6 +256,30 @@ mod tests {
                     let ratio = fg.contrast_ratio(surface);
                     assert!(ratio >= 4.5, "{name} text is only {ratio:.2}:1");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn focus_ring_meets_non_text_contrast_against_every_surface() {
+        for theme in [Theme::dark(), Theme::light()] {
+            // WCAG 1.4.11: control boundaries/focus must reach 3:1.
+            for (surface_name, surface) in theme.surfaces() {
+                let ring_ratio = theme.focus_ring.contrast_ratio(surface);
+                assert!(
+                    ring_ratio >= 3.0,
+                    "focus ring on {surface_name} is only {ring_ratio:.2}:1"
+                );
+                // Primary buttons ring in `accent_text`, not `focus_ring`
+                // (in dark the ring colour equals the accent fill): the
+                // on-accent foreground must clear 3:1 against its fills.
+            }
+            for fill in [theme.accent, theme.accent_hover, theme.accent_active] {
+                let ratio = theme.accent_text.contrast_ratio(fill);
+                assert!(
+                    ratio >= 3.0,
+                    "primary ring (accent_text) on accent is {ratio:.2}:1"
+                );
             }
         }
     }

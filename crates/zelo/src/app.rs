@@ -91,6 +91,20 @@ pub enum AppEvent {
         key: NodeKey,
         node: NodeId,
     },
+    /// An arrow/page/home/end key on the focused range or selection control
+    /// (`Slider`/`Tab` roles), dispatched by the runtime instead of asking
+    /// every app to re-derive it from raw key chords.
+    ///
+    /// `direction` is `+1`/`-1` for arrow keys (right/up increase,
+    /// left/down decrease), `±10` for PageDown/PageUp, and
+    /// `i32::MAX`/`i32::MIN` for End/Home (jump to the end/start). Apply it
+    /// with the widget's own stepper (e.g. `RangeSliderState::step_by`).
+    Step {
+        node: NodeId,
+        key: Option<NodeKey>,
+        label: Option<String>,
+        direction: i32,
+    },
 }
 
 /// A Zelo application: a retained view builder plus an event/action reducer.
@@ -131,9 +145,10 @@ pub trait App: Sized + 'static {
         Update::None
     }
 
-    /// Cleared colour for the framebuffer.
+    /// Cleared colour for the framebuffer. Defaults to the dark theme's
+    /// canvas so an unthemed app clears to the same colour its widgets use.
     fn background(&self) -> Color {
-        Color::rgb(16, 17, 20)
+        zelo_kit::Theme::dark().bg
     }
 
     /// Window title shown by the platform adapter when it changes.

@@ -78,14 +78,17 @@ pub fn tabs(
             } else {
                 Color::TRANSPARENT
             };
-            let text_color = if active || state.is_hovered() {
+            let text_color = if !state.is_enabled() {
+                theme.text_muted
+            } else if active || state.is_hovered() {
                 theme.text
             } else {
                 theme.text_secondary
             };
             let mut tab = El::new()
                 .role(SemanticRole::Tab)
-                .focusable(true)
+                .focusable(state.is_enabled())
+                .disabled(!state.is_enabled())
                 .checked(active)
                 .label(*label)
                 .text_display(label)
@@ -133,7 +136,7 @@ pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
         .h(height)
         .overflow(Overflow::Hidden)
         .bg(theme.input_bg)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .child(content)
 }
@@ -226,7 +229,7 @@ pub fn select(
     };
 
     crate::row()
-        .role(SemanticRole::Button)
+        .role(SemanticRole::ComboBox)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
         .h(FIELD_HEIGHT)
@@ -281,7 +284,8 @@ pub fn select_menu(
             };
             let mut row = crate::row()
                 .role(SemanticRole::MenuItem)
-                .focusable(true)
+                .focusable(state.is_enabled())
+                .disabled(!state.is_enabled())
                 .checked(active)
                 .label(*option)
                 .gap(theme.space_sm)
@@ -298,9 +302,16 @@ pub fn select_menu(
                         } else {
                             FontWeight::Regular
                         })
-                        .fg(theme.text)
+                        .fg(if state.is_enabled() {
+                            theme.text
+                        } else {
+                            theme.text_muted
+                        })
                         .flex_grow(1.0),
                 );
+            if state.is_focused() {
+                row = row.border(theme.border_thick, theme.focus_ring);
+            }
             if active {
                 row = row.child(
                     El::new()
@@ -332,7 +343,7 @@ pub fn select_menu(
 /// body, and right-aligned actions.
 #[must_use]
 pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
-    let scrim = Color::rgba(0, 0, 0, 145);
+    let scrim = theme.scrim_strong;
     let content = crate::col()
         .p(theme.space_2xl)
         .gap(theme.space_md)
@@ -371,6 +382,18 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
 /// Bottom-centered toast pill (non-blocking wrapper; clicking the pill dismisses it).
 #[must_use]
 pub fn toast(theme: &Theme, message: &str) -> El {
+    toast_styled(theme, message, InteractionState::IDLE)
+}
+
+/// [`toast`] with an interaction state, so the dismiss pill can paint its
+/// focus ring (the plain form is always unfocused).
+#[must_use]
+pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El {
+    let toast_border = if state.is_focused() {
+        (theme.border_thick, theme.focus_ring)
+    } else {
+        (theme.border_hairline, theme.border)
+    };
     crate::col()
         .overlay()
         .pointer_events(false)
@@ -379,14 +402,15 @@ pub fn toast(theme: &Theme, message: &str) -> El {
         .p(theme.space_xl)
         .children([crate::row()
             .role(SemanticRole::Button)
-            .focusable(true)
+            .focusable(state.is_enabled())
+            .disabled(!state.is_enabled())
             .label("Dismiss toast")
             .gap(theme.space_sm)
             .align(AlignItems::Center)
             .px(theme.space_lg, theme.space_sm)
             .h(TOAST_HEIGHT)
             .bg(theme.surface_elevated)
-            .border(theme.border_hairline, theme.border)
+            .border(toast_border.0, toast_border.1)
             .radius(theme.radius_full)
             .shadow(theme.shadow_md)
             .children([

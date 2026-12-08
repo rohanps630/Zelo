@@ -87,7 +87,7 @@ mod tests {
                         button("Primary").bg(theme.accent).fg(theme.accent_text),
                         button("Secondary")
                             .bg(theme.surface)
-                            .border(1.0, theme.border)
+                            .border(theme.border_hairline, theme.border)
                             .radius(theme.radius_sm),
                     ])
                     .text_align(TextAlign::Start)

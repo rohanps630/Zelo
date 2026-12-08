@@ -383,6 +383,27 @@ impl Color {
         self.a == 255
     }
 
+    /// Source-over alpha compositing: `self` painted over `background`.
+    #[must_use]
+    pub fn over(self, background: Self) -> Self {
+        let af = f32::from(self.a) / 255.0;
+        let ab = f32::from(background.a) / 255.0;
+        let ao = af + ab * (1.0 - af);
+        if ao <= 0.0 {
+            return Self::TRANSPARENT;
+        }
+        let channel = |front: u8, back: u8| -> u8 {
+            let blended = (f32::from(front) * af + f32::from(back) * ab * (1.0 - af)) / ao;
+            blended.round().clamp(0.0, 255.0) as u8
+        };
+        Self::rgba(
+            channel(self.r, background.r),
+            channel(self.g, background.g),
+            channel(self.b, background.b),
+            (ao * 255.0).round().clamp(0.0, 255.0) as u8,
+        )
+    }
+
     /// Computes WCAG 2.1 relative luminance in `[0.0, 1.0]`.
     #[must_use]
     pub fn relative_luminance(self) -> f32 {

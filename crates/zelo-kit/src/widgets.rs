@@ -17,13 +17,13 @@ pub mod stateful;
 pub mod tree;
 
 pub use advanced::{
-    ComboboxState, ContextMenuState, DrawerState, PopoverState, combobox, context_menu, drawer,
-    popover,
+    ComboboxState, ContextMenuState, DrawerState, PopoverState, combobox, combobox_styled,
+    context_menu, drawer, popover,
 };
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
     card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, select,
-    select_menu, tabs, toast,
+    select_menu, tabs, toast, toast_styled,
 };
 pub use controls::{
     ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
@@ -35,20 +35,25 @@ pub use data::{
 pub use menus::{MenuItem, menu, tooltip};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
-    number_input, range_slider,
+    number_input, number_input_styled, range_slider,
 };
 pub use tree::{TreeNode, TreeState, tree};
 
 use crate::{El, TextEdit, Theme};
 
 /// Text input widget backed by a [`TextEdit`].
+///
+/// Always renders unfocused (no focus ring can ever paint); prefer
+/// `edit.view_state(theme, cx.state_of_key(..))` in apps with a runtime.
 #[must_use]
 pub fn text_input(edit: &TextEdit, theme: &Theme) -> El {
-    edit.view(theme)
+    edit.view_focused(theme, false)
 }
 
 /// Multi-line textarea widget backed by a multi-line [`TextEdit`].
+///
+/// Always renders unfocused; see [`text_input`] for the stateful path.
 #[must_use]
 pub fn textarea(edit: &TextEdit, theme: &Theme) -> El {
-    edit.view(theme)
+    edit.view_focused(theme, false)
 }
