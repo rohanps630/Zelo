@@ -92,3 +92,6 @@
 - [x] `PaintCommand::Path` (`PathSegment`/`PathStyle`/`PathId`/`PathData`/`PathStore`) via `zeno` cached masks
 - [x] Expanded `IconKind`: Search, Plus, Minus, ChevronRight, ChevronUp, Info, Warning, Copy, Trash
 - [x] Inline rich text `TextSpan` (color/weight/underline) via Parley ranged styles
+- [x] Lean stateful widgets: Accordion/Collapsible, NumberInput, Drawer/Sheet, Popover, ContextMenu, Tree, Combobox, RangeSlider, ColorPicker
+- [x] `RenderResources` extracted from `CpuRenderer`; `Runtime<A, R: RenderBackend = CpuRenderer>` generic with zero breaking changes
+- [x] `Presenter` trait in `zelo-platform` with `SoftbufferPresenter` default

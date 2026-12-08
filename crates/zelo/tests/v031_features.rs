@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use zelo::app::{App, AppEvent, Cx, Runtime, Update, WorkerMessage};
+use zelo::cpu::{CpuRenderer, RenderBackend, RenderResources, SurfaceBuffer};
 use zelo::platform::{PlatformApp, PlatformEvent, PointerButton};
 use zelo::prelude::*;
 use zelo_harness::Agent;
@@ -123,6 +124,62 @@ fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn s
     });
     assert_eq!(runtime.app().context_menus, 1);
     Ok(())
+}
+
+/// A backend that only counts renders — proof the runtime is not hard-wired
+/// to the CPU rasterizer.
+#[derive(Debug)]
+struct CountingRenderer {
+    inner: CpuRenderer,
+    renders: u32,
+}
+
+impl zelo::paint::Renderer for CountingRenderer {
+    type Error = std::convert::Infallible;
+
+    fn render(
+        &mut self,
+        paint: &zelo::paint::PaintList<'_>,
+        dirty: &zelo::paint::DirtyRegions,
+        clear_color: Color,
+    ) -> Result<(), Self::Error> {
+        self.renders = self.renders.saturating_add(1);
+        self.inner.render(paint, dirty, clear_color)
+    }
+}
+
+impl RenderBackend for CountingRenderer {
+    fn new_surface(physical_width: u32, physical_height: u32) -> Self {
+        Self {
+            inner: CpuRenderer::new(physical_width, physical_height),
+            renders: 0,
+        }
+    }
+
+    fn resources(&mut self) -> &mut RenderResources {
+        self.inner.render_resources_mut()
+    }
+
+    fn surface(&self) -> &SurfaceBuffer {
+        self.inner.surface()
+    }
+
+    fn resize_surface(&mut self, physical_width: u32, physical_height: u32) {
+        self.inner.resize(physical_width, physical_height);
+    }
+}
+
+#[test]
+fn runtime_drives_a_custom_renderer_backend() {
+    let renderer = CountingRenderer::new_surface(320, 160);
+    let mut runtime =
+        Runtime::with_backend(ErgonomicsApp::default(), Size::new(320.0, 160.0), renderer);
+    runtime.frame(320, 160);
+    assert_eq!(runtime.renderer().renders, 1);
+    assert!(
+        runtime.renderer().surface().pixel_at(2, 2).is_some(),
+        "the custom backend presented real pixels"
+    );
 }
 
 #[test]

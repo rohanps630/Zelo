@@ -4,8 +4,8 @@ use zelo_core::{
     ActionId, Arena, EntityStore, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point,
     SemanticRole, Size, hit_interactive_key,
 };
-use zelo_cpu::{CpuRenderer, EngineMeasure};
-use zelo_paint::{DirtyRegions, PaintArena, Renderer, emit_arena};
+use zelo_cpu::{CpuRenderer, EngineMeasure, RenderBackend};
+use zelo_paint::{DirtyRegions, PaintArena, emit_arena};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::{Interaction, cursor_at};
@@ -25,7 +25,7 @@ pub const RESUME_DT: f32 = 1.0 / 120.0;
 /// `InputMutation`, layout flushes in `LayoutFlush`, and paint is strictly
 /// read-only. It also owns pointer interaction, so hover, press, and focus come
 /// from [`Cx::state_of`] instead of per-app bookkeeping.
-pub struct Runtime<A: App> {
+pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     app: A,
     pub(super) arena: Arena,
     entities: EntityStore,
@@ -33,7 +33,7 @@ pub struct Runtime<A: App> {
     pub(super) motion: MotionRegistry,
     layout: zelo_core::LayoutEngine,
     paint: PaintArena,
-    renderer: CpuRenderer,
+    renderer: R,
     clipboard: Clipboard,
     pub(super) cursor_icon: CursorIcon,
     pub(super) wakeups: WakeupQueue,
@@ -55,7 +55,7 @@ pub struct Runtime<A: App> {
     pub(super) last_error: Option<String>,
 }
 
-impl<A: App> std::fmt::Debug for Runtime<A> {
+impl<A: App, R: RenderBackend> std::fmt::Debug for Runtime<A, R> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Runtime")
             .field("nodes", &self.arena.len())
@@ -68,7 +68,8 @@ impl<A: App> std::fmt::Debug for Runtime<A> {
     }
 }
 
-impl<A: App> Runtime<A> {
+impl<A: App> Runtime<A, CpuRenderer> {
+    /// Default-backend constructor: the CPU rasterizer at the viewport size.
     #[must_use]
     pub fn new(app: A, viewport: Size) -> Self {
         let scale_factor = 1.0;
@@ -76,6 +77,15 @@ impl<A: App> Runtime<A> {
             (viewport.width * scale_factor).round().max(1.0) as u32,
             (viewport.height * scale_factor).round().max(1.0) as u32,
         );
+        Self::with_backend(app, viewport, renderer)
+    }
+}
+
+impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// Constructor for a caller-supplied backend instance.
+    #[must_use]
+    pub fn with_backend(app: A, viewport: Size, renderer: R) -> Self {
+        let scale_factor = 1.0;
         let mut runtime = Self {
             app,
             arena: Arena::new(),
@@ -225,7 +235,7 @@ impl<A: App> Runtime<A> {
     }
 
     #[must_use]
-    pub fn renderer(&self) -> &CpuRenderer {
+    pub fn renderer(&self) -> &R {
         &self.renderer
     }
 
@@ -377,8 +387,10 @@ impl<A: App> Runtime<A> {
         // Phase 2 — layout flush.
         self.enter_phase(FramePhase::LayoutFlush);
         if let Some(root) = self.root {
-            let mut measure =
-                EngineMeasure::new(self.renderer.text_engine_mut(), self.scale_factor);
+            let mut measure = EngineMeasure::new(
+                self.renderer.resources().text_engine_mut(),
+                self.scale_factor,
+            );
             let laid_out = self.layout.compute_with_measure(
                 &mut self.arena,
                 root,
@@ -394,7 +406,8 @@ impl<A: App> Runtime<A> {
             self.surface_valid = false;
             self.last_surface_size = (physical_width, physical_height);
         }
-        self.renderer.resize(physical_width, physical_height);
+        self.renderer
+            .resize_surface(physical_width, physical_height);
         // The paint list borrows the bump arena for its whole life, so everything
         // that touches the rest of the runtime is collected and replayed after it.
         let mut render_error = None;
@@ -410,7 +423,8 @@ impl<A: App> Runtime<A> {
                     self.renderer
                         .render(&list, &self.last_dirty, self.app.background())
                 {
-                    render_error = Some(format!("render: {error}"));
+                    let _ = error;
+                    render_error = Some("render failed".to_owned());
                 }
                 self.surface_valid = true;
             }
@@ -479,11 +493,11 @@ impl<A: App> Runtime<A> {
     }
 
     /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
-    pub(super) fn with_cx<R>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> R) -> R {
+    pub(super) fn with_cx<Out>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> Out) -> Out {
         let focused_label = self.focused_label();
         let focused_key = self.focused_key();
         let wakeup = self.wakeups.sender();
-        let (text, images, paths) = self.renderer.render_resources_mut();
+        let (text, images, paths) = self.renderer.resources().split_mut();
         let mut cx = Cx {
             arena: &mut self.arena,
             entities: &mut self.entities,

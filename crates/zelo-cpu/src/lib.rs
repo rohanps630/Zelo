@@ -3,6 +3,7 @@
 pub mod gradient;
 pub mod image;
 pub mod path;
+pub mod resources;
 mod shadow;
 mod shapes;
 mod surface;
@@ -19,10 +20,11 @@ use zelo_paint::{DirtyRegions, PaintCommand, PaintList, Renderer};
 
 use crate::gradient::draw_linear_gradient;
 use crate::image::{decode_png, draw_image};
-use crate::path::{PathMaskCache, draw_path};
+use crate::path::draw_path;
 use crate::shadow::draw_box_shadow;
 use crate::shapes::{draw_icon, draw_rounded_rect};
 
+pub use resources::{RenderBackend, RenderResources};
 pub use surface::SurfaceBuffer;
 pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1};
 pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
@@ -31,10 +33,7 @@ pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
 #[derive(Debug)]
 pub struct CpuRenderer {
     surface: SurfaceBuffer,
-    text: TextEngine,
-    images: ImageStore,
-    paths: PathStore,
-    path_masks: PathMaskCache,
+    resources: RenderResources,
     /// Reused clip stack, so a frame never allocates one per render.
     clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
     /// Reused transform stack for the same reason.
@@ -46,10 +45,7 @@ impl CpuRenderer {
     pub fn new(physical_width: u32, physical_height: u32) -> Self {
         Self {
             surface: SurfaceBuffer::new(physical_width, physical_height),
-            text: TextEngine::new(),
-            images: ImageStore::new(),
-            paths: PathStore::new(),
-            path_masks: PathMaskCache::new(),
+            resources: RenderResources::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
         }
@@ -57,12 +53,12 @@ impl CpuRenderer {
 
     #[must_use]
     pub fn images(&self) -> &ImageStore {
-        &self.images
+        self.resources.images()
     }
 
     #[must_use]
     pub fn images_mut(&mut self) -> &mut ImageStore {
-        &mut self.images
+        self.resources.images_mut()
     }
 
     /// Uploads raw RGBA8 pixels into the renderer's texture store.
@@ -72,13 +68,16 @@ impl CpuRenderer {
         height: u32,
         pixels: impl Into<Arc<[u8]>>,
     ) -> Option<ImageId> {
-        self.images.insert_rgba(width, height, pixels)
+        self.resources
+            .images_mut()
+            .insert_rgba(width, height, pixels)
     }
 
     /// Decodes a PNG byte slice and uploads it into the renderer's texture store.
     pub fn insert_image_png(&mut self, bytes: &[u8]) -> Result<ImageId, String> {
         let (width, height, rgba) = decode_png(bytes)?;
-        self.images
+        self.resources
+            .images_mut()
             .insert_rgba(width, height, rgba)
             .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
     }
@@ -103,45 +102,50 @@ impl CpuRenderer {
 
     #[must_use]
     pub fn text_engine(&self) -> &TextEngine {
-        &self.text
+        self.resources.text_engine()
     }
 
     #[must_use]
     pub fn text_engine_mut(&mut self) -> &mut TextEngine {
-        &mut self.text
+        self.resources.text_engine_mut()
     }
 
     /// Disjoint mutable access to both the text engine and image store.
     #[must_use]
     pub fn text_and_images_mut(&mut self) -> (&mut TextEngine, &mut ImageStore) {
-        (&mut self.text, &mut self.images)
+        self.resources.text_and_images_mut()
     }
 
     /// Disjoint mutable access to the text engine, image store, and path store.
     #[must_use]
-    pub fn render_resources_mut(&mut self) -> (&mut TextEngine, &mut ImageStore, &mut PathStore) {
-        (&mut self.text, &mut self.images, &mut self.paths)
+    pub fn render_resources_mut(&mut self) -> &mut RenderResources {
+        &mut self.resources
+    }
+
+    #[must_use]
+    pub fn resources(&self) -> &RenderResources {
+        &self.resources
     }
 
     #[must_use]
     pub fn paths(&self) -> &PathStore {
-        &self.paths
+        self.resources.paths()
     }
 
     #[must_use]
     pub fn paths_mut(&mut self) -> &mut PathStore {
-        &mut self.paths
+        self.resources.paths_mut()
     }
 
     /// Uploads a vector path into the renderer's path store.
     pub fn insert_path(&mut self, data: PathData) -> Option<PathId> {
-        self.paths.insert(data)
+        self.resources.paths_mut().insert(data)
     }
 
     /// Number of cached path masks (one per path and device scale).
     #[must_use]
     pub fn cached_path_masks(&self) -> usize {
-        self.path_masks.len()
+        self.resources.cached_path_masks()
     }
 
     fn clear_region(&mut self, clip: [u32; 4], color: Color) {
@@ -278,16 +282,10 @@ impl Renderer for CpuRenderer {
                     );
                 }
                 PaintCommand::Path { origin, path } => {
-                    if let Some(data) = self.paths.get(path) {
+                    let (paths, masks) = self.resources.path_and_masks_mut();
+                    if let Some(data) = paths.get(path) {
                         let translated = Point::new(origin.x + offset.x, origin.y + offset.y);
-                        draw_path(
-                            &mut self.surface,
-                            &mut self.path_masks,
-                            translated,
-                            path,
-                            data,
-                            draw_ctx,
-                        );
+                        draw_path(&mut self.surface, masks, translated, path, data, draw_ctx);
                     }
                 }
                 PaintCommand::TextRun {
@@ -317,7 +315,11 @@ impl Renderer for CpuRenderer {
                         selection,
                         spans,
                     };
-                    self.text.draw_text_run(&mut self.surface, &draw, draw_ctx);
+                    self.resources.text_engine_mut().draw_text_run(
+                        &mut self.surface,
+                        &draw,
+                        draw_ctx,
+                    );
                 }
                 PaintCommand::PushClip { rect, radius } => {
                     let rx0 = (rect.x + offset.x) * scale;
@@ -370,7 +372,7 @@ impl Renderer for CpuRenderer {
                     image,
                     fit,
                 } => {
-                    if let Some(data) = self.images.get(image).cloned() {
+                    if let Some(data) = self.resources.images().get(image).cloned() {
                         let translated = Rect::new(
                             rect.x + offset.x,
                             rect.y + offset.y,

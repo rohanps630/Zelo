@@ -1,0 +1,136 @@
+//! Renderer-owned resources shared by every backend face: the text engine,
+//! image store, path store, and path-mask cache.
+//!
+//! Extracting them from `CpuRenderer` lets the runtime own the seam: a
+//! swappable renderer borrows the same resources instead of carrying its own
+//! copies, so text shaping, textures, and path masks survive a backend swap.
+
+use zelo_core::{ImageStore, PathStore};
+
+use crate::path::PathMaskCache;
+use crate::text::TextEngine;
+
+/// All renderer-owned resource stores, in one swappable bundle.
+#[derive(Debug)]
+pub struct RenderResources {
+    text: TextEngine,
+    images: ImageStore,
+    paths: PathStore,
+    path_masks: PathMaskCache,
+}
+
+impl Default for RenderResources {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RenderResources {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            text: TextEngine::new(),
+            images: ImageStore::new(),
+            paths: PathStore::new(),
+            path_masks: PathMaskCache::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn text_engine(&self) -> &TextEngine {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn text_engine_mut(&mut self) -> &mut TextEngine {
+        &mut self.text
+    }
+
+    #[must_use]
+    pub fn images(&self) -> &ImageStore {
+        &self.images
+    }
+
+    #[must_use]
+    pub fn images_mut(&mut self) -> &mut ImageStore {
+        &mut self.images
+    }
+
+    #[must_use]
+    pub fn paths(&self) -> &PathStore {
+        &self.paths
+    }
+
+    #[must_use]
+    pub fn paths_mut(&mut self) -> &mut PathStore {
+        &mut self.paths
+    }
+
+    #[must_use]
+    pub fn path_masks_mut(&mut self) -> &mut PathMaskCache {
+        &mut self.path_masks
+    }
+
+    /// Number of cached path masks (one per path and device scale).
+    #[must_use]
+    pub fn cached_path_masks(&self) -> usize {
+        self.path_masks.len()
+    }
+
+    /// Disjoint access to the path store and its mask cache (drawing reads one
+    /// while rasterizing into the other).
+    #[must_use]
+    pub fn path_and_masks_mut(&mut self) -> (&PathStore, &mut PathMaskCache) {
+        (&self.paths, &mut self.path_masks)
+    }
+
+    /// Disjoint mutable access to the text engine and image store.
+    #[must_use]
+    pub fn text_and_images_mut(&mut self) -> (&mut TextEngine, &mut ImageStore) {
+        (&mut self.text, &mut self.images)
+    }
+
+    /// Disjoint mutable access to every store a frame touches.
+    #[must_use]
+    pub fn split_mut(&mut self) -> (&mut TextEngine, &mut ImageStore, &mut PathStore) {
+        (&mut self.text, &mut self.images, &mut self.paths)
+    }
+}
+
+/// A renderer the runtime can drive: the paint trait plus the resource and
+/// surface access the frame loop needs. `CpuRenderer` is the default backend;
+/// a GPU backend implements this instead of being hard-wired into `Runtime`.
+pub trait RenderBackend: zelo_paint::Renderer {
+    fn new_surface(physical_width: u32, physical_height: u32) -> Self
+    where
+        Self: Sized;
+    fn resources(&mut self) -> &mut RenderResources;
+    fn surface(&self) -> &crate::SurfaceBuffer;
+    fn resize_surface(&mut self, physical_width: u32, physical_height: u32);
+    /// Clip/transform scratch capacities, for allocation assertions.
+    fn scratch_capacity(&self) -> (usize, usize) {
+        (0, 0)
+    }
+}
+
+impl RenderBackend for crate::CpuRenderer {
+    fn new_surface(physical_width: u32, physical_height: u32) -> Self {
+        Self::new(physical_width, physical_height)
+    }
+
+    fn resources(&mut self) -> &mut RenderResources {
+        self.render_resources_mut()
+    }
+
+    fn surface(&self) -> &crate::SurfaceBuffer {
+        Self::surface(self)
+    }
+
+    fn resize_surface(&mut self, physical_width: u32, physical_height: u32) {
+        Self::resize(self, physical_width, physical_height)
+    }
+
+    fn scratch_capacity(&self) -> (usize, usize) {
+        Self::scratch_capacity(self)
+    }
+}

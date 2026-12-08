@@ -148,7 +148,7 @@ pub fn centered_row() -> El {
 
 /// Runs `app` in a native window, owning the whole Zelo stack.
 pub fn run<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformError> {
-    let runtime = Runtime::new(app, options.size);
+    let runtime: Runtime<A> = Runtime::new(app, options.size);
     run_winit_app(options, runtime)
 }
 

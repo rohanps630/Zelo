@@ -23,6 +23,15 @@ text, and nine new built-in icons. The workspace version moves from `0.3.1` to
   `El::span(..)`; underlines paint as blended runs under the styled glyphs.
 - `zelo-paint` emission moved to its own module (`emit.rs`) to hold the LOC
   ratchet as the command set grows.
+- Lean stateful widgets in `zelo-kit`: `Accordion`/`Collapsible`, `NumberInput`,
+  `Drawer` (sheet), `Popover`, `ContextMenu`, `Tree`, `Combobox`, `RangeSlider`,
+  and an HSV `ColorPicker` — each a small app-owned state struct plus a view
+  function, announcing expanded/numeric/checked state to assistive technology.
+- Swappable renderer seam: `RenderResources { text, images, paths }` extracted
+  out of `CpuRenderer`, and `Runtime<A, R: RenderBackend = CpuRenderer>` is
+  generic over the backend with zero breaking changes for existing apps.
+- `Presenter` trait in `zelo-platform` (`SoftbufferPresenter` default) owns
+  window presentation behind a narrow resize/present surface.
 
 ## 0.3.1
 

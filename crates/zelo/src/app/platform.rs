@@ -6,9 +6,10 @@ use accesskit::ActionRequest;
 
 use super::{App, AppEvent, Runtime, Update};
 use zelo_core::{Arena, KeyChord, NodeId, Rect, SemanticRole, caret_rect};
+use zelo_cpu::RenderBackend;
 use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent, WakeCallback};
 
-impl<A: App> PlatformApp for Runtime<A> {
+impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     fn set_waker(&mut self, waker: WakeCallback) {
         self.wakeups.set_waker(waker);
     }

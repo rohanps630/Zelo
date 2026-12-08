@@ -13,6 +13,7 @@ use zelo_core::{
 };
 
 use super::{App, AppEvent, Runtime, Update};
+use zelo_cpu::RenderBackend;
 
 /// Scope that traps `Tab`: the first visible dialog, else the view root.
 ///
@@ -58,7 +59,7 @@ pub(super) fn activation_target(arena: &Arena, chord: KeyChord) -> Option<NodeId
     (node.visible && !node.disabled && node.role != SemanticRole::TextInput).then_some(focused)
 }
 
-impl<A: App> Runtime<A> {
+impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Handles a key press or release, including keymap, focus traversal, and activation.
     ///
     /// App-bound keymap chords run first so shortcuts like `Ctrl+Tab` always

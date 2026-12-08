@@ -7,11 +7,20 @@
 //! `Menu`, each rendering hover, press, focus, and disabled states from an
 //! `InteractionState`.
 
+pub mod advanced;
+pub mod color;
 pub mod containers;
 pub mod controls;
 pub mod data;
 pub mod menus;
+pub mod stateful;
+pub mod tree;
 
+pub use advanced::{
+    ComboboxState, ContextMenuState, DrawerState, PopoverState, combobox, context_menu, drawer,
+    popover,
+};
+pub use color::{ColorPickerState, color_picker};
 pub use containers::{
     card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, select,
     select_menu, tabs, toast,
@@ -24,6 +33,11 @@ pub use data::{
     split_pane, table,
 };
 pub use menus::{MenuItem, menu, tooltip};
+pub use stateful::{
+    AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
+    number_input, range_slider,
+};
+pub use tree::{TreeNode, TreeState, tree};
 
 use crate::{El, TextEdit, Theme};
 

@@ -4,6 +4,7 @@ pub mod access;
 pub mod clipboard;
 pub mod dialogs;
 pub mod input_map;
+pub mod presenter;
 pub mod winit_backend;
 
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 pub use access::AccessBridge;
 pub use clipboard::Clipboard;
 pub use dialogs::{open_file_dialog, save_file_dialog};
+pub use presenter::{Presenter, SoftbufferPresenter};
 pub use winit_backend::run_winit_app;
 pub use zelo_core::{Key, Modifiers};
 

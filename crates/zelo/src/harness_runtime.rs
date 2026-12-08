@@ -1,13 +1,13 @@
 //! Bridges the ergonomic runtime onto the headless agent driver.
 
 use zelo_core::{Arena, Key, KeyChord, Modifiers, Point, Size};
-use zelo_cpu::SurfaceBuffer;
+use zelo_cpu::{RenderBackend, SurfaceBuffer};
 use zelo_harness::HarnessTarget;
 use zelo_platform::PointerButton;
 
 use crate::app::{App, AppEvent, RESUME_DT, Runtime};
 
-impl<A: App> HarnessTarget for Runtime<A> {
+impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
     fn pointer_move(&mut self, position: Point) {
         let _ = self.send(AppEvent::PointerMoved(position));
     }

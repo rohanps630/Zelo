@@ -8,6 +8,7 @@
 use std::time::{Duration, Instant};
 
 use super::{App, Runtime, WorkerMessage};
+use zelo_cpu::RenderBackend;
 
 #[derive(Debug)]
 struct Timer {
@@ -93,7 +94,7 @@ impl TimerQueue {
     }
 }
 
-impl<A: App> Runtime<A> {
+impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Advances scheduled timers by `dt` and delivers every message that fired.
     ///
     /// Headless runs use fixed increments so a delayed message is deterministic;
