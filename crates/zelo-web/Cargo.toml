@@ -11,7 +11,9 @@ description = "Opt-in WebAssembly `<canvas>` backend for Zelo: the CPU rasterize
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["catalog"]
+# No default features: consumers mounting their own app via `mount` must not
+# link the demo catalog. The browser demo opts in with `--features catalog`.
+default = []
 catalog = ["zelo/catalog"]
 
 [lints]

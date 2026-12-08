@@ -40,9 +40,10 @@ wildcards = "deny"
 highlight = "all"
 deny = []
 
-# Two splits are forced by the Apple/parley stack, not chosen here; both are
-# commented in the workspace `Cargo.toml`. Anything else that duplicates fails
-# the check.
+# Duplicates come in three forced families, not chosen here; the `skrifa`
+# split is commented in the workspace `Cargo.toml`. `multiple-versions` is
+# "warn" (above), so any *new* duplicate surfaces as a warning naming the
+# crates — review the list at release time and record justified splits here.
 skip = [
     # `parley` 0.9 shapes with `skrifa` 0.42, while `zelo-cpu` rasterizes
     # outlines through the 0.49 API that does not exist in 0.42.
@@ -55,6 +56,9 @@ skip = [
     { name = "objc2-foundation", version = "=0.2.2" },
     { name = "block2", version = "=0.5.1" },
     { name = "bitflags", version = "=1.3.2" },
+    # `zelo-cpu`/`zelo-harness` pin `png` 0.17 for encode/decode; `arboard`
+    # pulls `image` -> `png` 0.18 transitively for clipboard images.
+    { name = "png", version = "=0.18.1" },
 ]
 
 [sources]

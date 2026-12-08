@@ -56,8 +56,8 @@ impl WakeupSender {
         self.wake();
     }
 
-    /// Number of messages dropped because the queue hit
-    /// [`MAX_PENDING_MESSAGES`] (a chatty-worker smoke alarm).
+    /// Number of messages dropped because the queue hit its cap
+    /// (`MAX_PENDING_MESSAGES`, a chatty-worker smoke alarm).
     #[must_use]
     pub fn dropped(&self) -> usize {
         self.shared

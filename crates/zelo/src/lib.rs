@@ -25,6 +25,8 @@ pub use catalog::Catalog;
 #[deprecated(note = "renamed to Catalog in v0.3.0")]
 pub use catalog::Catalog as Gallery;
 
+/// Re-exports for application code: core types, the widget suite, paint and
+/// platform seams, so `use zelo::prelude::*;` is all a typical app needs.
 pub mod prelude {
     pub use crate::app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
     pub use zelo_core::{
@@ -40,13 +42,15 @@ pub mod prelude {
     };
     pub use zelo_cpu::{RenderBackend, RenderResources};
     pub use zelo_kit::{
-        AccordionState, CollapsibleState, ColorPickerState, ComboboxState, ContextMenuState,
-        DrawerState, El, NumberInputState, OverlayHost, OverlayKind, PopoverState,
-        RangeSliderState, ScrollState, ScrollThumbMetrics, SortOrder, SplitOrientation, SplitState,
-        Style, TableColumn, TableState, TextEdit, Theme, TreeNode, TreeState, VirtualList,
-        accordion, button, col, collapsible, color_picker, combobox, context_menu, drawer, grid,
-        image, number_input, popover, range_slider, row, scrollbar_interactive, split_pane, table,
-        text, text_input, textarea, tree,
+        AccordionState, ButtonVariant, CollapsibleState, ColorPickerState, ComboboxState,
+        ContextMenuState, DrawerState, El, InteractionState, MenuItem, NumberInputState,
+        OverlayHost, OverlayKind, PopoverState, RangeSliderState, ScrollState, ScrollThumbMetrics,
+        SortOrder, SplitOrientation, SplitState, Style, TableColumn, TableState, TextEdit, Theme,
+        TreeNode, TreeState, VirtualList, accordion, badge, button, button_styled, card, checkbox,
+        col, collapsible, color_picker, combobox, context_menu, dialog, divider, divider_vertical,
+        drawer, grid, image, number_input, popover, progress, radio, range_slider, row,
+        scroll_view, scroll_view_stateful, scrollbar_interactive, select, select_menu, slider,
+        split_pane, switch, table, tabs, text, text_input, textarea, toast, toggle, tooltip, tree,
     };
     pub use zelo_paint::{
         DirtyRegions, PaintArena, PaintCommand, PaintList, Renderer, TextRunSpec, emit_arena,

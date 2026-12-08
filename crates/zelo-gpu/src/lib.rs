@@ -1,4 +1,5 @@
 //! Opt-in `wgpu` backend for Zelo's `PaintIR`.
+
 //!
 //! Shape commands (`RoundedRect`, `LinearGradient`, `BoxShadow`) shade in
 //! WGSL from the same signed-distance math as the CPU rasterizer; text, path,

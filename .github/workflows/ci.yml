@@ -29,22 +29,9 @@ jobs:
 
       - name: Crate DAG and zero-fork policy
         shell: bash
-        run: |
-          set -euo pipefail
-          if grep -rn '\[patch\.crates-io\]' Cargo.toml crates/; then
-            echo "::error::[patch.crates-io] is forbidden; Zelo stays clean on crates.io"
-            exit 1
-          fi
-          for manifest in crates/zelo-core/Cargo.toml crates/zelo-paint/Cargo.toml; do
-            if grep -En '(winit|softbuffer|wgpu|zelo-cpu|zelo-platform|zelo-kit|zelo-harness)' "$manifest"; then
-              echo "::error file=$manifest::$manifest references a forbidden dependency"
-              exit 1
-            fi
-          done
-          if grep -En '(winit|zelo-platform)' crates/zelo-harness/Cargo.toml; then
-            echo '::error::crates/zelo-harness/Cargo.toml must stay headless'
-            exit 1
-          fi
+        # One tracked checker shared with `./run boundaries`: resolved
+        # dependency graph vs REPO_MAP forbidden lists for every crate.
+        run: python3 scripts/check_boundaries.py
 
       - name: Per-file LOC ratchet
         shell: bash

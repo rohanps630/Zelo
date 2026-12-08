@@ -1,109 +1,112 @@
 {
-  "project": "zelo",
-  "version": "0.6.0",
-  "msrv": "1.88",
-  "edition": "2024",
-  "architecture": "ARCHITECTURE.md",
-  "roadmap": "docs/ROADMAP.md",
-  "changelog": "CHANGELOG.md",
-  "dependency_policy": "deny.toml",
-  "verify_commands": [
-    "./run check",
-    "./run fmt",
-    "cargo run --release -p zelo-cli -- bench --json",
-    "cargo doc --workspace --no-deps"
-  ],
-  "crates": {
-    "zelo-core": {
-      "path": "crates/zelo-core",
-      "role": "Retained arena, NodeKey identity, DirtyFlags, FramePhase, springs, reactivity, incremental layout, semantic roles and accessibility state, shared hit-test/focus helpers, TextMeasure/TextHitTest seams",
-      "forbidden_deps": [
-        "winit",
-        "softbuffer",
-        "wgpu",
-        "zelo-cpu",
-        "zelo-platform",
-        "zelo-kit",
-        "zelo-harness"
-      ]
-    },
-    "zelo-paint": {
-      "path": "crates/zelo-paint",
-      "role": "Bump-allocated PaintIR, physical-pixel snapping, analytic BoxShadow commands, rounded clips, DirtyRegions, Renderer trait, AccessKit tree sync with roles and state",
-      "forbidden_deps": [
-        "winit",
-        "softbuffer",
-        "wgpu",
-        "zelo-cpu",
-        "zelo-platform",
-        "zelo-kit",
-        "zelo-harness"
-      ]
-    },
-    "zelo-cpu": {
-      "path": "crates/zelo-cpu",
-      "role": "Dirty-rect clipped CPU rasterizer, weight-aware glyph atlas (skrifa->zeno) with Parley cluster hit-testing, analytic elevation shadows, rounded clip coverage, softbuffer presenter",
-      "forbidden_deps": [
-        "wgpu",
-        "zelo-kit"
-      ]
-    },
-    "zelo-platform": {
-      "path": "crates/zelo-platform",
-      "role": "Narrow PlatformWindow trait, PlatformApp callbacks (IME anchor area, AccessKit actions), isolated OS/winit adapters",
-      "forbidden_deps": [
-        "zelo-kit",
-        "zelo-harness"
-      ]
-    },
-    "zelo-harness": {
-      "path": "crates/zelo-harness",
-      "role": "Virtual-clock HeadlessSession, scripted Agent, geometry/contrast invariant checks, JSON semantic dump, PNG export",
-      "forbidden_deps": [
-        "winit",
-        "zelo-platform"
-      ]
-    },
-    "zelo-kit": {
-      "path": "crates/zelo-kit",
-      "role": "Chained El builder, Theme design tokens (colors, spacing, type, radius, control borders), interaction states, overlays, virtual lists, ScrollState, pointer-aware text editing, widget suite",
-      "forbidden_deps": [
-        "winit",
-        "softbuffer"
-      ]
-    },
-    "zelo": {
-      "path": "crates/zelo",
-      "role": "Public facade, App/Runtime loop owning key-based hover/press/focus and keyboard navigation, prelude, opt-in catalog and harness features",
-      "features": {
-        "default": [],
-        "catalog": [],
-        "gpu": [
-          "dep:zelo-gpu"
-        ],
-        "harness": [
-          "dep:zelo-harness"
-        ]
-      },
-      "forbidden_deps": []
-    },
-    "zelo-web": {
-      "path": "crates/zelo-web",
-      "role": "Opt-in WebAssembly canvas backend: Canvas2D dirty-rect presenter over CpuRenderer, bundled OFL font, DOM input bridge, rAF-gated loop",
-      "forbidden_deps": [
-        "winit",
-        "zelo-platform"
-      ]
-    },
-    "zelo-gpu": {
-      "path": "crates/zelo-gpu",
-      "role": "Opt-in wgpu GPU backend: WGSL SDF paint shaders, cached-mask text/path/icons, surface presenter, mirrored CPU readback",
-      "forbidden_deps": []
-    },
-    "zelo-cli": {
-      "path": "crates/zelo-cli",
-      "role": "Real-catalog sweep check with PNG export and AccessKit audit, doctor diagnostics, bench report",
-      "forbidden_deps": []
-    }
+ "project": "zelo",
+ "version": "0.6.0",
+ "msrv": "1.88",
+ "edition": "2024",
+ "architecture": "ARCHITECTURE.md",
+ "roadmap": "docs/ROADMAP.md",
+ "changelog": "CHANGELOG.md",
+ "dependency_policy": "deny.toml",
+ "verify_commands": [
+  "./run check",
+  "./run fmt",
+  "cargo run --release -p zelo-cli -- bench --json",
+  "cargo doc --workspace --no-deps"
+ ],
+ "crates": {
+  "zelo-core": {
+   "path": "crates/zelo-core",
+   "role": "Retained arena, NodeKey identity, DirtyFlags, FramePhase, springs, reactivity, incremental layout, semantic roles and accessibility state, shared hit-test/focus helpers, TextMeasure/TextHitTest seams",
+   "forbidden_deps": [
+    "winit",
+    "softbuffer",
+    "wgpu",
+    "zelo-cpu",
+    "zelo-platform",
+    "zelo-kit",
+    "zelo-harness"
+   ]
+  },
+  "zelo-paint": {
+   "path": "crates/zelo-paint",
+   "role": "Bump-allocated PaintIR, physical-pixel snapping, analytic BoxShadow commands, rounded clips, DirtyRegions, Renderer trait, AccessKit tree sync with roles and state",
+   "forbidden_deps": [
+    "winit",
+    "softbuffer",
+    "wgpu",
+    "zelo-cpu",
+    "zelo-platform",
+    "zelo-kit",
+    "zelo-harness"
+   ]
+  },
+  "zelo-cpu": {
+   "path": "crates/zelo-cpu",
+   "role": "Dirty-rect clipped CPU rasterizer, weight-aware glyph atlas (skrifa->zeno) with Parley cluster hit-testing, analytic elevation shadows, rounded clip coverage",
+   "forbidden_deps": [
+    "wgpu",
+    "zelo-kit"
+   ]
+  },
+  "zelo-platform": {
+   "path": "crates/zelo-platform",
+   "role": "Narrow PlatformWindow trait, PlatformApp callbacks (IME anchor area, AccessKit actions), isolated OS/winit adapters",
+   "forbidden_deps": [
+    "zelo-kit",
+    "zelo-harness"
+   ]
+  },
+  "zelo-harness": {
+   "path": "crates/zelo-harness",
+   "role": "Virtual-clock HeadlessSession, scripted Agent, geometry/contrast invariant checks, JSON semantic dump, PNG export",
+   "forbidden_deps": [
+    "winit",
+    "zelo-platform"
+   ]
+  },
+  "zelo-kit": {
+   "path": "crates/zelo-kit",
+   "role": "Chained El builder, Theme design tokens (colors, spacing, type, radius, control borders), interaction states, overlays, virtual lists, ScrollState, pointer-aware text editing, widget suite",
+   "forbidden_deps": [
+    "winit",
+    "softbuffer"
+   ]
+  },
+  "zelo": {
+   "path": "crates/zelo",
+   "role": "Public facade, App/Runtime loop owning key-based hover/press/focus and keyboard navigation, prelude, opt-in catalog and harness features",
+   "features": {
+    "default": [],
+    "catalog": [],
+    "gpu": [
+     "dep:zelo-gpu"
+    ],
+    "harness": [
+     "dep:zelo-harness"
+    ],
+    "menu-bar": [
+     "zelo-platform/menu-bar"
+    ]
+   },
+   "forbidden_deps": []
+  },
+  "zelo-web": {
+   "path": "crates/zelo-web",
+   "role": "Opt-in WebAssembly canvas backend: Canvas2D dirty-rect presenter over CpuRenderer, bundled OFL font, DOM input bridge, rAF-gated loop",
+   "forbidden_deps": [
+    "winit",
+    "zelo-platform"
+   ]
+  },
+  "zelo-gpu": {
+   "path": "crates/zelo-gpu",
+   "role": "Opt-in wgpu GPU backend: WGSL SDF paint shaders, cached-mask text/path/icons, surface presenter, mirrored CPU readback",
+   "forbidden_deps": []
+  },
+  "zelo-cli": {
+   "path": "crates/zelo-cli",
+   "role": "Real-catalog sweep check with PNG export and AccessKit audit, doctor diagnostics, bench report",
+   "forbidden_deps": []
   }
+ }
 }

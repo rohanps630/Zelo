@@ -14,9 +14,9 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-core` | Generational `Arena` (`NodeId`, `NodeKey`), 3-bit `DirtyFlags`, phase-locked `FramePhase`, scoped subscriptions, incremental `taffy` layout, springs, hit-testing, focus traversal, semantic roles. No OS or rendering dependencies. |
 | `zelo-paint` | Bump-allocated `PaintIR`, paint-only pixel snapping, rounded clips, `DirtyRegions`, the `Renderer` trait, and the `AccessKit` tree sync. No backend dependencies. |
 | `zelo-cpu` | Dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas (`skrifa` → `zeno`), analytic shadows, rounded clip coverage, `softbuffer` presenter. |
-| `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`). |
+| `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`, opt-in native menu bar — attaches on macOS only; Windows currently needs an `unsafe` muda call this workspace denies). |
 | `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
-| `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 16-widget suite. |
+| `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 30+ widget suite. |
 | `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
 | `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
 | `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge. Never compiled into desktop builds. |
@@ -54,6 +54,11 @@ zelo = { version = "0.6.0", features = ["catalog", "harness"] }
 
 ## A minimal app
 
+The canonical shape — `El::action` routes pointer, keyboard, and
+assistive-technology activation to `App::on_action` exactly once, and
+styling comes from `Theme` tokens (`crates/zelo/examples/counter.rs`,
+compiled by CI):
+
 ```rust
 use std::process::ExitCode;
 
@@ -61,65 +66,64 @@ use zelo::app::{App, AppEvent, Cx, Update, run};
 use zelo::platform::WindowOptions;
 use zelo::prelude::*;
 
-/// Action registered once in `init` for the primary-`R` shortcut.
-const RESET: ActionId = ActionId::new("hello.reset");
+/// Increment action, routed to [`Counter::on_action`] by pointer, keyboard,
+/// and assistive-technology activation alike (exactly once per activation).
+const ADD: ActionId = ActionId::new("counter.add");
 
 struct Counter {
     clicks: u32,
 }
 
 impl App for Counter {
-    fn init(&mut self, cx: &mut Cx<'_>) {
-        cx.keymap.bind(None, KeyChord::primary(Key::Character('r')), RESET);
-    }
-
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
-        let state = cx.state_of("Add one");
-        let fill = if state.is_hovered() {
-            Color::rgb(52, 118, 232)
+        let theme = Theme::dark();
+        let state = cx.state_of_key(NodeKey::path(&["counter", "add"]));
+        let fill = if state.is_pressed() {
+            theme.accent_active
+        } else if state.is_hovered() {
+            theme.accent_hover
         } else {
-            Color::rgb(32, 92, 200)
+            theme.accent
         };
-        col().p(24.0).gap(12.0).children([
-            text(format!("Clicked {} times", self.clicks)).font_size(18.0),
-            button("Add one").w(120.0).h(36.0).bg(fill).fg(Color::WHITE),
-        ])
+        col()
+            .key("counter")
+            .p(theme.space_2xl)
+            .gap(theme.space_md)
+            .bg(theme.bg)
+            .children([
+                text(format!("Clicked {} times", self.clicks))
+                    .font_size(theme.font_lg)
+                    .fg(theme.text),
+                button("Add one")
+                    .key("add")
+                    .action(ADD)
+                    .w(120.0)
+                    .h(36.0)
+                    .bg(fill)
+                    .fg(theme.accent_text),
+            ])
     }
 
-    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        match event {
-            AppEvent::PointerDown { position, .. } => {
-                let Some((_, node)) = cx.hit_key(position) else {
-                    cx.focus_node(None);
-                    return Update::None;
-                };
-                cx.focus_node(Some(node));
-                if cx.arena.get(node).and_then(|n| n.label.as_deref()) != Some("Add one") {
-                    return Update::None;
-                }
-                self.clicks = self.clicks.saturating_add(1);
-                Update::Rebuild
-            }
-            // Enter, Space, and AccessKit all arrive as one activation.
-            AppEvent::Activate { label: Some(label), .. } if label == "Add one" => {
-                self.clicks = self.clicks.saturating_add(1);
-                Update::Rebuild
-            }
-            _ => Update::None,
-        }
+    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        Update::None
     }
 
     fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
-        if action != RESET {
+        if action != ADD {
             return Update::None;
         }
-        self.clicks = 0;
+        self.clicks = self.clicks.saturating_add(1);
         Update::Rebuild
+    }
+
+    fn background(&self) -> Color {
+        Theme::dark().bg
     }
 }
 
 fn main() -> ExitCode {
     let options = WindowOptions {
+        menu_bar: None,
         title: "Zelo — Counter".to_owned(),
         size: Size::new(420.0, 220.0),
     };
@@ -141,8 +145,9 @@ fn main() -> ExitCode {
   `Cx::hit_key`, and `Cx::hit_label`.
 - `Tab`/`Shift+Tab` traverse focus inside the runtime, trapping it in an open `Dialog` and
   skipping invisible or disabled nodes. `Enter`/`Space` on the focused control and
-  AccessKit `Click` requests run the same activation path, dispatched as
-  `AppEvent::Activate { node, key, label }`, which is ignored for a disabled control.
+  AccessKit `Click` requests run the same activation path: a node with `.action(..)`
+  dispatches `App::on_action` only; any other keyed node dispatches
+  `AppEvent::Activate { node, key, label }`. Disabled controls activate on no path.
 - `El::disabled(true)` removes a control from hover, press, focus, pointer dispatch, key
   activation, and AccessKit activation.
 - The semantic tree carries real roles (`CheckBox`, `RadioButton`, `Switch`, `Slider`,

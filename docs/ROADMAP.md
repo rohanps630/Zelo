@@ -80,7 +80,7 @@
 ## Phase 10 — v0.3.1 Ergonomics, Timers & Animation
 - [x] `El::action(ActionId)` declarative typed routing to `App::on_action`
 - [x] Overlay focus restoration to the trigger `NodeKey` on close (Dialog/Menu/Select)
-- [x] `ScrollState::scroll_into_view` + `VirtualList::scroll_into_view`, applied on keyboard `Tab`
+- [x] `ScrollState::scroll_into_view` + `VirtualList::scroll_into_view`; `Cx::scroll_focused_into_view` follows Tab focus in the app's `view` (the catalog applies it; the runtime itself does not scroll on Tab)
 - [x] Zero-idle-CPU timers: `Cx::after`, `PlatformApp::next_timer_deadline` → `WaitUntil`, deterministic `Runtime::advance_timers`
 - [x] OS events: `ThemeChanged`, `FileDropped`, right-click `ContextMenu`
 - [x] Single-line `TextEdit` horizontal scrolling keeps the caret visible

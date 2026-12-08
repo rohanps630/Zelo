@@ -70,7 +70,12 @@ pub enum PlatformError {
 pub struct WindowOptions {
     pub title: String,
     pub size: Size,
-    /// Native menu bar to install (requires the `menu-bar` feature to appear).
+    /// Native menu bar to install.
+    ///
+    /// Requires the `menu-bar` feature on the facade/platform crate; without
+    /// it (or on Windows/Linux and wasm, where the menu cannot attach yet —
+    /// see `menu_bar::init_platform`) the spec is silently ignored. Events
+    /// from an attached menu route to `App::on_menu_action`.
     pub menu_bar: Option<MenuBarSpec>,
 }
 
