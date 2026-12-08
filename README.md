@@ -168,10 +168,15 @@ Measured on this machine (Apple silicon, `--release`) with
 
 | Frame | Result |
 |---|---|
-| Cold catalog frame (mount + layout + glyph atlas + paint) | 16.6 ms |
-| Hover frame | 0.05 ms, 0.25% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 0.40 ms, 41 mounted nodes |
-| Idle frame | 2.4 µs, 0 dirty regions, 0 paint commands |
+| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 109 ms |
+| Hover frame | 0.06 ms, 0.25% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 1.0 ms, 41 mounted nodes |
+| Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
+
+These measure the headless surface path (render, not window presentation):
+the earlier cold/scroll rows were measured at 1.0 paint scale with mount
+excluded, which understated them — the bench now uses the harness `Agent`
+at the stated DPR and times construction through the first frame.
 
 `zelo check` sweeps all 22 catalog pages at 320, 800, and 1280 px wide, in both themes, at
 1.0/1.5/2.0 DPR (1188 frames), plus the Dialog, Menu, and Select overlays at 320 px. It

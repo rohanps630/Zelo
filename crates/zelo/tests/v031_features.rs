@@ -282,8 +282,8 @@ fn runtime_drives_a_custom_renderer_backend() {
     assert_eq!(runtime.renderer().renders, 1);
     assert_eq!(
         runtime.renderer().surface().pixel_at(2, 2),
-        Some(Color::rgb(16, 17, 20)),
-        "the custom backend presented the app clear colour"
+        Some(zelo_kit::Theme::dark().bg),
+        "the custom backend presented the app clear colour (dark theme canvas)"
     );
     // An idle frame does not re-render through the backend.
     runtime.frame(320, 160);

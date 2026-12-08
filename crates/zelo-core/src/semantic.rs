@@ -29,7 +29,7 @@ pub enum SemanticRole {
     Dialog,
     /// A heading (page/section title) assistive technology can navigate by.
     Heading,
-    /// One row inside a [`SemanticRole::Tree`]-like hierarchy (tree widget rows).
+    /// One row inside a tree hierarchy (tree widget rows).
     TreeItem,
     /// One data row inside a table; selection rides the `checked` flag.
     TableRow,

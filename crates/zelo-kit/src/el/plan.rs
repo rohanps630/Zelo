@@ -50,7 +50,7 @@ impl PlannedNode {
         while let Some((node, parent)) = stack.pop() {
             let mut node = std::mem::ManuallyDrop::new(node);
             let children = std::mem::take(&mut node.children);
-            let planned_node = std::mem::replace(&mut node.node, Node::default());
+            let planned_node = std::mem::take(&mut node.node);
             let id = arena.insert(planned_node)?;
             if let Some(parent) = parent {
                 arena.append_child(parent, id)?;
@@ -107,7 +107,7 @@ impl El {
                 let index = stack[top].next_child;
                 stack[top].next_child += 1;
                 let parent_key = stack[top].key;
-                let mut child = std::mem::replace(&mut stack[top].el.children[index], El::new());
+                let mut child = std::mem::take(&mut stack[top].el.children[index]);
                 let key = match child.node.key {
                     Some(local) => NodeKey::scoped(Some(parent_key), local),
                     None => NodeKey::child(Some(parent_key), index),
@@ -132,7 +132,7 @@ impl El {
                 };
             };
             let planned = PlannedNode {
-                node: std::mem::replace(&mut frame.el.node, Node::default()),
+                node: std::mem::take(&mut frame.el.node),
                 key: frame.key,
                 children: std::mem::take(&mut frame.built),
             };

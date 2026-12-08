@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use zelo_core::{Arena, Node, NodeId, NodeKey, PhaseError};
+use zelo_core::{Arena, NodeId, NodeKey, PhaseError};
 use zelo_kit::PlannedNode;
 
 /// What one rebuild did to the live tree, for perf assertions and `zelo bench`.
@@ -35,7 +35,7 @@ pub fn reconcile(
     let mut stats = ReconcileStats::default();
     // `take`/`replace`: `PlannedNode` implements `Drop`.
     let flags = match arena.get_mut(root)? {
-        Some(node) => node.reuse(std::mem::replace(&mut plan.node, Node::default())),
+        Some(node) => node.reuse(std::mem::take(&mut plan.node)),
         None => return Ok(stats),
     };
     if !flags.is_empty() {
@@ -103,7 +103,7 @@ fn reconcile_children(
         match matched {
             Some(id) => {
                 if let Some(node) = arena.get_mut(id)? {
-                    let flags = node.reuse(std::mem::replace(&mut child.node, Node::default()));
+                    let flags = node.reuse(std::mem::take(&mut child.node));
                     if !flags.is_empty() {
                         stats.dirty = stats.dirty.saturating_add(1);
                         arena.mark_dirty(id, flags)?;

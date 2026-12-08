@@ -15,8 +15,7 @@ use crate::access::{AccessBridge, create_adapter};
 use crate::input_map::{map_button, map_cursor, map_key, map_modifiers};
 use crate::presenter::{Presenter, SoftbufferPresenter};
 use crate::{
-    Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PlatformWindow,
-    PointerButton, WindowOptions,
+    Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PlatformWindow, WindowOptions,
 };
 
 /// Paced tick used only while springs are still settling (~120 Hz).
