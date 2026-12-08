@@ -133,6 +133,45 @@ pub fn build_tree_update(
     }
 }
 
+/// What an `AccessKit` tree update announces, for `zelo check` and `zelo doctor`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AccessSummary {
+    /// Nodes present in the update.
+    pub nodes: usize,
+    /// Nodes announcing a checked or pressed state.
+    pub toggled: usize,
+    /// Nodes announcing a numeric value.
+    pub numeric: usize,
+    /// Nodes announcing an expanded or collapsed state.
+    pub expanded: usize,
+    /// Nodes announcing that they are disabled.
+    pub disabled: usize,
+}
+
+/// Counts the accessibility state carried by `update`.
+#[must_use]
+pub fn summarize(update: &TreeUpdate) -> AccessSummary {
+    let mut summary = AccessSummary {
+        nodes: update.nodes.len(),
+        ..AccessSummary::default()
+    };
+    for (_, node) in &update.nodes {
+        if node.toggled().is_some() {
+            summary.toggled = summary.toggled.saturating_add(1);
+        }
+        if node.numeric_value().is_some() {
+            summary.numeric = summary.numeric.saturating_add(1);
+        }
+        if node.is_expanded().is_some() {
+            summary.expanded = summary.expanded.saturating_add(1);
+        }
+        if node.is_disabled() {
+            summary.disabled = summary.disabled.saturating_add(1);
+        }
+    }
+    summary
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,6 +352,19 @@ mod tests {
         assert_eq!(switch.role(), Role::Switch);
         assert_eq!(switch.toggled(), Some(Toggled::False));
         assert_eq!(switch.is_expanded(), Some(true));
+
+        let summary = summarize(&update);
+        assert_eq!(summary.nodes, 5);
+        assert_eq!(
+            summary.toggled, 2,
+            "checkbox and switch announce a toggled state"
+        );
+        assert_eq!(summary.numeric, 1, "the slider announces its value");
+        assert_eq!(
+            summary.expanded, 1,
+            "the switch announces its expanded state"
+        );
+        assert_eq!(summary.disabled, 1, "the disabled button announces it");
 
         let inert = find(disabled).ok_or("disabled button missing from tree")?;
         assert!(inert.is_disabled(), "disabled state reaches assistive tech");

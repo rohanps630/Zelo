@@ -66,8 +66,8 @@ mod tests {
         let theme = Theme::dark();
         let mut arena = Arena::new();
         let root = col()
-            .p(theme.pad)
-            .gap(theme.gap)
+            .p(theme.space_lg)
+            .gap(theme.space_md)
             .bg(theme.bg)
             .children([
                 text("Chained styling").font_size(20.0).fg(theme.text),

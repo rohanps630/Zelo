@@ -1,13 +1,191 @@
 # Zelo
 
-A lean, CPU-first reactive native Rust UI framework with a GPU-ready `PaintIR` and first-class headless verification.
+A lean, CPU-first reactive native Rust UI framework with a GPU-ready `PaintIR` and
+first-class headless verification.
 
-## Quick Verification
+`zelo` renders with a dirty-rect CPU rasterizer (0% idle CPU, no GPU driver), keeps a
+retained, keyed node arena that rebuilds in place, and ships a deterministic headless
+harness that runs the *real* runtime for tests, screenshots, and CI.
+
+## Workspace
+
+| Crate | Role |
+|---|---|
+| `zelo-core` | Generational `Arena` (`NodeId`, `NodeKey`), 3-bit `DirtyFlags`, phase-locked `FramePhase`, scoped subscriptions, incremental `taffy` layout, springs, hit-testing, focus traversal, semantic roles. No OS or rendering dependencies. |
+| `zelo-paint` | Bump-allocated `PaintIR`, paint-only pixel snapping, rounded clips, `DirtyRegions`, the `Renderer` trait, and the `AccessKit` tree sync. No backend dependencies. |
+| `zelo-cpu` | Dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas (`skrifa` → `zeno`), analytic shadows, rounded clip coverage, `softbuffer` presenter. |
+| `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`). |
+| `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
+| `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 16-widget suite. |
+| `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The demo gallery and the harness bridge are **opt-in features**. |
+| `zelo-cli` | `zelo check` (real gallery sweep), `zelo doctor`, and `zelo bench`. |
+
+`Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering
+crate, `zelo-paint` never depends on a backend, `zelo-harness` never depends on a window,
+and nothing is forked through `[patch.crates-io]`.
+
+## Quick verification
+
+```bash
+./run check          # boundaries, 550-LOC ratchet, fmt, clippy, tests, zelo check + doctor
+./run fmt            # format the workspace
+./run bench          # perf report (see `zelo bench --json` for machine-readable numbers)
+```
+
+Individually:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf
 cargo test --workspace
+cargo run -p zelo-cli -- check --png-dir /tmp/zelo-png
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate layout and design invariants, and [docs/ROADMAP.md](docs/ROADMAP.md) for current milestones.
+## Features
+
+`zelo` builds the framework alone by default; the demo gallery and the headless bridge are
+opt-in, so a consumer never links demo or verification code:
+
+```toml
+zelo = { version = "0.2.0", features = ["gallery", "harness"] }
+```
+
+## A minimal app
+
+```rust
+use std::process::ExitCode;
+
+use zelo::app::{App, AppEvent, Cx, Update, run};
+use zelo::platform::WindowOptions;
+use zelo::prelude::*;
+
+/// Action registered once in `init` for the primary-`R` shortcut.
+const RESET: ActionId = ActionId::new("hello.reset");
+
+struct Counter {
+    clicks: u32,
+}
+
+impl App for Counter {
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        cx.keymap.bind(None, KeyChord::primary(Key::Character('r')), RESET);
+    }
+
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let state = cx.state_of("Add one");
+        let fill = if state.is_hovered() {
+            Color::rgb(52, 118, 232)
+        } else {
+            Color::rgb(32, 92, 200)
+        };
+        col().p(24.0).gap(12.0).children([
+            text(format!("Clicked {} times", self.clicks)).font_size(18.0),
+            button("Add one").w(120.0).h(36.0).bg(fill).fg(Color::WHITE),
+        ])
+    }
+
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        match event {
+            AppEvent::PointerDown { position, .. } => {
+                let Some((_, node)) = cx.hit_key(position) else {
+                    cx.focus_node(None);
+                    return Update::None;
+                };
+                cx.focus_node(Some(node));
+                if cx.arena.get(node).and_then(|n| n.label.as_deref()) != Some("Add one") {
+                    return Update::None;
+                }
+                self.clicks = self.clicks.saturating_add(1);
+                Update::Rebuild
+            }
+            // Enter, Space, and AccessKit all arrive as one activation.
+            AppEvent::Activate { label: Some(label), .. } if label == "Add one" => {
+                self.clicks = self.clicks.saturating_add(1);
+                Update::Rebuild
+            }
+            _ => Update::None,
+        }
+    }
+
+    fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
+        if action != RESET {
+            return Update::None;
+        }
+        self.clicks = 0;
+        Update::Rebuild
+    }
+}
+
+fn main() -> ExitCode {
+    let options = WindowOptions {
+        title: "Zelo — Counter".to_owned(),
+        size: Size::new(420.0, 220.0),
+    };
+    match run(options, Counter { clicks: 0 }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("zelo counter error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+```
+
+## Interaction and accessibility
+
+- `Runtime` owns hover, press, focus, and click counting, resolved by `NodeKey`, so two
+  steppers whose buttons both read `"+"` never share state. Views read
+  `Cx::state_of(label)`, `Cx::state_of_key(key)`, `Cx::is_hovered/is_pressed/is_focused`,
+  `Cx::hit_key`, and `Cx::hit_label`.
+- `Tab`/`Shift+Tab` traverse focus inside the runtime, trapping it in an open `Dialog` and
+  skipping invisible or disabled nodes. `Enter`/`Space` on the focused control and
+  AccessKit `Click` requests run the same activation path, dispatched as
+  `AppEvent::Activate { node, key, label }`, which is ignored for a disabled control.
+- `El::disabled(true)` removes a control from hover, press, focus, pointer dispatch, key
+  activation, and AccessKit activation.
+- The semantic tree carries real roles (`CheckBox`, `RadioButton`, `Switch`, `Slider`,
+  `Tab`, `Menu`, `MenuItem`, …) plus `toggled`, `numeric_value` (with min/max),
+  `expanded`, and `disabled`, so a screen reader announces the state the widget paints.
+
+## Design tokens
+
+`Theme` carries semantic colors, a spacing scale (`space_xs` 4 → `space_2xl` 24), a type
+scale (`font_xs` 11.5 → `font_heading` 22), radii (`radius_sm/md/lg/full`), control
+borders (`border_hairline` 1px, `border_thick` 2px), and elevation shadows. Widgets and the
+gallery style from those tokens instead of ad-hoc literals.
+
+## Measured performance
+
+Measured on this machine (Apple silicon, `--release`) with
+`cargo run --release -p zelo-cli -- bench --json`, gallery at 1280×800 logical, 2.0 DPR:
+
+| Frame | Result |
+|---|---|
+| Cold gallery frame (mount + layout + glyph atlas + paint) | 18–20 ms |
+| Hover frame | 0.50 ms, 0.25% of the viewport dirtied, one node rebuilt |
+| 100k-row virtual list scroll frame | 3.9 ms, 41 mounted nodes |
+| Idle frame | 0.68 µs, 0 dirty regions, 0 paint commands |
+
+`zelo check` sweeps the real gallery at 320, 800, and 1280 px wide, in both themes, at
+1.0/1.5/2.0 DPR, and reports geometry violations plus the AccessKit state it builds.
+
+### What is *not* claimed
+
+- No GPU backend is implemented yet: the `PaintIR` is ready for one, and only the CPU
+  rasterizer ships.
+- Per-frame allocation counts are **not** measured: a counting global allocator needs
+  `unsafe impl GlobalAlloc`, which this workspace denies. The steady state is asserted
+  instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).
+- The glyph atlas and clip stacks are bounded, but the crate is not `no_std` and the CPU
+  renderer allocates its framebuffer per window (`width × height × dpr² × 4` bytes).
+- `deny.toml` is a policy file: `cargo-deny` is not installed in this checkout, so it has
+  not been executed here. `cargo audit` and `cargo deny` belong in CI.
+- `parley` 0.9 pins `skrifa` 0.42 while `zelo-cpu` rasterizes outlines through `skrifa`
+  0.49, so the two versions are both resolved. The split is upstream; `deny.toml` records
+  it as an accepted duplicate.
+
+## Design invariants
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate DAG and the invariants (phase-locked
+frames, scoped subscriptions, paint-only pixel snapping, a single semantic source of truth,
+zero `unsafe`), and [docs/ROADMAP.md](docs/ROADMAP.md) for milestones.

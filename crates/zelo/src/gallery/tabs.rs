@@ -7,14 +7,19 @@ use zelo_kit::{
     progress, radio, row, scroll_view, scrollbar, slider, switch, text, toggle,
 };
 
-use super::{Gallery, INPUT_HINT, LIST_HEIGHT, LIST_ROWS, ROW_HEIGHT};
+use super::{CARD_MIN_WIDTH, Gallery, INPUT_HINT, LIST_HEIGHT, LIST_ROWS, ROW_HEIGHT};
+
+/// Fraction of the window a slider track takes, before its clamps.
+const SLIDER_FRACTION: f32 = 0.3;
+/// Width of the row index column in the virtualized list.
+const INDEX_WIDTH: f32 = 64.0;
 
 impl Gallery {
     pub(super) fn controls_tab(&mut self, theme: &Theme, cx: &Cx<'_>) -> El {
         let buttons = card(
             theme,
             "Buttons",
-            row().gap(8.0).wrap(FlexWrap::Wrap).children([
+            row().gap(theme.space_sm).wrap(FlexWrap::Wrap).children([
                 button_styled(
                     theme,
                     "Primary",
@@ -40,23 +45,26 @@ impl Gallery {
         let toggles = card(
             theme,
             "Toggle & Switch",
-            row().gap(12.0).align(AlignItems::Center).children([
-                toggle(theme, "Toggle", self.toggled, cx.state_of("Toggle")),
-                switch(
-                    theme,
-                    "Switch",
-                    self.switch_on,
-                    self.switch_spring.value,
-                    cx.state_of("Switch"),
-                ),
-            ]),
+            row()
+                .gap(theme.space_md)
+                .align(AlignItems::Center)
+                .children([
+                    toggle(theme, "Toggle", self.toggled, cx.state_of("Toggle")),
+                    switch(
+                        theme,
+                        "Switch",
+                        self.switch_on,
+                        self.switch_spring.value,
+                        cx.state_of("Switch"),
+                    ),
+                ]),
         );
 
         let choices = card(
             theme,
             "Checkbox & Radio",
             row()
-                .gap(14.0)
+                .gap(theme.space_md)
                 .align(AlignItems::Center)
                 .wrap(FlexWrap::Wrap)
                 .children([
@@ -67,32 +75,35 @@ impl Gallery {
                 ]),
         );
 
+        let track = (cx.viewport.width * SLIDER_FRACTION).clamp(120.0, 220.0);
         let ranges = card(
             theme,
             "Slider & Progress",
-            col().gap(12.0).children([
-                slider(theme, self.slider, 220.0, cx.state_of("Slider")),
-                progress(theme, self.progress, 220.0),
+            col().gap(theme.space_md).children([
+                slider(theme, self.slider, track, cx.state_of("Slider")),
+                progress(theme, self.progress, track),
             ]),
         );
 
         let inputs = card(
             theme,
             "Text input",
-            col().gap(8.0).children([
+            col().gap(theme.space_sm).children([
                 self.input.view_state(theme, cx.state_of(INPUT_HINT)),
                 badge(theme, "IME ready", false).align_self(AlignSelf::Start),
             ]),
         );
 
-        col().gap(12.0).children([
-            row().gap(12.0).children([
-                buttons.flex_grow(1.0).flex_basis(0.0),
-                toggles.flex_grow(1.0).flex_basis(0.0),
+        // Each pair of cards wraps onto its own line once the window is too
+        // narrow to give both of them a readable width.
+        col().gap(theme.space_md).children([
+            row().gap(theme.space_md).wrap(FlexWrap::Wrap).children([
+                buttons.flex_grow(1.0).flex_basis(0.0).min_w(CARD_MIN_WIDTH),
+                toggles.flex_grow(1.0).flex_basis(0.0).min_w(CARD_MIN_WIDTH),
             ]),
-            row().gap(12.0).children([
-                choices.flex_grow(1.0).flex_basis(0.0),
-                ranges.flex_grow(1.0).flex_basis(0.0),
+            row().gap(theme.space_md).wrap(FlexWrap::Wrap).children([
+                choices.flex_grow(1.0).flex_basis(0.0).min_w(CARD_MIN_WIDTH),
+                ranges.flex_grow(1.0).flex_basis(0.0).min_w(CARD_MIN_WIDTH),
             ]),
             inputs,
         ])
@@ -128,12 +139,12 @@ impl Gallery {
                             .bg(fill)
                             .children([
                                 text(format!("{index:>6}"))
-                                    .font_size(11.0)
+                                    .font_size(theme.font_xs)
                                     .fg(theme.text_muted)
-                                    .w(64.0)
+                                    .w(INDEX_WIDTH)
                                     .text_align(TextAlign::End),
                                 text(format!("Row {index} of {LIST_ROWS}"))
-                                    .font_size(13.0)
+                                    .font_size(theme.font_md)
                                     .fg(theme.text),
                             ])
                     })
@@ -146,13 +157,15 @@ impl Gallery {
             range.len()
         );
 
-        col().gap(10.0).children([
-            row().gap(8.0).children([
+        col().gap(theme.space_sm).children([
+            row().gap(theme.space_sm).wrap(FlexWrap::Wrap).children([
                 text(caption)
-                    .font_size(12.0)
+                    .font_size(theme.font_sm)
                     .font_weight(FontWeight::Regular)
                     .fg(theme.text_muted)
-                    .flex_grow(1.0),
+                    .flex_grow(1.0)
+                    .flex_shrink(1.0)
+                    .min_w(0.0),
                 badge(theme, "virtualized", true),
             ]),
             scroll_view(theme, LIST_HEIGHT, content).child(scrollbar(

@@ -9,8 +9,8 @@ use zelo_kit::{
 };
 
 use super::{
-    AREA_HINT, Gallery, SCROLL_GAP, SCROLL_HEIGHT, SCROLL_PAD, SCROLL_ROW_HEIGHT, SCROLL_ROWS,
-    scroll_content_height,
+    AREA_HINT, CARD_MIN_WIDTH, Gallery, SCROLL_GAP, SCROLL_HEIGHT, SCROLL_PAD, SCROLL_ROW_HEIGHT,
+    SCROLL_ROWS, scroll_content_height,
 };
 
 impl Gallery {
@@ -23,7 +23,7 @@ impl Gallery {
             theme,
             "Badges & Toast",
             row()
-                .gap(8.0)
+                .gap(theme.space_sm)
                 .align(AlignItems::Center)
                 .wrap(FlexWrap::Wrap)
                 .children([
@@ -39,15 +39,19 @@ impl Gallery {
                 ]),
         )
         .flex_grow(1.0)
-        .flex_basis(0.0);
+        .flex_basis(0.0)
+        .min_w(CARD_MIN_WIDTH);
 
         let select_card = card(
             theme,
             "Select menu",
-            select(theme, "Choose…", selected, cx.state_of("Select")).label("Select"),
+            select(theme, "Choose…", selected, cx.state_of("Select"))
+                .label("Select")
+                .expanded(self.select_open),
         )
         .flex_grow(1.0)
-        .flex_basis(0.0);
+        .flex_basis(0.0)
+        .min_w(CARD_MIN_WIDTH);
 
         let rows = col().gap(SCROLL_GAP).p(SCROLL_PAD).children(
             (0..SCROLL_ROWS)
@@ -91,20 +95,27 @@ impl Gallery {
             theme,
             "Textarea",
             col()
-                .gap(6.0)
+                .gap(theme.space_sm - 2.0)
                 .overflow(Overflow::Hidden)
                 .child(self.area.view_state(theme, cx.state_of(AREA_HINT))),
         )
         .flex_grow(1.0)
-        .flex_basis(0.0);
+        .flex_basis(0.0)
+        .min_w(CARD_MIN_WIDTH);
 
-        col().gap(12.0).children([
-            row().gap(12.0).children([badges, select_card]),
+        // Both pairs of cards wrap onto separate lines on a narrow window,
+        // so each one keeps a readable width instead of overflowing.
+        col().gap(theme.space_md).children([
+            row()
+                .gap(theme.space_md)
+                .wrap(FlexWrap::Wrap)
+                .children([badges, select_card]),
             divider(theme),
-            row().gap(12.0).children([
+            row().gap(theme.space_md).wrap(FlexWrap::Wrap).children([
                 card(theme, "Scroll view", scroller)
                     .flex_grow(1.0)
-                    .flex_basis(0.0),
+                    .flex_basis(0.0)
+                    .min_w(CARD_MIN_WIDTH),
                 textarea,
             ]),
         ])

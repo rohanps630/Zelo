@@ -90,6 +90,17 @@ jobs:
       - name: Build on the MSRV
         run: cargo check --workspace --all-targets
 
+  deny:
+    name: Dependency policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # `deny.toml` records the license allow-list, the accepted `skrifa` and
+      # `objc2` splits, and the crates.io-only source policy.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+
   audit:
     name: Advisory database
     runs-on: ubuntu-latest

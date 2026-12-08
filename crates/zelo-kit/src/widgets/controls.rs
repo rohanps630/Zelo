@@ -5,6 +5,33 @@ use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole, TextAlign
 
 use crate::{El, InteractionState, Theme};
 
+/// Height of a standard button, tall enough for a comfortable pointer target.
+const BUTTON_HEIGHT: f32 = 34.0;
+/// Height of a pill toggle and of a text field row.
+const ROW_HEIGHT: f32 = 28.0;
+/// Height of a checkbox, radio, and switch row.
+const CONTROL_ROW_HEIGHT: f32 = 24.0;
+/// Side of a checkbox box and of a radio ring.
+const BOX_SIZE: f32 = 18.0;
+/// Corner of a checkbox box, one pixel tighter than a small radius.
+const BOX_RADIUS: f32 = 5.0;
+/// Diameter of the dot inside a selected radio.
+const DOT_SIZE: f32 = 8.0;
+/// Width and height of a switch track.
+const SWITCH_WIDTH: f32 = 42.0;
+/// Diameter of a switch knob.
+const KNOB_SIZE: f32 = 18.0;
+/// Inset of a switch knob from its track edge.
+const KNOB_INSET: f32 = 3.0;
+/// Diameter of a slider thumb.
+const THUMB_SIZE: f32 = 16.0;
+/// Thickness of a slider track and of a progress bar.
+const TRACK_THICKNESS: f32 = 5.0;
+/// Height of a progress bar's caption.
+const CAPTION_HEIGHT: f32 = 6.0;
+/// Height of a status badge.
+const BADGE_HEIGHT: f32 = 20.0;
+
 /// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
@@ -74,26 +101,26 @@ pub fn button_styled(
         theme.focus_ring
     };
     let border = if !state.is_enabled() {
-        Some((1.0, theme.border))
+        Some((theme.border_hairline, theme.border))
     } else if state.is_focused() {
-        Some((2.0, ring))
+        Some((theme.border_thick, ring))
     } else if matches!(variant, ButtonVariant::Secondary) {
         let hairline = if state.is_hovered() {
             theme.border_strong
         } else {
             theme.border
         };
-        Some((1.0, hairline))
+        Some((theme.border_hairline, hairline))
     } else {
         None
     };
 
     let mut el = crate::button(label)
-        .px(16.0, 8.0)
-        .h(34.0)
+        .px(theme.space_lg, theme.space_sm)
+        .h(BUTTON_HEIGHT)
         .bg(bg)
         .fg(fg)
-        .font_size(13.0)
+        .font_size(theme.font_md)
         .font_weight(FontWeight::Medium)
         .radius(theme.radius_sm)
         .focusable(state.is_enabled())
@@ -130,11 +157,11 @@ pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> 
         (fill, theme.text_secondary)
     };
     let border = if state.is_focused() {
-        (2.0, theme.focus_ring)
+        (theme.border_thick, theme.focus_ring)
     } else if on && state.is_enabled() {
-        (1.0, theme.accent)
+        (theme.border_hairline, theme.accent)
     } else {
-        (1.0, theme.border)
+        (theme.border_hairline, theme.border)
     };
 
     El::new()
@@ -146,14 +173,14 @@ pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> 
         .text_display(label)
         .text_align(TextAlign::Center)
         .center_vertical(true)
-        .px(12.0, 6.0)
-        .h(28.0)
+        .px(theme.space_md, theme.space_sm - 2.0)
+        .h(ROW_HEIGHT)
         .bg(bg)
         .fg(fg)
-        .font_size(12.0)
+        .font_size(theme.font_sm)
         .font_weight(FontWeight::Medium)
         .border(border.0, border.1)
-        .radius(999.0)
+        .radius(theme.radius_full)
 }
 
 /// Checkbox with an 18px box, a crisp vector check mark, and a label.
@@ -176,26 +203,26 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
         (theme.input_bg, theme.text_muted)
     };
     let border = if state.is_focused() {
-        (2.0, theme.focus_ring)
+        (theme.border_thick, theme.focus_ring)
     } else if checked {
         let edge = if state.is_enabled() {
             theme.accent
         } else {
             theme.border
         };
-        (1.0, edge)
+        (theme.border_hairline, edge)
     } else if state.is_hovered() {
-        (1.0, theme.accent)
+        (theme.border_hairline, theme.accent)
     } else {
-        (1.0, theme.border_strong)
+        (theme.border_hairline, theme.border_strong)
     };
 
     let mut box_el = El::new()
-        .w(18.0)
-        .h(18.0)
+        .w(BOX_SIZE)
+        .h(BOX_SIZE)
         .bg(box_bg)
         .border(border.0, border.1)
-        .radius(5.0);
+        .radius(BOX_RADIUS);
     if checked {
         box_el = box_el.fg(mark).icon(IconKind::Check);
     }
@@ -211,10 +238,13 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
         .disabled(!state.is_enabled())
         .checked(checked)
         .label(label)
-        .gap(8.0)
+        .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(24.0)
-        .children([box_el, crate::text(label).font_size(13.0).fg(label_color)])
+        .h(CONTROL_ROW_HEIGHT)
+        .children([
+            box_el,
+            crate::text(label).font_size(theme.font_md).fg(label_color),
+        ])
 }
 
 /// Radio option with an 18px ring and a filled dot when selected.
@@ -234,15 +264,20 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
     } else {
         theme.text_muted
     };
-    let mut dot = El::new().w(18.0).h(18.0).border(2.0, ring).radius(999.0);
+    let mut dot = El::new()
+        .w(BOX_SIZE)
+        .h(BOX_SIZE)
+        .border(theme.border_thick, ring)
+        .radius(theme.radius_full);
     if selected {
+        let inset = (BOX_SIZE - DOT_SIZE) * 0.5;
         dot = dot.child(
             El::new()
-                .w(8.0)
-                .h(8.0)
-                .at(5.0, 5.0)
+                .w(DOT_SIZE)
+                .h(DOT_SIZE)
+                .at(inset, inset)
                 .bg(dot_color)
-                .radius(999.0),
+                .radius(theme.radius_full),
         );
     }
     let label_color = if state.is_enabled() {
@@ -257,10 +292,13 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
         .disabled(!state.is_enabled())
         .checked(selected)
         .label(label)
-        .gap(8.0)
+        .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(24.0)
-        .children([dot, crate::text(label).font_size(13.0).fg(label_color)])
+        .h(CONTROL_ROW_HEIGHT)
+        .children([
+            dot,
+            crate::text(label).font_size(theme.font_md).fg(label_color),
+        ])
 }
 
 /// Switch: `thumb` is the 0..=1 spring position of the knob on a 42x24 pill.
@@ -285,12 +323,13 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
         theme.input_bg
     };
     let border = if state.is_focused() {
-        (2.0, theme.focus_ring)
+        (theme.border_thick, theme.focus_ring)
     } else if on && state.is_enabled() {
-        (1.0, theme.accent)
+        (theme.border_hairline, theme.accent)
     } else {
-        (1.0, theme.border_strong)
+        (theme.border_hairline, theme.border_strong)
     };
+    let travel = SWITCH_WIDTH - KNOB_SIZE - KNOB_INSET * 2.0;
 
     El::new()
         .role(SemanticRole::Switch)
@@ -298,18 +337,18 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
         .disabled(!state.is_enabled())
         .checked(on)
         .label(label)
-        .w(42.0)
-        .h(24.0)
+        .w(SWITCH_WIDTH)
+        .h(CONTROL_ROW_HEIGHT)
         .bg(track)
         .border(border.0, border.1)
-        .radius(999.0)
+        .radius(theme.radius_full)
         .child(
             El::new()
-                .w(18.0)
-                .h(18.0)
-                .at(3.0, 3.0 + position * 18.0)
+                .w(KNOB_SIZE)
+                .h(KNOB_SIZE)
+                .at(KNOB_INSET, KNOB_INSET + position * travel)
                 .bg(knob(theme, on && state.is_enabled()))
-                .radius(999.0)
+                .radius(theme.radius_full)
                 .shadow(theme.shadow_sm),
         )
 }
@@ -321,7 +360,7 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 #[must_use]
 pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) -> El {
     let value = value.clamp(0.0, 1.0);
-    let inner = (width - 16.0).max(1.0);
+    let inner = (width - THUMB_SIZE).max(1.0);
     let thumb_left = (inner * value).clamp(0.0, inner);
     let fill = if !state.is_enabled() {
         theme.text_muted
@@ -348,42 +387,44 @@ pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) ->
         .numeric(f64::from(value), 0.0, 1.0)
         .label("Slider")
         .w(width)
-        .h(24.0)
+        .h(CONTROL_ROW_HEIGHT)
         .bg(Color::TRANSPARENT);
+    let half = (CONTROL_ROW_HEIGHT - TRACK_THICKNESS) * 0.5;
+    let halo = thumb_left - (CONTROL_ROW_HEIGHT - THUMB_SIZE) * 0.5;
     if state.is_pressed() {
         el = el.child(
             El::new()
-                .w(24.0)
-                .h(24.0)
-                .at(0.0, (thumb_left - 4.0).clamp(0.0, (width - 24.0).max(0.0)))
+                .w(CONTROL_ROW_HEIGHT)
+                .h(CONTROL_ROW_HEIGHT)
+                .at(0.0, halo.clamp(0.0, (width - CONTROL_ROW_HEIGHT).max(0.0)))
                 .bg(theme.accent_subtle)
-                .radius(999.0),
+                .radius(theme.radius_full),
         );
     }
     el.child(
         El::new()
-            .h(5.0)
+            .h(TRACK_THICKNESS)
             .w(width)
-            .at(9.5, 0.0)
+            .at(half, 0.0)
             .bg(track)
-            .radius(999.0),
+            .radius(theme.radius_full),
     )
     .child(
         El::new()
-            .h(5.0)
-            .w((thumb_left + 8.0).min(width))
-            .at(9.5, 0.0)
+            .h(TRACK_THICKNESS)
+            .w((thumb_left + THUMB_SIZE * 0.5).min(width))
+            .at(half, 0.0)
             .bg(fill)
-            .radius(999.0),
+            .radius(theme.radius_full),
     )
     .child(
         El::new()
-            .w(16.0)
-            .h(16.0)
-            .at(4.0, thumb_left)
+            .w(THUMB_SIZE)
+            .h(THUMB_SIZE)
+            .at((CONTROL_ROW_HEIGHT - THUMB_SIZE) * 0.5, thumb_left)
             .bg(knob(theme, false))
-            .border(2.0, thumb_edge)
-            .radius(999.0)
+            .border(theme.border_thick, thumb_edge)
+            .radius(theme.radius_full)
             .shadow(theme.shadow_sm),
     )
 }
@@ -393,21 +434,22 @@ pub fn slider(theme: &Theme, value: f32, width: f32, state: InteractionState) ->
 pub fn progress(theme: &Theme, value: f32, width: f32) -> El {
     let value = value.clamp(0.0, 1.0);
     let percent = (value * 100.0).round() as i32;
-    crate::col().gap(6.0).w(width).children([
+    let caption = (TRACK_THICKNESS * 1.2).max(4.0);
+    crate::col().gap(theme.space_sm).w(width).children([
         El::new()
-            .h(6.0)
+            .h(caption)
             .w(width)
             .bg(theme.border)
-            .radius(999.0)
+            .radius(theme.radius_full)
             .child(
                 El::new()
-                    .h(6.0)
+                    .h(caption)
                     .w(width * value)
                     .bg(theme.accent)
-                    .radius(999.0),
+                    .radius(theme.radius_full),
             ),
         crate::text(format!("{percent}%"))
-            .font_size(11.0)
+            .font_size(theme.font_xs)
             .font_weight(FontWeight::Medium)
             .fg(theme.text_secondary)
             .text_align(TextAlign::End)
@@ -424,13 +466,13 @@ pub fn badge(theme: &Theme, label: &str, accent: bool) -> El {
         (theme.surface_hover, theme.text_secondary)
     };
     crate::text(label)
-        .font_size(11.0)
+        .font_size(theme.font_xs)
         .font_weight(FontWeight::Medium)
         .fg(fg)
         .text_align(TextAlign::Center)
         .center_vertical(true)
-        .px(8.0, 3.0)
-        .h(20.0)
+        .px(theme.space_sm, CAPTION_HEIGHT * 0.5)
+        .h(BADGE_HEIGHT)
         .bg(bg)
-        .radius(999.0)
+        .radius(theme.radius_full)
 }

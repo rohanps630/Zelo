@@ -2,7 +2,7 @@
 //! card, a tooltip, a command menu, and a 100,000-row virtual list tab.
 
 use crate::app::{App, AppEvent, Cx, Update};
-use zelo_core::{AlignItems, Color, FontWeight, Point, Rect, SpringConfig, SpringTrack};
+use zelo_core::{AlignItems, Color, FlexWrap, FontWeight, Point, Rect, SpringConfig, SpringTrack};
 mod containers;
 mod events;
 mod tabs;
@@ -11,6 +11,11 @@ use zelo_kit::{
     ButtonVariant, El, MenuItem, OverlayHost, ScrollState, TextEdit, Theme, VirtualList, badge,
     button_styled, col, dialog, menu, row, select_menu, tabs as tab_strip, text, toast, tooltip,
 };
+
+/// Minimum width a card keeps before its row wraps it onto its own line.
+pub(super) const CARD_MIN_WIDTH: f32 = 220.0;
+/// Vertical offset that seats an overlay just below the control it anchors to.
+pub(super) const OVERLAY_GAP: f32 = 2.0;
 
 const LIST_ROWS: usize = 100_000;
 const ROW_HEIGHT: f32 = 28.0;
@@ -71,12 +76,19 @@ pub struct Gallery {
 }
 
 impl Gallery {
+    /// Gallery running on the dark ramp.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_theme(true)
+    }
+
+    /// Gallery on the dark ramp when `dark`, else on the light one.
+    #[must_use]
+    pub fn with_theme(dark: bool) -> Self {
         let mut list = VirtualList::new(LIST_ROWS, ROW_HEIGHT).with_overscan(3);
         list.set_viewport_height(LIST_HEIGHT);
         let mut gallery = Self {
-            dark: true,
+            dark,
             tab: 0,
             input: TextEdit::single_line().with_placeholder(INPUT_HINT),
             area: TextEdit::multiline().with_placeholder(AREA_HINT),
@@ -238,28 +250,34 @@ impl App for Gallery {
             .selected_option
             .map(|index| ["Option A", "Option B", "Option C"][index]);
         let mode = self.theme_label();
-        let mut root = col().p(20.0).gap(14.0).bg(theme.bg);
+        let mut root = col().p(theme.space_xl).gap(theme.space_md).bg(theme.bg);
 
+        // The header wraps, so the theme toggle drops below the title on a
+        // 320px window instead of overflowing the canvas.
         root = root.child(
-            row().gap(10.0).align(AlignItems::Center).children([
-                col().gap(2.0).flex_grow(1.0).children([
-                    text("Zelo Gallery")
-                        .font_size(22.0)
-                        .font_weight(FontWeight::Bold)
-                        .fg(theme.text),
-                    text("CPU-first native Rust UI")
-                        .font_size(12.0)
-                        .fg(theme.text_muted),
+            row()
+                .gap(theme.space_sm)
+                .align(AlignItems::Center)
+                .wrap(FlexWrap::Wrap)
+                .children([
+                    col().gap(theme.space_xs / 2.0).flex_grow(1.0).children([
+                        text("Zelo Gallery")
+                            .font_size(theme.font_heading)
+                            .font_weight(FontWeight::Bold)
+                            .fg(theme.text),
+                        text("CPU-first native Rust UI")
+                            .font_size(theme.font_sm)
+                            .fg(theme.text_muted),
+                    ]),
+                    badge(&theme, "CPU", true),
+                    button_styled(
+                        &theme,
+                        "Dialog",
+                        ButtonVariant::Secondary,
+                        cx.state_of("Dialog"),
+                    ),
+                    button_styled(&theme, mode, ButtonVariant::Primary, cx.state_of(mode)),
                 ]),
-                badge(&theme, "CPU", true),
-                button_styled(
-                    &theme,
-                    "Dialog",
-                    ButtonVariant::Secondary,
-                    cx.state_of("Dialog"),
-                ),
-                button_styled(&theme, mode, ButtonVariant::Primary, cx.state_of(mode)),
-            ]),
         );
 
         let strip = tab_strip(&theme, &TAB_LABELS, self.tab, |label| cx.state_of(label));
@@ -273,7 +291,7 @@ impl App for Gallery {
         root = root.child(
             col()
                 .flex_grow(1.0)
-                .p(4.0)
+                .p(theme.space_xs)
                 .gap(0.0)
                 .overflow(zelo_core::Overflow::Hidden)
                 .child(content),
@@ -289,7 +307,7 @@ impl App for Gallery {
                     anchor.width,
                     |option| cx.state_of(option),
                 )
-                .at(anchor.y + anchor.height + 2.0, anchor.x),
+                .at(anchor.y + anchor.height + OVERLAY_GAP, anchor.x),
             );
         }
 
@@ -297,13 +315,15 @@ impl App for Gallery {
             let anchor = self.menu_anchor;
             root = root.child(
                 menu(&theme, &MENU_ITEMS, |label| cx.state_of(label))
-                    .at(anchor.y + anchor.height + 2.0, anchor.x),
+                    .at(anchor.y + anchor.height + OVERLAY_GAP, anchor.x),
             );
         }
 
         if self.tooltip_visible && !self.dialog_open {
             let mut anchor = self.tooltip_anchor;
-            anchor.x = anchor.x.min((cx.viewport.width - 210.0).max(8.0));
+            anchor.x = anchor
+                .x
+                .min((cx.viewport.width - 210.0).max(theme.space_sm));
             root = root.child(tooltip(&theme, "CPU-first: one core, 0% idle", anchor));
         }
 
@@ -312,9 +332,9 @@ impl App for Gallery {
                 &theme,
                 "Delete everything?",
                 text("This is a modal overlay with a scrim and focus trapping.")
-                    .font_size(13.0)
+                    .font_size(theme.font_md)
                     .fg(theme.text_secondary),
-                row().gap(8.0).children([
+                row().gap(theme.space_sm).children([
                     button_styled(
                         &theme,
                         "Close",

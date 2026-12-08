@@ -1,0 +1,62 @@
+# `cargo-deny` configuration for a Zelo release:
+#
+#     cargo install cargo-deny --locked
+#     cargo deny check advisories bans licenses sources
+#
+# This file is the policy; `./run check` does not run it (the tool is not a
+# workspace dependency). CI is the place to enforce it.
+
+[advisories]
+version = 2
+# A yanked crate is a supply-chain warning, not a style nit.
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+# The exact license expressions the resolved dependency graph declares today
+# (measured with `cargo tree` plus each crate's manifest), and nothing more.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[bans]
+version = 2
+# Duplicate majors are visible but allowed; wildcard requirements are not.
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+deny = []
+
+# Two splits are forced by the Apple/parley stack, not chosen here; both are
+# commented in the workspace `Cargo.toml`. Anything else that duplicates fails
+# the check.
+skip = [
+    # `parley` 0.9 shapes with `skrifa` 0.42, while `zelo-cpu` rasterizes
+    # outlines through the 0.49 API that does not exist in 0.42.
+    { name = "skrifa", version = "=0.42.1" },
+    { name = "read-fonts", version = "=0.39.2" },
+    { name = "font-types", version = "=0.11.3" },
+    # `winit` 0.30 pins the 0.5 `objc2` family; `arboard` and `rfd` moved on.
+    { name = "objc2", version = "=0.5.3" },
+    { name = "objc2-app-kit", version = "=0.2.2" },
+    { name = "objc2-foundation", version = "=0.2.2" },
+    { name = "block2", version = "=0.5.1" },
+    { name = "bitflags", version = "=1.3.2" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -10,6 +10,7 @@
 
 use zelo::app::Runtime;
 use zelo::gallery::Gallery;
+use zelo::platform::PlatformApp;
 use zelo_core::{Key, Modifiers, Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessError, HarnessTarget, InvariantViolation, check_invariants};
 
@@ -171,4 +172,28 @@ pub fn tab_to(agent: &mut Agent<Runtime<Gallery>>, label: &str) -> Result<(), Ha
         }
     }
     Err(missing(label))
+}
+
+/// What the gallery's accessibility tree announces, as counted by `zelo-paint`.
+pub fn access_summary(agent: &Agent<Runtime<Gallery>>) -> zelo::paint::access::AccessSummary {
+    agent
+        .target()
+        .access_tree(2.0)
+        .map(|update| zelo::paint::access::summarize(&update))
+        .unwrap_or_default()
+}
+
+/// Nodes the tree announces as expanded (open disclosure or menu).
+pub fn expanded_nodes(agent: &Agent<Runtime<Gallery>>) -> usize {
+    agent
+        .target()
+        .access_tree(2.0)
+        .map(|update| {
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.is_expanded() == Some(true))
+                .count()
+        })
+        .unwrap_or(0)
 }

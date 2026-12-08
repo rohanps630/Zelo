@@ -44,7 +44,8 @@
 - [x] Scripted agent driver (`zelo-harness::Agent` + `HarnessTarget`): `click_label`, `click_at`, `type_text`, `press_key`, `scroll`, `resize`, `wait_until_quiescent`
 - [x] Exhaustive headless gallery tests (`crates/zelo/tests/gallery_headless.rs`) driving the real runtime across themes and DPRs
 - [x] `zelo check` matrix sweep (dark/light x 1x/1.5x/2x, optional `--png-dir`) and `zelo doctor`
-- [ ] Automated perf regression suite, layout/editor fuzzing, opt-in native macOS/Win32 window adapters, `crates.io` publish
+- [x] Automated perf regression suite (`perf_budgets`), seeded layout/scroll/editor/raster fuzzing
+- [ ] Opt-in native macOS/Win32 window adapters and `crates.io` publish
 
 ## Phase 7 — v0.2.0 Ergonomics & Real-App Readiness
 - [x] Runtime-owned interaction: `Runtime` resolves `hovered_label`/`pressed_label`/click count, and `Cx::state_of`, `Cx::hit_label`, `Cx::bounds_of`, `Cx::focus_node`, `Cx::advance_focus` replace per-app `ControlStates`, `label_of`, and `hover_label` boilerplate
@@ -53,3 +54,16 @@
 - [x] `ScrollState` + `scroll_view_stateful` with a proportional overlay scrollbar; the gallery's Containers card really scrolls
 - [x] `Divider`, `Tooltip`, and `Menu` primitives (shortcut hints, group dividers, destructive/disabled rows, `shadow_md`)
 - [x] Exit gate: `./run check` green and `zelo check --png-dir …` reports `status: ok` with `violations: 0` across dark/light x 1x/1.5x/2x
+
+## Phase 8 — v0.2.0 Interaction Identity, Keyboard & Accessibility
+- [x] `NodeKey`-based hover/press/focus dispatch (`Cx::state_of_key`, `is_hovered`, `is_pressed`, `is_focused`, `hit_key`), so identical `"+"`/`"-"` labels never collide
+- [x] `Node::disabled` / `El::disabled(..)`: no hover, press, focus, pointer click, key activation, or `AccessClick`
+- [x] Runtime `Tab`/`Shift+Tab` with dialog focus trapping, and `Enter`/`Space` through the same activation path as `AccessClick` (`AppEvent::Activate`)
+- [x] `App::init`, `ActionId` in the prelude, and `KeyChord::primary`
+- [x] Complete `AccessKit` semantics: `checkbox`/`radio`/`switch`/`slider`/`tab`/`menu` roles plus `toggled`, `numeric_value`, `expanded`, and `disabled`
+- [x] Design tokens in `Theme` (spacing, type, radius, control borders) replacing widget and gallery literals
+- [x] 320 px responsive gallery: 0 geometry violations at 320/800/1280 px in both themes at 1.0/1.5/2.0 DPR
+- [x] `zelo check` sweeps the real gallery (not a synthetic page) and audits its `AccessKit` state
+- [x] Crate hygiene: `gallery`/`harness` are opt-in features, `deny.toml` records the dependency policy, and the `skrifa` split is documented as upstream
+- [x] `v0.2.0` release: workspace version bumped, `README.md`/`CHANGELOG.md`/`ARCHITECTURE.md`/`docs` synced to the code
+- [x] Exit gate: `./run check` green, `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS=-D warnings` clean, and `zelo bench --json` within every perf budget

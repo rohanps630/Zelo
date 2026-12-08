@@ -48,17 +48,48 @@ pub struct Theme {
     pub accent_text: Color,
     pub danger: Color,
     pub success: Color,
+    /// Tightest corner: inputs, small controls, and badges' inner shapes.
     pub radius_sm: f32,
+    /// Cards, menus, and select panels.
     pub radius_md: f32,
+    /// Dialogs and full-size sheets.
     pub radius_lg: f32,
+    /// Fully rounded pills, switches, and slider thumbs.
+    pub radius_full: f32,
+    /// Hairline border of a resting control.
+    pub border_hairline: f32,
+    /// Focus ring and the selected outline of a control.
+    pub border_thick: f32,
+    /// 4px — inside a control, between its glyph and its edge.
+    pub space_xs: f32,
+    /// 8px — between controls in a row.
+    pub space_sm: f32,
+    /// 12px — between grouped cards and inside a card's body.
+    pub space_md: f32,
+    /// 16px — card padding and window gutters on a narrow window.
+    pub space_lg: f32,
+    /// 20px — the window gutter of the gallery.
+    pub space_xl: f32,
+    /// 24px — the generous gutter of a full-size window.
+    pub space_2xl: f32,
+    /// 11.5px — badges, metadata, and shortcut hints.
+    pub font_xs: f32,
+    /// 12.5px — control labels and list rows.
+    pub font_sm: f32,
+    /// 13px — body copy inside a card.
+    pub font_md: f32,
+    /// 15px — a card's subordinate heading.
+    pub font_lg: f32,
+    /// 17px — a dialog title.
+    pub font_title: f32,
+    /// 22px — the page heading.
+    pub font_heading: f32,
     /// Subtle depth for cards and resting buttons.
     pub shadow_sm: BoxShadow,
     /// Floating depth for select menus and toasts.
     pub shadow_md: BoxShadow,
     /// Modal depth for dialogs.
     pub shadow_lg: BoxShadow,
-    pub gap: f32,
-    pub pad: f32,
 }
 
 impl Theme {
@@ -88,11 +119,24 @@ impl Theme {
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
+            radius_full: 999.0,
+            border_hairline: 1.0,
+            border_thick: 2.0,
+            space_xs: 4.0,
+            space_sm: 8.0,
+            space_md: 12.0,
+            space_lg: 16.0,
+            space_xl: 20.0,
+            space_2xl: 24.0,
+            font_xs: 11.5,
+            font_sm: 12.5,
+            font_md: 13.0,
+            font_lg: 15.0,
+            font_title: 17.0,
+            font_heading: 22.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 170)),
-            gap: 12.0,
-            pad: 16.0,
         }
     }
 
@@ -122,11 +166,24 @@ impl Theme {
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
+            radius_full: 999.0,
+            border_hairline: 1.0,
+            border_thick: 2.0,
+            space_xs: 4.0,
+            space_sm: 8.0,
+            space_md: 12.0,
+            space_lg: 16.0,
+            space_xl: 20.0,
+            space_2xl: 24.0,
+            font_xs: 11.5,
+            font_sm: 12.5,
+            font_md: 13.0,
+            font_lg: 15.0,
+            font_title: 17.0,
+            font_heading: 22.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
-            gap: 12.0,
-            pad: 16.0,
         }
     }
 

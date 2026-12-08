@@ -7,6 +7,17 @@ use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
 
 use crate::{El, InteractionState, Theme};
 
+/// Gap between a hint and the anchor it floats under.
+const TOOLTIP_GAP: f32 = 6.0;
+/// Height of a floating hint pill.
+const TOOLTIP_HEIGHT: f32 = 22.0;
+/// Width of a floating command menu.
+const MENU_WIDTH: f32 = 200.0;
+/// Height of one command row.
+const MENU_ROW_HEIGHT: f32 = 28.0;
+/// Horizontal padding of one command row.
+const MENU_ROW_PAD: f32 = 10.0;
+
 /// Compact floating hint anchored just below `anchor`.
 ///
 /// The pill never takes input, so hovering the trigger keeps working while the
@@ -14,16 +25,16 @@ use crate::{El, InteractionState, Theme};
 #[must_use]
 pub fn tooltip(theme: &Theme, hint: &str, anchor: Rect) -> El {
     crate::text(hint)
-        .at(anchor.bottom() + 6.0, anchor.x)
+        .at(anchor.bottom() + TOOLTIP_GAP, anchor.x)
         .pointer_events(false)
-        .font_size(11.5)
+        .font_size(theme.font_xs)
         .font_weight(FontWeight::Medium)
         .fg(theme.text)
         .center_vertical(true)
-        .px(9.0, 3.0)
-        .h(22.0)
+        .px(theme.space_sm, theme.space_xs * 0.5)
+        .h(TOOLTIP_HEIGHT)
         .bg(theme.surface_elevated)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_sm)
         .shadow(theme.shadow_sm)
 }
@@ -101,11 +112,11 @@ pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> Inter
 
     crate::col()
         .role(SemanticRole::Menu)
-        .w(200.0)
-        .p(4.0)
-        .gap(2.0)
+        .w(MENU_WIDTH)
+        .p(theme.space_xs)
+        .gap(theme.space_xs * 0.5)
         .bg(theme.surface_elevated)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .shadow(theme.shadow_md)
         .overflow(Overflow::Hidden)
@@ -138,27 +149,27 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
         .pointer_events(enabled)
         .disabled(!enabled)
         .label(item.label)
-        .gap(8.0)
+        .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(28.0)
-        .px(10.0, 0.0)
+        .h(MENU_ROW_HEIGHT)
+        .px(MENU_ROW_PAD, 0.0)
         .bg(fill)
         .radius(theme.radius_sm)
         .child(
             crate::text(item.label)
-                .font_size(12.5)
+                .font_size(theme.font_sm)
                 .font_weight(FontWeight::Regular)
                 .fg(fg)
                 .flex_grow(1.0)
                 .text_wrap(false),
         );
     if state.is_focused() {
-        row = row.border(2.0, theme.focus_ring);
+        row = row.border(theme.border_thick, theme.focus_ring);
     }
     if let Some(shortcut) = item.shortcut {
         row = row.child(
             crate::text(shortcut)
-                .font_size(11.0)
+                .font_size(theme.font_xs)
                 .font_weight(FontWeight::Regular)
                 .fg(theme.text_muted)
                 .text_wrap(false),

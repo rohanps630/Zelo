@@ -30,13 +30,17 @@ impl App for Counter {
             theme.accent
         };
         let label = format!("Clicked {} times", self.clicks);
-        col().p(theme.pad).gap(theme.gap).bg(theme.bg).children([
-            text(label)
-                .font_size(18.0)
-                .fg(theme.text)
-                .text_align(TextAlign::Start),
-            button("Click me").bg(fill).fg(theme.accent_text),
-        ])
+        col()
+            .p(theme.space_lg)
+            .gap(theme.space_md)
+            .bg(theme.bg)
+            .children([
+                text(label)
+                    .font_size(18.0)
+                    .fg(theme.text)
+                    .text_align(TextAlign::Start),
+                button("Click me").bg(fill).fg(theme.accent_text),
+            ])
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {

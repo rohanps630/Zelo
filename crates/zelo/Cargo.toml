@@ -11,8 +11,12 @@ description.workspace = true
 workspace = true
 
 [features]
-default = ["harness"]
+# Consumers get the framework only: the demo gallery and the headless harness
+# bridge are opt-in, so neither a demo app nor the verification stack leaks into
+# a default build.
+default = []
 harness = ["dep:zelo-harness"]
+gallery = []
 
 [dependencies]
 accesskit.workspace = true
@@ -22,3 +26,8 @@ zelo-harness = { workspace = true, optional = true }
 zelo-kit.workspace = true
 zelo-paint.workspace = true
 zelo-platform.workspace = true
+
+# This package's own tests and examples turn the opt-in features on for the
+# library they link against, without making them default for consumers.
+[dev-dependencies]
+zelo = { path = ".", features = ["gallery", "harness"] }

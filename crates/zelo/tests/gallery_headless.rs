@@ -5,8 +5,10 @@ mod harness;
 
 use harness::*;
 
+use zelo::app::Runtime;
+use zelo::gallery::Gallery;
 use zelo_core::{Key, Modifiers, Point, Size};
-use zelo_harness::HarnessTarget;
+use zelo_harness::{Agent, HarnessTarget};
 
 #[test]
 fn gallery_renders_cleanly_in_every_theme_and_dpr() -> Result<(), Box<dyn std::error::Error>> {
@@ -434,6 +436,28 @@ fn every_enabled_gallery_control_is_a_tab_stop() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+/// Every window width, theme, and DPR the gallery ships in stays layout-clean.
+///
+/// A 320px window used to clip the theme toggle, the slider, and every
+/// scrolled row; the same matrix now reports zero violations.
+#[test]
+fn every_window_width_theme_and_dpr_stays_layout_clean() -> Result<(), Box<dyn std::error::Error>> {
+    for width in [320.0_f32, 800.0, 1280.0] {
+        for scale in [1.0_f32, 2.0] {
+            for dark in [true, false] {
+                let size = Size::new(width, 800.0);
+                let mut agent = Agent::new(Runtime::new(Gallery::with_theme(dark), size), scale);
+                agent.wait_until_quiescent(8)?;
+                for tab in ["Controls", "Containers", "Rows"] {
+                    agent.click_label(tab)?;
+                    assert_clean(&agent, &format!("{width}px {scale}x {dark:?} {tab}"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn tab_and_space_operate_controls_from_the_keyboard() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = gallery(1.0);
@@ -461,5 +485,42 @@ fn tab_and_space_operate_controls_from_the_keyboard() -> Result<(), Box<dyn std:
     agent.press_key_with(Key::Tab, Modifiers::SHIFT)?;
     assert_clean(&agent, "shift tab");
     assert_ne!(focused_label(&agent), after_space, "Shift+Tab walks back");
+    Ok(())
+}
+
+/// The accessibility tree announces the state the gallery actually paints.
+///
+/// A screen reader gets the checkbox, switch, slider, and disabled button as
+/// real roles with real state, not as generic containers.
+#[test]
+fn the_accesskit_tree_carries_the_gallery_state() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = gallery(2.0);
+    agent.wait_until_quiescent(8)?;
+
+    let controls = access_summary(&agent);
+    assert!(controls.nodes > 30, "the tree mirrors the mounted page");
+    assert!(
+        controls.toggled >= 3,
+        "checkbox, switch, and toggle announce a checked state: {controls:?}"
+    );
+    assert_eq!(controls.numeric, 1, "the slider announces its value");
+    assert_eq!(controls.disabled, 1, "the disabled button announces it");
+    assert_eq!(
+        controls.expanded, 0,
+        "nothing is expanded on the Controls tab"
+    );
+
+    agent.click_label("Containers")?;
+    let containers = access_summary(&agent);
+    assert_eq!(
+        containers.expanded, 1,
+        "the closed select announces collapsed"
+    );
+    assert_eq!(expanded_nodes(&agent), 0);
+
+    agent.click_label("Select")?;
+    assert_eq!(expanded_nodes(&agent), 1, "opening the menu expands it");
+    agent.press_key(Key::Escape)?;
+    assert_eq!(expanded_nodes(&agent), 0, "Escape collapses it again");
     Ok(())
 }

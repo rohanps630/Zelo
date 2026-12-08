@@ -8,23 +8,44 @@ use zelo_core::{
 
 use crate::{El, InteractionState, ScrollState, Theme};
 
+/// Height of each tab in a segmented strip.
+const TAB_HEIGHT: f32 = 28.0;
+/// Inset of the segmented strip around its tabs.
+const TAB_INSET: f32 = 3.0;
+/// Horizontal padding of one tab.
+const TAB_PAD_X: f32 = 14.0;
+/// Height of a select field.
+const FIELD_HEIGHT: f32 = 36.0;
+/// Side of the chevron glyph inside a select field.
+const CHEVRON_SIZE: f32 = 12.0;
+/// Height of one option row inside a select menu.
+const OPTION_HEIGHT: f32 = 30.0;
+/// Width of a dialog card.
+const DIALOG_WIDTH: f32 = 360.0;
+/// Height of a toast pill.
+const TOAST_HEIGHT: f32 = 38.0;
+/// Width of the scrollbar thumb lane.
+const SCROLLBAR_WIDTH: f32 = 4.0;
+/// Shortest scrollbar thumb, so it never disappears at a long range.
+const SCROLLBAR_MIN_THUMB: f32 = 20.0;
+
 /// Surface card with a hairline border, generous padding, and a semibold title.
 #[must_use]
 pub fn card(theme: &Theme, title: &str, body: El) -> El {
-    let mut content = crate::col().gap(10.0);
+    let mut content = crate::col().gap(theme.space_md);
     if !title.is_empty() {
         content = content.child(
             crate::text(title)
-                .font_size(14.0)
+                .font_size(theme.font_lg)
                 .font_weight(FontWeight::SemiBold)
                 .fg(theme.text),
         );
     }
     content
         .child(body)
-        .p(18.0)
+        .p(theme.space_lg)
         .bg(theme.surface)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .shadow(theme.shadow_sm)
         .overflow(Overflow::Hidden)
@@ -70,11 +91,11 @@ pub fn tabs(
                 .text_display(label)
                 .text_align(TextAlign::Center)
                 .center_vertical(true)
-                .px(14.0, 6.0)
-                .h(28.0)
+                .px(TAB_PAD_X, theme.space_sm - 2.0)
+                .h(TAB_HEIGHT)
                 .bg(fill)
                 .fg(text_color)
-                .font_size(12.5)
+                .font_size(theme.font_sm)
                 .font_weight(if active {
                     FontWeight::Medium
                 } else {
@@ -82,10 +103,10 @@ pub fn tabs(
                 })
                 .radius(theme.radius_sm);
             if state.is_focused() {
-                tab = tab.border(2.0, theme.focus_ring);
+                tab = tab.border(theme.border_thick, theme.focus_ring);
             } else if active {
                 tab = if theme.dark {
-                    tab.border(1.0, theme.border_strong)
+                    tab.border(theme.border_hairline, theme.border_strong)
                 } else {
                     tab.shadow(theme.shadow_sm)
                 };
@@ -95,12 +116,12 @@ pub fn tabs(
         .collect();
 
     crate::row()
-        .gap(3.0)
-        .p(3.0)
+        .gap(TAB_INSET)
+        .p(TAB_INSET)
         .align(AlignItems::Center)
         .align_self(zelo_core::AlignSelf::Start)
         .bg(theme.input_bg)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .children(tabs)
 }
@@ -128,7 +149,7 @@ pub fn scroll_view_stateful(theme: &Theme, height: f32, state: &ScrollState, con
         .h(height)
         .overflow(Overflow::Hidden)
         .bg(theme.input_bg)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .child(content.scroll_offset(-state.offset()));
     if state.is_scrollable() {
@@ -143,9 +164,9 @@ pub fn scroll_view_stateful(theme: &Theme, height: f32, state: &ScrollState, con
 /// the layout of the scrolled content.
 #[must_use]
 pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El {
-    let track = (height - 8.0).max(1.0);
+    let track = (height - SCROLLBAR_WIDTH * 2.0).max(1.0);
     let visible = (track / (height + max_scroll.max(0.0))).clamp(0.0, 1.0);
-    let thumb = (track * visible).clamp(20.0_f32.min(track), track);
+    let thumb = (track * visible).clamp(SCROLLBAR_MIN_THUMB.min(track), track);
     let progress = if max_scroll > 0.0 {
         (offset / max_scroll).clamp(0.0, 1.0)
     } else {
@@ -159,12 +180,12 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
         .align(AlignItems::End)
         .p(4.0)
         .children([
-            El::new().w(1.0).h(top),
+            El::new().w(theme.border_hairline).h(top),
             El::new()
-                .w(4.0)
+                .w(SCROLLBAR_WIDTH)
                 .h(thumb)
                 .bg(theme.border_strong)
-                .radius(999.0),
+                .radius(theme.radius_full),
         ])
 }
 
@@ -192,11 +213,11 @@ pub fn select(
         theme.input_bg
     };
     let border = if state.is_focused() {
-        (2.0, theme.focus_ring)
+        (theme.border_thick, theme.focus_ring)
     } else if state.is_hovered() {
-        (1.0, theme.border_strong)
+        (theme.border_hairline, theme.border_strong)
     } else {
-        (1.0, theme.border)
+        (theme.border_hairline, theme.border)
     };
     let chevron = if state.is_hovered() {
         theme.text
@@ -206,10 +227,10 @@ pub fn select(
 
     crate::row()
         .role(SemanticRole::Button)
-        .gap(8.0)
+        .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(36.0)
-        .px(12.0, 0.0)
+        .h(FIELD_HEIGHT)
+        .px(theme.space_md, 0.0)
         .bg(fill)
         .border(border.0, border.1)
         .radius(theme.radius_sm)
@@ -218,13 +239,16 @@ pub fn select(
         .label(label)
         .children([
             crate::text(label)
-                .font_size(13.0)
+                .font_size(theme.font_md)
                 .fg(text_color)
                 .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .min_w(0.0)
                 .text_wrap(false),
             El::new()
-                .w(12.0)
-                .h(12.0)
+                .w(CHEVRON_SIZE)
+                .h(CHEVRON_SIZE)
+                .flex_shrink(0.0)
                 .fg(chevron)
                 .icon(IconKind::ChevronDown),
         ])
@@ -260,15 +284,15 @@ pub fn select_menu(
                 .focusable(true)
                 .checked(active)
                 .label(*option)
-                .gap(8.0)
+                .gap(theme.space_sm)
                 .align(AlignItems::Center)
-                .h(30.0)
-                .px(10.0, 0.0)
+                .h(OPTION_HEIGHT)
+                .px(theme.space_sm, 0.0)
                 .bg(fill)
                 .radius(theme.radius_sm)
                 .child(
                     crate::text(*option)
-                        .font_size(13.0)
+                        .font_size(theme.font_md)
                         .font_weight(if active {
                             FontWeight::Medium
                         } else {
@@ -280,8 +304,9 @@ pub fn select_menu(
             if active {
                 row = row.child(
                     El::new()
-                        .w(12.0)
-                        .h(12.0)
+                        .w(CHEVRON_SIZE)
+                        .h(CHEVRON_SIZE)
+                        .flex_shrink(0.0)
                         .fg(theme.accent)
                         .icon(IconKind::Check),
                 );
@@ -293,10 +318,10 @@ pub fn select_menu(
     crate::col()
         .role(SemanticRole::Menu)
         .w(width.max(120.0))
-        .p(4.0)
-        .gap(2.0)
+        .p(theme.space_xs)
+        .gap(theme.space_xs * 0.5)
         .bg(theme.surface_elevated)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .shadow(theme.shadow_md)
         .overflow(Overflow::Hidden)
@@ -309,22 +334,22 @@ pub fn select_menu(
 pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
     let scrim = Color::rgba(0, 0, 0, 145);
     let content = crate::col()
-        .p(22.0)
-        .gap(14.0)
-        .w(360.0)
+        .p(theme.space_2xl)
+        .gap(theme.space_md)
+        .w(DIALOG_WIDTH)
         .bg(theme.surface_elevated)
-        .border(1.0, theme.border)
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_lg)
         .shadow(theme.shadow_lg)
         .align(AlignItems::Stretch)
         .children([
             crate::text(title)
-                .font_size(17.0)
+                .font_size(theme.font_title)
                 .font_weight(FontWeight::SemiBold)
                 .fg(theme.text),
             body,
             crate::row()
-                .gap(8.0)
+                .gap(theme.space_sm)
                 .justify(JustifyContent::End)
                 .align(AlignItems::Center)
                 .child(actions),
@@ -347,28 +372,32 @@ pub fn toast(theme: &Theme, message: &str) -> El {
         .pointer_events(false)
         .justify(JustifyContent::End)
         .align(AlignItems::Center)
-        .p(20.0)
+        .p(theme.space_xl)
         .children([crate::row()
             .role(SemanticRole::Button)
             .focusable(true)
             .label("Dismiss toast")
-            .gap(8.0)
+            .gap(theme.space_sm)
             .align(AlignItems::Center)
-            .px(14.0, 8.0)
-            .h(38.0)
+            .px(theme.space_lg, theme.space_sm)
+            .h(TOAST_HEIGHT)
             .bg(theme.surface_elevated)
-            .border(1.0, theme.border)
-            .radius(999.0)
+            .border(theme.border_hairline, theme.border)
+            .radius(theme.radius_full)
             .shadow(theme.shadow_md)
             .children([
-                El::new().w(6.0).h(6.0).bg(theme.accent).radius(999.0),
+                El::new()
+                    .w(CHEVRON_SIZE * 0.5)
+                    .h(CHEVRON_SIZE * 0.5)
+                    .bg(theme.accent)
+                    .radius(theme.radius_full),
                 crate::text(message)
-                    .font_size(13.0)
+                    .font_size(theme.font_md)
                     .fg(theme.text)
                     .text_align(TextAlign::Center),
                 El::new()
-                    .w(12.0)
-                    .h(12.0)
+                    .w(CHEVRON_SIZE)
+                    .h(CHEVRON_SIZE)
                     .fg(theme.text_muted)
                     .icon(IconKind::Close),
             ])])
@@ -381,7 +410,7 @@ pub fn toast(theme: &Theme, message: &str) -> El {
 #[must_use]
 pub fn divider(theme: &Theme) -> El {
     El::new()
-        .h(1.0)
+        .h(theme.border_hairline)
         .flex_shrink(0.0)
         .bg(theme.border)
         .pointer_events(false)
@@ -391,7 +420,7 @@ pub fn divider(theme: &Theme) -> El {
 #[must_use]
 pub fn divider_vertical(theme: &Theme) -> El {
     El::new()
-        .w(1.0)
+        .w(theme.border_hairline)
         .flex_shrink(0.0)
         .align_self(AlignSelf::Stretch)
         .bg(theme.border)

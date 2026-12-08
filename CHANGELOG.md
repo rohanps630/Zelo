@@ -1,0 +1,80 @@
+# Changelog
+
+## 0.2.0
+
+The first release that stands on its own: the frame loop measures real time, rebuilds
+retained nodes in place, dispatches interaction by stable identity, owns keyboard
+navigation, and announces complete accessibility state. Every number below was measured
+on the development machine; the commands that produce them are named next to them.
+
+### Added
+
+- `NodeKey`: a stable element identity that survives a rebuild (`El::key(..)`, or the
+  position under its parent), plus `NodeKey::path(..)` for addressing an element by the
+  key chain a view declares. Reconciliation folds the new view into the live arena and
+  keeps every `NodeId` that still exists.
+- Key-based interaction: `Runtime` tracks hover, press, and focus by `NodeKey`, and `Cx`
+  exposes `state_of_key`, `is_hovered`, `is_pressed`, `is_focused`, `hit_key`, and the
+  label helpers beside them. Two steppers whose buttons both read `"+"` no longer share
+  state.
+- `Node::disabled` / `El::disabled(..)`: a disabled control never takes hover, press,
+  focus, a pointer click, a key activation, or an `AccessClick`.
+- Runtime keyboard navigation: `Tab`/`Shift+Tab` traverse focus inside an open `Dialog`,
+  skipping invisible and disabled nodes, and `Enter`/`Space` activate the focused control.
+- `AppEvent::Activate { node, key, label }`: one activation path for the keyboard and
+  assistive technology, so an app keeps a single reducer next to its pointer handling.
+- `App::init(&mut self, cx)`: startup work (keybindings, entities) runs once, after the
+  first view is mounted, instead of on every rebuild.
+- `KeyChord::primary(key)`: Command on macOS, Control elsewhere.
+- Full `AccessKit` semantics: roles (`CheckBox`, `RadioButton`, `Switch`, `Slider`, `Tab`,
+  `Menu`, `MenuItem`) plus `toggled`, `numeric_value` with min/max, `expanded`, and
+  `disabled`; `zelo_paint::access::summarize` reports what a tree announces.
+- Design tokens in `Theme`: a spacing scale (`space_xs` 4 → `space_2xl` 24), a type scale
+  (`font_xs` 11.5 → `font_heading` 22), `radius_full`, and control borders
+  (`border_hairline` 1px, `border_thick` 2px). Widgets and the gallery style from them.
+- Responsive layout: the gallery header and its card rows wrap, and the slider track
+  scales with the window, so a 320px window is layout-clean.
+- `Gallery::with_theme(dark)`, and `zelo check` now sweeps the real gallery at 320, 800,
+  and 1280 px wide in both themes at 1.0/1.5/2.0 DPR, reporting geometry violations and
+  the accessibility state it built.
+- `deny.toml` for `cargo-deny` (licenses, advisories, bans, sources), grounded in the
+  license expressions the resolved graph actually declares.
+
+### Changed
+
+- `zelo` no longer ships demo or verification code by default: `gallery` and `harness` are
+  opt-in features (`default = []`). `zelo-cli` enables both, and this crate's own tests
+  and examples enable them through a self dev-dependency.
+- `zelo check` and `zelo doctor` no longer render a separate synthetic page: they mount
+  `zelo::gallery::Gallery` through the real runtime.
+- `zelo bench` keeps its four headline frames (cold, hover, 100k scroll, idle) and its
+  JSON schema.
+- The workspace version moves from `0.1.0` to `0.2.0`; the MSRV stays Rust 1.88.
+
+### Fixed
+
+- A stalled or sleeping window no longer teleports its springs: `Runtime::frame` uses real
+  elapsed time clamped to `[0, 1/30] s`, and a frame after idle starts from a fixed step.
+- Hover, press, and focus no longer collide on identical labels.
+- Disabled controls no longer dispatch clicks or take focus.
+- The 320px gallery no longer clips the theme toggle, the slider, or the scrolled rows.
+
+### Measured
+
+- Cold gallery frame at 1280×800 @2.0 DPR: 18–20 ms across runs.
+- Hover frame: 0.50 ms, 0.25% of the viewport dirtied.
+- 100k-row virtual list scroll frame: 3.9 ms, 41 mounted nodes.
+- Idle frame: 0.68 µs, 0 dirty regions, 0 paint commands.
+- Gallery geometry violations at 320/800/1280 px × both themes × 1.0/1.5/2.0 DPR: 0.
+- Peak RSS of a headless 1280×800 @2.0 DPR gallery: 49.8 MiB after mount, 49.9 MiB
+  after 200 idle frames (`getrusage(RUSAGE_SELF).ru_maxrss`).
+
+### Known limitations
+
+- No GPU backend ships yet; only the CPU rasterizer implements `Renderer`.
+- Per-frame allocation counts are not measured (a counting global allocator needs
+  `unsafe impl`, which the workspace denies); steady state is asserted instead.
+- `parley` 0.9 pins `skrifa` 0.42 while the rasterizer draws through `skrifa` 0.49, so both
+  versions resolve. The split is upstream and recorded in `deny.toml`.
+- `cargo-deny` is not installed in this checkout, so `deny.toml` is policy, not a local
+  gate; `cargo audit` needs the advisory database that this environment cannot fetch.

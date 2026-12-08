@@ -1,26 +1,74 @@
 # Zelo Architecture
 
 Zelo is a lean, CPU-first reactive native Rust UI framework designed around three goals:
-1. **Tiny native footprint** (dirty-rect CPU rendering, 0% idle CPU, low RAM, zero GPU driver quirks).
-2. **GPU-ready boundary** (flat, bump-allocated `PaintIR` so a thin native GPU backend can drop in later with zero app changes).
-3. **Agent-first headless verification** (virtual clock, deterministic JSON geometry-invariant checks, and PNG snapshots running on the exact same pixel pipeline as production).
+1. **Tiny native footprint** (dirty-rect CPU rendering, 0% idle CPU, a bounded glyph
+   atlas, zero GPU driver quirks).
+2. **GPU-ready boundary** (flat, bump-allocated `PaintIR` so a thin native GPU backend
+   can drop in later with zero app changes).
+3. **Agent-first headless verification** (virtual clock, deterministic JSON geometry
+   invariants, and PNG snapshots running on the exact same pixel pipeline as production).
 
 ## Strict Crate Dependency DAG
 
-- `zelo-core` — Generational `NodeId` arena, `Entity<T>` + `Cx`, scoped reactive signals, 3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame pipeline, spring tracks, incremental layout (`taffy` + `parley`), typed `Action` keymaps, shared `hit_interactive`/`hit_label` hit-test helpers, and the `TextMeasure`/`TextHitTest` seams. Zero OS or rendering dependencies.
-- `zelo-paint` — Bump-allocated `PaintIR`, paint-only physical-pixel snapping, analytic `BoxShadow` commands, rounded clip scopes, dirty-rect diffing, `Renderer` trait, and direct `NodeId` -> `AccessKit` tree sync.
-- `zelo-cpu` — Dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas (`skrifa` -> `zeno`), analytic SDF elevation shadows, rounded clip coverage, and `softbuffer` presenter.
-- `zelo-platform` — Narrow `PlatformWindow` trait (`winit` default adapter; opt-in native macOS/Win32 adapters later without workspace forks) plus the `PlatformApp` callbacks, including the native IME anchor area.
-- `zelo-harness` — Deterministic virtual-clock runner, `wait_until_quiescent()`, JSON geometry-invariant checker (`ClippedText`, `OccludedHitTarget`, `ZeroSizedVisible`, `OffscreenFocus`), and PNG export.
-- `zelo-kit` — Pure-Rust chained styling API (`.p(16).gap(8)`), four-tier semantic themes with elevation tokens, `InteractionState` hover/press/focus/disabled resolution, overlay stack, virtualized lists, `ScrollState` + stateful scroll views, pointer-aware text editing, and the widget suite (16 widgets plus `Divider`, `Tooltip`, and `Menu`).
-- `zelo` — Public facade plus the `App`/`Runtime` loop (`zelo::run`) that owns pointer interaction, so apps read `Cx::state_of`, `Cx::hit_label`, and `Cx::advance_focus` instead of hand-writing control state; also the gallery app and the prelude.
-- `zelo-cli` — `zelo check` (theme x DPR matrix sweep with optional PNG export) and `zelo doctor`.
+- `zelo-core` — generational `NodeId` arena, `NodeKey` identity, `Entity<T>` + scoped
+  subscriptions, 3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame
+  pipeline, spring tracks, incremental `taffy` layout, semantic roles and accessibility
+  state (`checked`, `numeric`, `expanded`, `disabled`), typed `Action` keymaps, focus
+  traversal, and shared `hit_interactive`/`hit_label`/`hit_interactive_key` helpers. Zero
+  OS or rendering dependencies.
+- `zelo-paint` — bump-allocated `PaintIR`, paint-only physical-pixel snapping, analytic
+  `BoxShadow` commands, rounded clip scopes, dirty-rect diffing, the `Renderer` trait, and
+  direct `NodeId` → `AccessKit` tree sync with real roles and state.
+- `zelo-cpu` — dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas
+  (`skrifa` → `zeno`), analytic SDF elevation shadows, rounded clip coverage, and the
+  `softbuffer` presenter.
+- `zelo-platform` — narrow `PlatformWindow`/`PlatformApp` traits (the `winit` adapter,
+  IME anchor area, clipboard, dialogs, and `accesskit_winit` live here only).
+- `zelo-harness` — deterministic virtual-clock runner, `wait_until_quiescent()`, the
+  scripted `Agent`, the JSON geometry-invariant checker (`ZeroSizedVisible`,
+  `OffscreenFocus`, `OverlappingInteractiveTargets`, `ClippedByParent`, `LowContrast`),
+  semantic JSON, and PNG export.
+- `zelo-kit` — chained `El` styling (`.p(16).gap(8).disabled(true).checked(true)`),
+  four-tier semantic `Theme` design tokens (colors, spacing, type, radius, control
+  borders, elevation), `InteractionState`, overlay stack, virtualized lists,
+  `ScrollState` + stateful scroll views, pointer-aware text editing, and the widget suite.
+- `zelo` — public facade plus the `App`/`Runtime` loop (`zelo::run`) that owns pointer and
+  keyboard interaction, so apps read `Cx::state_of`, `Cx::state_of_key`, `Cx::hit_key`,
+  and `AppEvent::Activate` instead of hand-writing control state. The demo gallery and the
+  harness bridge are opt-in features (`gallery`, `harness`), never default.
+- `zelo-cli` — `zelo check` (real gallery sweep at 320/800/1280 px × both themes ×
+  1.0/1.5/2.0 DPR, with optional PNG export), `zelo doctor`, and `zelo bench`.
+
+## Interaction and keyboard model
+
+1. A pointer move resolves the interactive control under it by `NodeKey`
+   (`hit_interactive_key`), so identity never depends on a label string.
+2. A press focuses that control; a release clears the pressed target.
+3. `Tab`/`Shift+Tab` traverse focus inside the first visible `Dialog` (else the root),
+   skipping invisible and disabled nodes.
+4. `Enter`/`Space` on the focused control, and an `AccessKit` `Click`, both dispatch
+   `AppEvent::Activate { node, key, label }`; a disabled, invisible, or unkeyed node is
+   never activated.
+5. An app reduces all of it through one function per control, next to its pointer path.
 
 ## Non-Negotiable Invariants
 
-1. **Three-phase frame execution:** (1) Input/Mutation queues dirty flags -> (2) Topological reactive flush + incremental layout -> (3) Strictly read-only `PaintIR` emission.
-2. **Scoped subscriptions:** Signal and entity observers are owned by a `NodeId` scope; unmounting a subtree unsubscribes all descendants in O(k).
-3. **Zero-allocation steady state:** Per-frame `PaintIR` lives in a `bumpalo` arena reset in O(1); pixel buffers are pooled.
-4. **Paint-only physical pixel snapping:** Layout computes in logical `f32`; only `zelo-paint` snaps stationary edges to physical pixels (`round(x * dpr) / dpr`).
-5. **Single semantic source of truth:** Hit-testing, `AccessKit`, and `zelo-harness` all read the same post-layout `NodeId` arena.
-6. **Zero `unsafe` by default:** `unsafe_code = "deny"` workspace-wide, lifted only for audited SIMD loops in `zelo-cpu` or OS FFI in `zelo-platform`.
+1. **Workspace lints are law:** `unsafe_code`, `unwrap_used`, `expect_used`, `panic`, and
+   `dbg_macro` are denied, tests included, with no `#[allow]` suppressions; Clippy runs
+   with `-D warnings -D clippy::perf`.
+2. **Three-phase frames:** (1) input/mutation queues dirty flags → (2) reactive flush plus
+   incremental layout → (3) strictly read-only `PaintIR` emission.
+3. **Scoped subscriptions:** every signal and entity observer is owned by a `NodeId` scope;
+   unmounting a subtree unsubscribes all descendants in O(k).
+4. **Keyed rebuilds:** a rebuild folds the new view into the live arena by `NodeKey`,
+   keeping every surviving `NodeId` and dirtying only properties that changed.
+5. **Steady-state shape:** per-frame `PaintIR` lives in a `bumpalo` arena reset in O(1),
+   pixel buffers are pooled, and an idle frame emits 0 dirty regions and 0 commands. Per-frame
+   *allocation counts* are not claimed: a counting allocator needs `unsafe impl`.
+6. **Paint-only pixel snapping:** layout computes in logical `f32`; only `zelo-paint` snaps
+   stationary edges to physical pixels (`round(x * dpr) / dpr`).
+7. **Single semantic source of truth:** hit-testing, keyboard focus, `AccessKit`, and
+   `zelo-harness` all read the same post-layout `NodeId` arena and the same semantic roles.
+8. **Zero forks:** dependencies are ordinary `crates.io` releases, never `[patch.crates-io]`.
+   Where two versions of one crate resolve (`skrifa` 0.42 for `parley`'s shaping and 0.49 for
+   this rasterizer's outline API), the split is upstream and `deny.toml` records it.
