@@ -289,9 +289,16 @@ pages, Overview samples, per-page journey tests, hover-rebuild perf test
   can lag one read; documented on the type). Copy wording only claims
   the system clipboard when the API is actually reachable (secure
   context); otherwise it honestly says "(in-app)".
-- **No monospace font family** in the text engine, so code blocks use
-  the regular sans at `font_sm` (noted in the code panel's caption
-  area by omission — visual only).
-- **Overview "Mounted nodes"** reads `arena.len()` during `view()`
-  (previous frame's tree); it converges after the first rebuild cycle.
-  Cosmetic, catalog-side.
+- **No monospace font family: resolved.** `FontFamily::{Sans,
+  Monospace}` threads through node → layout measurement → paint spec →
+  CPU shaping (and GPU cache keys); IBM Plex Mono is bundled next to
+  Inter (OFL) and registered as the monospace generic, so code renders
+  identically on every OS. The catalog code panel uses it.
+- **Overview "Mounted nodes": moot.** The Phase 4 redesign removed
+  that readout cell; nothing in `view()` reads `arena.len()` anymore.
+- **`catalog_render` stays a local review tool** (decision): the
+  ignored sweep in `crates/zelo/tests/catalog_render.rs` renders every
+  page × theme × width to `target/zelo-review/` for human/LLM visual
+  review on demand. CI uploads no PNG artifacts — the `TextOverflow`
+  invariant, journeys, and golden checksums carry the mechanical
+  coverage; eyeballing stays a deliberate local step, not a gate.
