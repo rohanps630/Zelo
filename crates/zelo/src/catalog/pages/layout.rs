@@ -274,7 +274,7 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
 /// onto its labels.
 fn pane(theme: &Theme, title: &str) -> El {
     col()
-        .h(92.0)
+        .flex_grow(1.0)
         .p(theme.space_sm)
         .gap(theme.space_xs)
         .bg(theme.input_bg)

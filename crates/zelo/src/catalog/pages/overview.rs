@@ -218,6 +218,7 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
         _ => "Notes: right-click anywhere for the context menu.",
     };
     let right = col()
+        .flex_grow(1.0)
         .gap(theme.space_md)
         .p(theme.space_sm)
         .child(
@@ -231,9 +232,12 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
                 ]),
         )
         .child(text(copy).font_size(theme.font_sm).fg(theme.text_secondary));
-    let tree_el = tree(theme, &tree_roots(), &catalog.stateful_tree, |label| {
-        cx.state_of(label)
-    });
+    let tree_el = col().flex_grow(1.0).child(tree(
+        theme,
+        &tree_roots(),
+        &catalog.stateful_tree,
+        |label| cx.state_of(label),
+    ));
     let split = split_pane(
         theme,
         if m.compact {
@@ -250,13 +254,7 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
     let body = col()
         .gap(theme.space_md)
         .child(strip)
-        .child(
-            col()
-                .w((m.content_w - theme.space_lg * 2.0).max(120.0))
-                .h(190.0)
-                .overflow(Overflow::Hidden)
-                .child(split),
-        )
+        .child(split.h(190.0))
         .child(links(
             theme,
             cx,
