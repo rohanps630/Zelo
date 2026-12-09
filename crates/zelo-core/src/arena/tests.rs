@@ -11,12 +11,10 @@ const ALL_PHASES: [FramePhase; 3] = [
     FramePhase::PaintReadOnly,
 ];
 
-/// Removing a subtree must release the subscriptions attached inside it.
-///
-/// Leaving them behind keeps the reactive layer writing into dead node ids and
-/// leaks a subscription for every unmounted row of a virtualized list.
+/// Removing a subtree unmounts every descendant together.
+
 #[test]
-fn removing_a_subtree_releases_every_scoped_subscription() -> Result<(), PhaseError> {
+fn removing_a_subtree_unmounts_the_whole_subtree() -> Result<(), PhaseError> {
     let mut arena = Arena::new();
     let root = arena.insert(Node::default())?;
     let middle = arena.insert(Node::default())?;
@@ -26,22 +24,12 @@ fn removing_a_subtree_releases_every_scoped_subscription() -> Result<(), PhaseEr
     arena.append_child(middle, leaf)?;
     arena.append_child(root, sibling)?;
 
-    arena.attach_subscription(leaf, SubscriptionId::from(slotmap::KeyData::from_ffi(1)))?;
-    arena.attach_subscription(middle, SubscriptionId::from(slotmap::KeyData::from_ffi(2)))?;
-    let survivor = SubscriptionId::from(slotmap::KeyData::from_ffi(3));
-    arena.attach_subscription(sibling, survivor)?;
-    assert_eq!(arena.active_subscription_count(), 3);
-
     let removed = arena.remove_subtree(middle)?;
     assert_eq!(removed, 2, "middle and leaf are unmounted together");
-    assert_eq!(
-        arena.active_subscription_count(),
-        1,
-        "only the surviving sibling keeps its subscription"
-    );
+    assert!(arena.get(middle).is_none() && arena.get(leaf).is_none());
+    assert!(arena.get(sibling).is_some(), "the sibling subtree survives");
 
     let _ = arena.remove_subtree(root)?;
-    assert_eq!(arena.active_subscription_count(), 0);
     assert!(arena.is_empty());
     Ok(())
 }
@@ -81,7 +69,6 @@ fn every_mutation_is_rejected_during_paint() -> Result<(), PhaseError> {
     let root = arena.insert(Node::default())?;
     let child = arena.insert(Node::default())?;
     arena.append_child(root, child)?;
-    arena.attach_subscription(root, SubscriptionId::from(slotmap::KeyData::from_ffi(7)))?;
     arena.transition_phase(FramePhase::LayoutFlush)?;
     arena.transition_phase(FramePhase::PaintReadOnly)?;
 
@@ -95,10 +82,6 @@ fn every_mutation_is_rejected_during_paint() -> Result<(), PhaseError> {
     );
     assert_eq!(
         arena.mark_dirty(root, DirtyFlags::PAINT),
-        Err(PhaseError::MutationDuringPaint)
-    );
-    assert_eq!(
-        arena.attach_subscription(root, SubscriptionId::from(slotmap::KeyData::from_ffi(8))),
         Err(PhaseError::MutationDuringPaint)
     );
     assert_eq!(
@@ -116,7 +99,6 @@ fn every_mutation_is_rejected_during_paint() -> Result<(), PhaseError> {
     assert_eq!(arena.commit_paint(), Err(PhaseError::MutationDuringPaint));
 
     assert_eq!(arena.len(), 2, "nothing was inserted or removed");
-    assert_eq!(arena.active_subscription_count(), 1);
     assert!(arena.get(child).is_some(), "the child survived");
     Ok(())
 }

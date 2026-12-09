@@ -116,7 +116,7 @@ pub trait App: Sized + 'static {
 
     /// Runs once after the first view is mounted, before the first frame.
     ///
-    /// Apps register keybindings, entities, and other startup work here once
+    /// Apps register keybindings and other startup work here once
     /// instead of on every rebuild.
     fn init(&mut self, cx: &mut Cx<'_>) {
         let _ = cx;

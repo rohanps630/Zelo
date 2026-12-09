@@ -6,8 +6,8 @@ type ClockInstant = std::time::Instant;
 type ClockInstant = web_time::Instant;
 
 use zelo_core::{
-    ActionId, Arena, EntityStore, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point,
-    SemanticRole, Size, hit_interactive_key,
+    ActionId, Arena, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point, SemanticRole,
+    Size, hit_interactive_key,
 };
 use zelo_cpu::{CpuRenderer, EngineMeasure, RenderBackend};
 use zelo_paint::{DirtyRegions, PaintArena, emit_arena};
@@ -24,7 +24,7 @@ const MAX_DT: f32 = 1.0 / 30.0;
 /// Step used by the first frame after a dormant window, instead of the wall-clock gap.
 pub const RESUME_DT: f32 = 1.0 / 120.0;
 
-/// Owns the arena, entities, keymap, springs, layout, paint arena, and CPU renderer.
+/// Owns the arena, keymap, springs, layout, paint arena, and CPU renderer.
 ///
 /// The runtime drives the strict three-phase loop for you: input mutations run in
 /// `InputMutation`, layout flushes in `LayoutFlush`, and paint is strictly
@@ -33,7 +33,6 @@ pub const RESUME_DT: f32 = 1.0 / 120.0;
 pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     app: A,
     pub(super) arena: Arena,
-    entities: EntityStore,
     pub(super) keymap: Keymap,
     pub(super) motion: MotionRegistry,
     layout: zelo_core::LayoutEngine,
@@ -94,7 +93,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let mut runtime = Self {
             app,
             arena: Arena::new(),
-            entities: EntityStore::new(),
             keymap: Keymap::new(),
             motion: MotionRegistry::new(),
             layout: zelo_core::LayoutEngine::new(),
@@ -120,8 +118,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_commands: 0,
             last_error: None,
         };
-        // Startup work runs once before the first view mounts so entities and
-        // keybindings initialized here are visible on frame 1.
+        // Startup work runs once before the first view mounts so keybindings
+        // initialized here are visible on frame 1.
         runtime.with_cx(|app, cx| app.init(cx));
         runtime.rebuild();
         runtime
@@ -274,7 +272,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Rebuilds the retained tree in place, reconciling the view by key.
     ///
     /// Matching the new view against the live nodes keeps every `NodeId` that
-    /// still exists, so springs, scoped subscriptions, and keyboard focus stay
+    /// still exists, so springs and keyboard focus stay
     /// bound to the same node and only changed properties are dirtied.
     pub fn rebuild(&mut self) {
         // Focus and motion follow the same keyed element across the rebuild.
@@ -376,9 +374,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if self.needs_rebuild {
             self.rebuild();
         }
-        let flushed = self.entities.flush(&mut self.arena);
-        let _ = self.note("entity flush", flushed);
-
         // Phase 2 — layout flush.
         self.enter_phase(FramePhase::LayoutFlush);
         if let Some(root) = self.root {
@@ -503,7 +498,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let (text, images, paths) = self.renderer.resources().split_mut();
         let mut cx = Cx {
             arena: &mut self.arena,
-            entities: &mut self.entities,
             keymap: &mut self.keymap,
             clipboard: &mut self.clipboard,
             images,

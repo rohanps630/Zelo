@@ -1,4 +1,4 @@
-//! Core retained UI arena, phase-locked reactivity, incremental layout, springs, and hit-testing.
+//! Core retained UI arena, phase-locked frames, incremental layout, springs, and hit-testing.
 
 pub mod action;
 pub mod arena;
@@ -11,15 +11,11 @@ pub mod key;
 pub mod layout;
 pub mod motion;
 pub mod path;
-pub mod reactivity;
 pub mod semantic;
 pub mod text;
 
 pub use action::{Action, ActionId, Keymap};
-pub use arena::{
-    Arena, DirtyFlags, EntityId, FramePhase, Live, Node, NodeId, PhaseError, SemanticRole,
-    SubscriptionId,
-};
+pub use arena::{Arena, DirtyFlags, FramePhase, Live, Node, NodeId, PhaseError, SemanticRole};
 pub use geometry::{
     BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, PointerButton, Rect,
     Size,
@@ -38,7 +34,6 @@ pub use layout::{
 };
 pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack, TweenTrack};
 pub use path::{PathData, PathId, PathSegment, PathStore, PathStyle};
-pub use reactivity::{Entity, EntityStore};
 pub use semantic::NumericValue;
 pub use text::{
     ApproxTextMeasure, FontWeight, TextAlign, TextHitRequest, TextHitTest, TextMeasure, TextSpan,
@@ -58,33 +53,6 @@ mod tests {
             arena.insert(Node::default()),
             Err(PhaseError::MutationDuringPaint)
         );
-    }
-
-    #[test]
-    fn reactive_entity_coalesces_and_prunes_unmounted_nodes() -> Result<(), PhaseError> {
-        let mut arena = Arena::new();
-        let mut store = EntityStore::new();
-        let counter = store.insert(0u32);
-
-        let n1 = arena.insert(Node::default())?;
-        let n2 = arena.insert(Node::default())?;
-        arena.clear_all_dirty()?;
-
-        let _ = store.subscribe(&mut arena, n1, counter, DirtyFlags::PAINT)?;
-        let _ = store.subscribe(&mut arena, n2, counter, DirtyFlags::PAINT)?;
-
-        // Burst of 100 mutations coalesces into one flush.
-        for _ in 0..100 {
-            let _ = store.update(counter, |v| *v += 1);
-        }
-        assert_eq!(store.read(counter), Some(&100));
-
-        // Unmount n2 before flush; flush should prune its dead subscription.
-        let _ = arena.remove_subtree(n2)?;
-        let dirtied = store.flush(&mut arena)?;
-        assert_eq!(dirtied, 1);
-        assert_eq!(store.live_subscription_count(), 1);
-        Ok(())
     }
 
     #[test]

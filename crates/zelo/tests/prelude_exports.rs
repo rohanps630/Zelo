@@ -24,7 +24,6 @@ fn every_prelude_name_resolves() {
     let _ = std::mem::size_of::<DirtyFlags>();
     let _ = std::mem::size_of::<Easing>();
     let _ = std::mem::size_of::<Edges>();
-    let _ = std::mem::size_of::<EntityId>();
     let _ = std::mem::size_of::<FramePhase>();
     let _ = std::mem::size_of::<GradientStop>();
     let _ = std::mem::size_of::<IconKind>();

@@ -1,6 +1,7 @@
 # Zelo Architecture
 
-Zelo is a lean, CPU-first reactive native Rust UI framework designed around three goals:
+Zelo is a lean, CPU-first retained-tree (Elm-style) native Rust UI framework designed
+around three goals:
 1. **Tiny native footprint** (dirty-rect CPU rendering, 0% idle CPU, a bounded glyph
    atlas, zero GPU driver quirks).
 2. **GPU-ready boundary** (flat, bump-allocated `PaintIR` so a thin native GPU backend
@@ -10,8 +11,8 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
 
 ## Strict Crate Dependency DAG
 
-- `zelo-core` — generational `NodeId` arena, `NodeKey` identity, `Entity<T>` + scoped
-  subscriptions, 3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame
+- `zelo-core` — generational `NodeId` arena, `NodeKey` identity,
+  3-bit dirty flags (`TRANSFORM | PAINT | LAYOUT`), phase-locked frame
   pipeline, spring tracks, incremental `taffy` layout, semantic roles and accessibility
   state (`checked`, `numeric`, `expanded`, `disabled`), typed `Action` keymaps, focus
   traversal, and shared `hit_interactive`/`hit_label`/`hit_interactive_key` helpers. Zero
@@ -70,10 +71,12 @@ Zelo is a lean, CPU-first reactive native Rust UI framework designed around thre
 1. **Workspace lints are law:** `unsafe_code`, `unwrap_used`, `expect_used`, `panic`, and
    `dbg_macro` are denied, tests included, with no `#[allow]` suppressions; Clippy runs
    with `-D warnings -D clippy::perf`.
-2. **Three-phase frames:** (1) input/mutation queues dirty flags → (2) reactive flush plus
-   incremental layout → (3) strictly read-only `PaintIR` emission.
-3. **Scoped subscriptions:** every signal and entity observer is owned by a `NodeId` scope;
-   unmounting a subtree unsubscribes all descendants in O(k).
+2. **Three-phase frames:** (1) input/mutation queues dirty flags → (2) incremental
+   layout → (3) strictly read-only `PaintIR` emission.
+3. **App-owned state (no reactive store):** all application state lives in the `App`
+   struct; the framework holds no entity/signal store. `view` is a pure function of
+   app state plus the interaction snapshot (`Cx::state_of`, hover/press/focus), and
+   updates flow only through `App::on_event`/`on_action` replies.
 4. **Keyed rebuilds:** a rebuild folds the new view into the live arena by `NodeKey`,
    keeping every surviving `NodeId` and dirtying only properties that changed.
 5. **Steady-state shape:** per-frame `PaintIR` lives in a `bumpalo` arena reset in O(1),

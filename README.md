@@ -1,7 +1,9 @@
 # Zelo
 
-A lean, CPU-first reactive native Rust UI framework with a GPU-ready `PaintIR` and
-first-class headless verification.
+A lean, CPU-first retained-tree (Elm-style) native Rust UI framework with a GPU-ready
+`PaintIR` and first-class headless verification. All application state lives in the
+app's own struct; the framework keeps no hidden reactive store — `view` is a pure
+function of app state plus the runtime's interaction snapshot.
 
 `zelo` renders with a dirty-rect CPU rasterizer (0% idle CPU, no GPU driver), keeps a
 retained, keyed node arena that rebuilds in place, and ships a deterministic headless
@@ -11,7 +13,7 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 
 | Crate | Role |
 |---|---|
-| `zelo-core` | Generational `Arena` (`NodeId`, `NodeKey`), 3-bit `DirtyFlags`, phase-locked `FramePhase`, scoped subscriptions, incremental `taffy` layout, springs, hit-testing, focus traversal, semantic roles. No OS or rendering dependencies. |
+| `zelo-core` | Generational `Arena` (`NodeId`, `NodeKey`), 3-bit `DirtyFlags`, phase-locked `FramePhase`, incremental `taffy` layout, springs, hit-testing, focus traversal, semantic roles. No OS or rendering dependencies. |
 | `zelo-paint` | Bump-allocated `PaintIR`, paint-only pixel snapping, rounded clips, `DirtyRegions`, the `Renderer` trait, and the `AccessKit` tree sync. No backend dependencies. |
 | `zelo-cpu` | Dirty-rect clipped CPU rasterizer, weight-aware LRU glyph atlas (`skrifa` → `zeno`), analytic shadows, rounded clip coverage, `softbuffer` presenter. |
 | `zelo-platform` | Narrow `PlatformWindow`/`PlatformApp` traits with the `winit` adapter (plus IME anchor, clipboard, dialogs, `accesskit_winit`, opt-in native menu bar — attaches on macOS only; Windows currently needs an `unsafe` muda call this workspace denies). |
@@ -222,5 +224,5 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
 ## Design invariants
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate DAG and the invariants (phase-locked
-frames, scoped subscriptions, paint-only pixel snapping, a single semantic source of truth,
+frames, keyed reconciliation, paint-only pixel snapping, a single semantic source of truth,
 zero `unsafe`), and [docs/ROADMAP.md](docs/ROADMAP.md) for milestones.

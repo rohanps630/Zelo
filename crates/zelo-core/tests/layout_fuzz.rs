@@ -156,11 +156,6 @@ fn assert_sane(arena: &Arena, context: &str) {
             "{context}: node {id:?} measured {node:?}"
         );
     }
-    assert_eq!(
-        arena.active_subscription_count(),
-        0,
-        "{context}: layout leaks no subscription"
-    );
 }
 
 const VIEWPORTS: [Size; 6] = [

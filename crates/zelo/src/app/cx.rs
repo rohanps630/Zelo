@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, EntityStore, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData,
-    PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev,
+    Arena, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData, PathId,
+    PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev,
     hit_interactive, hit_interactive_key, hit_label, set_focus,
 };
 use zelo_kit::{InteractionState, ScrollState};
@@ -21,7 +21,6 @@ use super::timers::TimerQueue;
 /// Borrowed access to the retained state available while building a view.
 pub struct Cx<'a> {
     pub arena: &'a mut Arena,
-    pub entities: &'a mut EntityStore,
     pub keymap: &'a mut Keymap,
     pub clipboard: &'a mut Clipboard,
     /// Renderer-owned texture store backing [`zelo_core::ImageId`] handles.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Removed the unused reactive layer (`Entity`, `EntityId`, `EntityStore`,
+  `SubscriptionId`, arena scoped subscriptions, `Cx::entities`): Zelo is a
+  retained-tree Elm-style engine and now says so everywhere; app state lives
+  solely in the `App` struct. Breaking for the removed pub items.
 - Accessibility semantics for forms and status text: nodes now carry
   `invalid`, `required`, `description`, and `live` (`Live::Polite|Assertive`)
   state through `El` builders and reconciliation into the AccessKit tree.

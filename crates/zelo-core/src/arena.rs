@@ -1,6 +1,5 @@
 //! Generational UI node arena, 3-bit dirty propagation, and strict phase-locked transitions.
 
-use rustc_hash::FxHashSet;
 use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
@@ -20,11 +19,6 @@ new_key_type! {
     /// Generational handle to a UI node in [`Arena`].
     pub struct NodeId;
 
-    /// Generational handle to a shared application entity.
-    pub struct EntityId;
-
-    /// Generational handle to a scoped reactive subscription.
-    pub struct SubscriptionId;
 }
 
 impl NodeId {
@@ -46,7 +40,7 @@ pub use crate::dirty::DirtyFlags;
 /// Strict three-phase frame model preventing re-entrant borrows and layout-during-paint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FramePhase {
-    /// Event dispatch and reactive state mutations queue dirty flags only.
+    /// Event dispatch queues dirty flags only.
     InputMutation,
     /// Deferred dirty queue flushes reactive bindings and incremental layout.
     LayoutFlush,
@@ -125,7 +119,6 @@ pub struct Node {
     pub radius: f32,
     /// Soft elevation painted behind the node's surface, if any.
     pub shadow: Option<BoxShadow>,
-    pub subscriptions: SmallVec<[SubscriptionId; 2]>,
 }
 
 impl Default for Node {
@@ -176,7 +169,6 @@ impl Default for Node {
             border_color: Color::TRANSPARENT,
             radius: 0.0,
             shadow: None,
-            subscriptions: SmallVec::new(),
         }
     }
 }
@@ -203,11 +195,10 @@ impl std::fmt::Display for PhaseError {
 
 impl std::error::Error for PhaseError {}
 
-/// Generational UI node arena with phase enforcement and scoped subscription cleanup.
+/// Generational UI node arena with phase enforcement.
 #[derive(Debug)]
 pub struct Arena {
     nodes: SlotMap<NodeId, Node>,
-    active_subscriptions: FxHashSet<SubscriptionId>,
     dirty_queue: Vec<NodeId>,
     phase: FramePhase,
     structure_epoch: u64,
@@ -225,7 +216,6 @@ impl Arena {
     pub fn new() -> Self {
         Self {
             nodes: SlotMap::with_key(),
-            active_subscriptions: FxHashSet::default(),
             dirty_queue: Vec::new(),
             phase: FramePhase::InputMutation,
             structure_epoch: 0,
@@ -360,22 +350,7 @@ impl Arena {
         Ok(())
     }
 
-    pub fn attach_subscription(
-        &mut self,
-        node_id: NodeId,
-        sub_id: SubscriptionId,
-    ) -> Result<(), PhaseError> {
-        if self.phase == FramePhase::PaintReadOnly {
-            return Err(PhaseError::MutationDuringPaint);
-        }
-        if let Some(node) = self.nodes.get_mut(node_id) {
-            node.subscriptions.push(sub_id);
-            self.active_subscriptions.insert(sub_id);
-        }
-        Ok(())
-    }
-
-    /// Removes a subtree and automatically unsubscribes all scoped subscriptions in O(k).
+    /// Removes a subtree from the arena in O(k).
     pub fn remove_subtree(&mut self, root: NodeId) -> Result<usize, PhaseError> {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
@@ -395,9 +370,6 @@ impl Arena {
         while let Some(id) = stack.pop() {
             if let Some(node) = self.nodes.remove(id) {
                 removed += 1;
-                for sub in node.subscriptions {
-                    self.active_subscriptions.remove(&sub);
-                }
                 stack.extend(node.children);
             }
         }
@@ -456,11 +428,6 @@ impl Arena {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
-    }
-
-    #[must_use]
-    pub fn active_subscription_count(&self) -> usize {
-        self.active_subscriptions.len()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (NodeId, &Node)> {

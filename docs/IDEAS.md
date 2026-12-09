@@ -9,8 +9,8 @@ Clean-room architectural ideas synthesized from studying CPUI, Rune, Expo Exact,
 - [ ] **Context-predicate keymaps** *(v0.1.x)* — Match shortcuts against an ancestor context stack (`"Editor"`, `"Modal"`, `"List"`).
 - [ ] **Typed `Operation` tree visitor** *(v0.1.x)* — Imperative focus/scroll/measure queries without exposing raw widget pointers.
 - [ ] **Columnar (SoA) node arena** *(v0.2)* — Move cold optional fields (`text`, `paint_style`, `semantics`) into `SecondaryMap<NodeId, T>` so hit-testing and layout stay cache-hot.
-- [ ] **Retained exit-animation ghosts** *(v0.2)* — Keep unmounted nodes paintable (non-interactive, hidden from hit-test/AccessKit) until their exit spring settles, then reap `NodeId` and subscriptions.
-- [ ] **Hash-deduplicated `Subscription` recipes** *(v0.2)* — Declarative background streams (timers, watchers, sockets) managed automatically by the runtime.
+- [ ] **Retained exit-animation ghosts** *(v0.2)* — Keep unmounted nodes paintable (non-interactive, hidden from hit-test/AccessKit) until their exit spring settles, then reap `NodeId`.
+- [ ] **Declarative background-stream recipes** *(v0.2)* — Timer/watcher/socket streams declared next to the view and managed automatically by the runtime.
 
 ## 2. `zelo-paint` & `zelo-cpu` — Rendering, Text & Memory
 - [ ] **Two-tier `Parley` cache** *(v0.1.x)* — Cache shaped `Layout` separately from wrapped width so live window resize re-wraps without re-shaping.

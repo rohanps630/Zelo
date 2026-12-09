@@ -5,8 +5,8 @@ use super::*;
 impl Node {
     /// Folds a rebuilt node into this live one, returning the dirt to schedule.
     ///
-    /// `bounds`, `prev_bounds`, the key, the children, and the scoped
-    /// subscriptions are preserved, so only properties that actually changed are
+    /// `bounds`, `prev_bounds`, the key, and the children are preserved, so
+    /// only properties that actually changed are
     /// dirtied: a hover restyle marks `PAINT` alone and never reflows the frame,
     /// while a layout, text, or visibility change marks `LAYOUT | PAINT`.
     pub fn reuse(&mut self, next: Self) -> DirtyFlags {
@@ -26,7 +26,6 @@ impl Node {
         // Pending dirt from this frame is kept: `mark_dirty` adds the new flags.
         let dirty = self.dirty;
         let children = std::mem::take(&mut self.children);
-        let subscriptions = std::mem::take(&mut self.subscriptions);
         *self = next;
         self.parent = parent;
         (self.bounds, self.prev_bounds, self.prev_offset) = (bounds, prev_bounds, prev_offset);
@@ -37,7 +36,6 @@ impl Node {
         self.focused = focused && !self.disabled;
         self.dirty = dirty;
         self.children = children;
-        self.subscriptions = subscriptions;
         let mut flags = DirtyFlags::NONE;
         if layout_changed {
             flags.insert(DirtyFlags::LAYOUT);

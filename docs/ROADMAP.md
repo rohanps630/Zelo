@@ -8,7 +8,7 @@
 - [x] Local exit gate verified (`cargo fmt`, `cargo clippy`, `cargo test`)
 
 ## Phase 1 — Intrinsic Text, Alignment & `taffy` Layout
-- [x] Modular `zelo-core`: generational `Arena`, 3-bit `DirtyFlags`, phase-locked `FramePhase`, deferred `EntityStore` + scoped subscriptions, incremental layout, `MotionRegistry` springs, `hit_test` + focus traversal, WCAG color contrast
+- [x] Modular `zelo-core`: generational `Arena`, 3-bit `DirtyFlags`, phase-locked `FramePhase`, incremental layout, `MotionRegistry` springs, `hit_test` + focus traversal, WCAG color contrast
 - [x] `zelo-paint`: bump-allocated `PaintArena`/`PaintList`, `RoundedRect` + `TextRun`, paint-only pixel snapping, `emit_arena` dirty-rect diffing, clip stack for scrolling containers
 - [x] `zelo-cpu`: dirty-rect clipped rounded-rect rasterizer, `parley` 0.9 / `skrifa` 0.49 / `zeno` 0.3 text engine with a parsed-font cache and bounded LRU glyph atlas
 - [x] `zelo-kit`: chained pure-Rust `El` builder (`.p()`, `.gap()`, `.bg()`, `.fg()`, `.radius()`, `.border()`, `.w()`, `.h()`, `.min_w()`, `.max_w()`, `.flex_grow()`, `.absolute()`, `.overlay()`) mounting into `Arena`
@@ -23,7 +23,7 @@
 - [x] Exit gate: headless `./run check` green; keymap dispatch, focus traversal, and `AccessKit` sync unit-tested
 
 ## Phase 3 — `App` Runtime, Pacing & Dirty Rects
-- [x] Ergonomic `pub trait App` + `zelo::run(options, app)` owning `Arena`, `EntityStore`, `Keymap`, `MotionRegistry`, `PaintArena`, and `CpuRenderer`
+- [x] Ergonomic `pub trait App` + `zelo::run(options, app)` owning `Arena`, `Keymap`, `MotionRegistry`, `PaintArena`, and `CpuRenderer`
 - [x] Adaptive pacing: `ControlFlow::Wait` (0.0% idle CPU) with paced ~8 ms frames only while springs are active
 - [x] True dirty-rect painting: coalesced `DirtyRegions` from `prev_bounds ∪ bounds`, committed per frame, flags cleared after render
 - [x] Exit gate: idle frames emit 0 dirty rects and springs tick `TRANSFORM`-only without triggering layout
