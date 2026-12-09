@@ -8,6 +8,7 @@
 //! helpers serve live inline errors and submit-time checks.
 
 use crate::{El, Theme};
+use zelo_core::Live;
 
 /// One validation rule's verdict: `Ok(())` accepts, `Err(message)` rejects
 /// with a user-facing sentence.
@@ -121,15 +122,23 @@ pub fn field_with(
                 .label(format!("{label} (required)")),
         );
     }
+    let mut control = control.label(label.to_owned());
+    if mark_required {
+        control = control.required(true);
+    }
+    if let Some(error) = error {
+        control = control.invalid(true).description(error.to_owned());
+    }
     let mut column = crate::col()
         .gap(theme.space_xs)
         .align_self(zelo_core::AlignSelf::Start)
-        .children([label_row, control.label(label.to_owned())]);
+        .children([label_row, control]);
     if let Some(error) = error {
         column = column.child(
             crate::text(error.to_owned())
                 .font_size(theme.font_xs)
                 .fg(theme.danger)
+                .live(Live::Polite)
                 .label(format!("{label}: {error}")),
         );
     } else if let Some(helper) = helper {
@@ -219,6 +228,13 @@ mod tests {
                 })
                 .ok_or("labelled control present")?;
             assert_eq!(control.1.role, zelo_core::SemanticRole::Button);
+            assert!(control.1.invalid, "error marks the control invalid");
+            assert!(control.1.required, "required marker reaches the control");
+            assert_eq!(
+                control.1.description.as_deref(),
+                Some("Enter a valid email address."),
+                "the error text is linked as the control's description"
+            );
             // The error paints in the danger token and names its field.
             let error = arena
                 .iter()
@@ -227,6 +243,11 @@ mod tests {
                 })
                 .ok_or("error node present")?;
             assert_eq!(error.1.fg_color, Some(theme.danger));
+            assert_eq!(
+                error.1.live,
+                Some(Live::Polite),
+                "inline errors are a polite live region"
+            );
             // Error replaces helper text.
             assert!(
                 arena
@@ -256,7 +277,36 @@ mod tests {
             .find(|(_, node)| node.text.as_deref() == Some("As on your passport."))
             .ok_or("helper node present")?;
         assert_eq!(helper.1.fg_color, Some(theme.text_muted));
+        let control = arena
+            .iter()
+            .find(|(_, node)| {
+                node.label.as_deref() == Some("Name")
+                    && node.role == zelo_core::SemanticRole::Button
+            })
+            .ok_or("labelled control present")?;
+        assert!(!control.1.invalid, "no error, no invalid state");
+        assert!(!control.1.required, "unmarked fields are not required");
+        assert_eq!(control.1.description, None);
         let _ = root;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod toast_live_tests {
+    use crate::toast;
+    use zelo_core::Arena;
+
+    #[test]
+    fn toast_pill_is_a_polite_live_region() -> Result<(), Box<dyn std::error::Error>> {
+        let theme = crate::Theme::dark();
+        let mut arena = Arena::new();
+        toast(&theme, "Saved").mount(&mut arena)?;
+        let pill = arena
+            .iter()
+            .find(|(_, node)| node.label.as_deref() == Some("Dismiss toast"))
+            .ok_or("toast pill mounted")?;
+        assert_eq!(pill.1.live, Some(zelo_core::Live::Polite));
         Ok(())
     }
 }

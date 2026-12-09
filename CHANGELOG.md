@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Accessibility semantics for forms and status text: nodes now carry
+  `invalid`, `required`, `description`, and `live` (`Live::Polite|Assertive`)
+  state through `El` builders and reconciliation into the AccessKit tree.
+  `field_with` wires error → invalid+description, required marker → required,
+  and polite live regions on error text and toasts (WCAG 3.3.1/4.1.2/4.1.3).
 - Deterministic headless text: the bundled Inter font (SIL OFL 1.1, now in
   `zelo-cpu/assets` behind its opt-in `bundled-font` feature) is registered by
   default in `zelo-harness` (`Agent`, `HeadlessSession`) before the first

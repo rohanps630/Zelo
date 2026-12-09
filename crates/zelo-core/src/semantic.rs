@@ -39,6 +39,16 @@ pub enum SemanticRole {
     ComboBox,
 }
 
+/// Live-region politeness for transient/status content: assistive technology
+/// announces changes to the node's text without moving focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Live {
+    /// Announce at the next natural pause.
+    Polite,
+    /// Interrupt and announce immediately (assertive: errors, alerts).
+    Assertive,
+}
+
 impl SemanticRole {
     /// True when a pointer or the keyboard can operate this role as a control.
     ///

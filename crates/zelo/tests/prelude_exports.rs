@@ -35,6 +35,7 @@ fn every_prelude_name_resolves() {
     let _ = std::mem::size_of::<KeyChord>();
     let _ = std::mem::size_of::<Keymap>();
     let _ = std::mem::size_of::<LayoutStyle>();
+    let _ = std::mem::size_of::<Live>();
     let _ = std::mem::size_of::<LinearGradient>();
     let _ = std::mem::size_of::<MotionRegistry>();
     let _ = std::mem::size_of::<NodeKey>();

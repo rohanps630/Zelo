@@ -402,6 +402,7 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
         .p(theme.space_xl)
         .children([crate::row()
             .role(SemanticRole::Button)
+            .live(zelo_core::Live::Polite)
             .focusable(state.is_enabled())
             .disabled(!state.is_enabled())
             .label("Dismiss toast")

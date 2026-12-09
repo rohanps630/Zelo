@@ -1,5 +1,6 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
+mod a11y;
 mod plan;
 mod transform;
 mod visual;

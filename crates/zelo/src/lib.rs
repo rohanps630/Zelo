@@ -34,7 +34,7 @@ pub mod prelude {
         Easing, Edges, Entity, EntityId, EntityStore, FlexDirection, FlexWrap, FramePhase,
         GradientStop, GridPlacement, GridTemplate, GridTrack, IconKind, ImageData, ImageFit,
         ImageId, ImageStore, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine,
-        LayoutStyle, LinearGradient, Modifiers, MotionRegistry, Node, NodeId, NodeKey,
+        LayoutStyle, LinearGradient, Live, Modifiers, MotionRegistry, Node, NodeId, NodeKey,
         NumericValue, Overflow, PathData, PathId, PathSegment, PathStore, PathStyle, Point,
         Position, Rect, SemanticRole, Size, SpringConfig, SpringTrack, TextAlign, TextMeasure,
         TextSpan, TweenTrack, compute_layout, compute_layout_with_measure, focus_next, focus_prev,

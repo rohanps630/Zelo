@@ -141,3 +141,30 @@ fn offset_and_opacity_reuse_dirties_transform_only() {
     // An unchanged rebuild dirties nothing at all.
     assert_eq!(node.reuse(node.clone()), DirtyFlags::NONE);
 }
+
+/// Accessibility-state changes (WCAG-invalid/required/description/live) are
+/// announce-only changes: they must dirty `PAINT` (so the AccessKit tree
+/// republishes) without ever dirtying `LAYOUT`.
+#[test]
+fn a11y_state_reuse_dirties_paint_only() {
+    let mut node = Node::default();
+    let invalid = Node {
+        invalid: true,
+        ..Node::default()
+    };
+    assert_eq!(node.reuse(invalid), DirtyFlags::PAINT);
+    assert!(node.invalid);
+
+    let mut described = node.clone();
+    described.required = true;
+    described.description = Some("Enter a valid email address.".to_owned());
+    described.live = Some(crate::Live::Polite);
+    assert_eq!(node.reuse(described), DirtyFlags::PAINT);
+    assert!(node.required);
+    assert_eq!(
+        node.description.as_deref(),
+        Some("Enter a valid email address.")
+    );
+    assert_eq!(node.live, Some(crate::Live::Polite));
+    assert_eq!(node.reuse(node.clone()), DirtyFlags::NONE);
+}

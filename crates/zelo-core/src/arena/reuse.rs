@@ -83,6 +83,10 @@ impl Node {
             || self.checked != next.checked
             || self.numeric != next.numeric
             || self.expanded != next.expanded
+            || self.invalid != next.invalid
+            || self.required != next.required
+            || self.description != next.description
+            || self.live != next.live
             || self.pointer_events != next.pointer_events
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical

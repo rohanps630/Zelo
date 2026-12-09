@@ -4,7 +4,7 @@ use accesskit::{
     Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, Toggled, TreeId,
     TreeInfo, TreeUpdate,
 };
-use zelo_core::{Arena, NodeId, Rect, SemanticRole};
+use zelo_core::{Arena, Live, NodeId, Rect, SemanticRole};
 
 /// Maps an arena [`NodeId`] one-to-one onto its AccessKit identity.
 #[must_use]
@@ -136,6 +136,21 @@ pub fn build_tree_update(
         if let Some(expanded) = node.expanded {
             access.set_expanded(expanded);
         }
+        if node.invalid {
+            access.set_invalid(accesskit::Invalid::True);
+        }
+        if node.required {
+            access.set_required();
+        }
+        if let Some(description) = &node.description {
+            access.set_description(description.clone());
+        }
+        if let Some(live) = node.live {
+            access.set_live(match live {
+                Live::Polite => accesskit::Live::Polite,
+                Live::Assertive => accesskit::Live::Assertive,
+            });
+        }
         if node.disabled {
             access.set_disabled();
         }
@@ -234,292 +249,5 @@ pub fn summarize(update: &TreeUpdate) -> AccessSummary {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use zelo_core::{
-        Edges, FlexDirection, FramePhase, LayoutStyle, Node, SemanticRole, Size, compute_layout,
-    };
-
-    #[test]
-    fn accesskit_tree_mirrors_arena_ids_roles_and_bounds() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let mut arena = Arena::new();
-        let root = arena.insert(Node {
-            layout: LayoutStyle {
-                direction: FlexDirection::Column,
-                padding: Edges::all(10.0),
-                gap: 8.0,
-                ..LayoutStyle::default()
-            },
-            role: SemanticRole::Container,
-            label: Some("Root".to_owned()),
-            ..Node::default()
-        })?;
-        let button = arena.insert(Node {
-            role: SemanticRole::Button,
-            focusable: true,
-            focused: true,
-            label: Some("Save".to_owned()),
-            text: Some("Save".to_owned()),
-            layout: LayoutStyle {
-                height: Some(32.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        let hidden = arena.insert(Node {
-            visible: false,
-            label: Some("Hidden".to_owned()),
-            ..Node::default()
-        })?;
-        arena.append_child(root, button)?;
-        arena.append_child(root, hidden)?;
-
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, Size::new(200.0, 100.0))?;
-        arena.transition_phase(FramePhase::PaintReadOnly)?;
-
-        let update = build_tree_update(&arena, root, 2.0, Some(button));
-        assert_eq!(update.nodes.len(), 2, "hidden nodes stay out of the tree");
-        assert_eq!(update.focus, access_node_id(button));
-
-        let tree = update.tree.as_ref();
-        assert_eq!(tree.map(|tree| tree.root), Some(access_node_id(root)));
-        assert_eq!(
-            tree.and_then(|tree| tree.toolkit_name.clone()),
-            Some("Zelo".to_owned())
-        );
-
-        let root_access = update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == access_node_id(root))
-            .map(|(_, node)| node);
-        assert_eq!(
-            root_access.map(|node| node.role()),
-            Some(Role::GenericContainer)
-        );
-        assert_eq!(
-            root_access.map(|node| node.children()),
-            Some(&[access_node_id(button)][..])
-        );
-
-        let button_access = update
-            .nodes
-            .iter()
-            .find(|(id, _)| *id == access_node_id(button))
-            .map(|(_, node)| node)
-            .ok_or("button missing from tree")?;
-        assert_eq!(button_access.role(), Role::Button);
-        assert_eq!(button_access.label(), Some("Save"));
-        assert_eq!(
-            button_access.bounds(),
-            Some(access_bounds(
-                arena.get(button).map(|n| n.bounds).unwrap_or(Rect::ZERO),
-                2.0
-            ))
-        );
-        assert!(button_access.supports_action(Action::Click));
-        assert!(button_access.supports_action(Action::Focus));
-        Ok(())
-    }
-
-    #[test]
-    fn accesskit_tree_carries_checked_numeric_expanded_and_disabled()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut arena = Arena::new();
-        let root = arena.insert(Node {
-            layout: LayoutStyle {
-                direction: FlexDirection::Column,
-                gap: 4.0,
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        let checkbox = arena.insert(Node {
-            role: SemanticRole::Checkbox,
-            focusable: true,
-            label: Some("Checkbox".to_owned()),
-            checked: Some(true),
-            layout: LayoutStyle {
-                height: Some(24.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        let slider = arena.insert(Node {
-            role: SemanticRole::Slider,
-            focusable: true,
-            label: Some("Slider".to_owned()),
-            numeric: Some(zelo_core::NumericValue::between(0.25, 0.0, 1.0)),
-            layout: LayoutStyle {
-                height: Some(24.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        let toggle = arena.insert(Node {
-            role: SemanticRole::Switch,
-            focusable: true,
-            label: Some("Switch".to_owned()),
-            checked: Some(false),
-            expanded: Some(true),
-            layout: LayoutStyle {
-                height: Some(24.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        let disabled = arena.insert(Node {
-            role: SemanticRole::Button,
-            focusable: true,
-            disabled: true,
-            label: Some("Disabled".to_owned()),
-            layout: LayoutStyle {
-                height: Some(24.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        for child in [checkbox, slider, toggle, disabled] {
-            arena.append_child(root, child)?;
-        }
-
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, Size::new(200.0, 200.0))?;
-        arena.transition_phase(FramePhase::PaintReadOnly)?;
-
-        let update = build_tree_update(&arena, root, 2.0, None);
-        let find = |id: NodeId| {
-            update
-                .nodes
-                .iter()
-                .find(|(node, _)| *node == access_node_id(id))
-                .map(|(_, node)| node)
-        };
-
-        let check = find(checkbox).ok_or("checkbox missing from tree")?;
-        assert_eq!(check.role(), Role::CheckBox);
-        assert_eq!(check.toggled(), Some(Toggled::True));
-        assert!(check.supports_action(Action::Click));
-
-        let range = find(slider).ok_or("slider missing from tree")?;
-        assert_eq!(range.role(), Role::Slider);
-        assert_eq!(range.numeric_value(), Some(0.25));
-        assert_eq!(range.min_numeric_value(), Some(0.0));
-        assert_eq!(range.max_numeric_value(), Some(1.0));
-
-        let switch = find(toggle).ok_or("switch missing from tree")?;
-        assert_eq!(switch.role(), Role::Switch);
-        assert_eq!(switch.toggled(), Some(Toggled::False));
-        assert_eq!(switch.is_expanded(), Some(true));
-
-        let summary = summarize(&update);
-        assert_eq!(summary.nodes, 5);
-        assert_eq!(
-            summary.toggled, 2,
-            "checkbox and switch announce a toggled state"
-        );
-        assert_eq!(summary.numeric, 1, "the slider announces its value");
-        assert_eq!(
-            summary.expanded, 1,
-            "the switch announces its expanded state"
-        );
-        assert_eq!(summary.disabled, 1, "the disabled button announces it");
-
-        let inert = find(disabled).ok_or("disabled button missing from tree")?;
-        assert!(inert.is_disabled(), "disabled state reaches assistive tech");
-        assert!(
-            !inert.supports_action(Action::Click),
-            "a disabled control offers no click action"
-        );
-        assert!(
-            !inert.supports_action(Action::Focus),
-            "a disabled control takes no focus"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn selection_roles_announce_selected_not_toggled_and_names_synthesise()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut arena = Arena::new();
-        let root = arena.insert(Node {
-            role: SemanticRole::Container,
-            layout: LayoutStyle {
-                direction: FlexDirection::Column,
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        // A checked tab: selected, never toggled.
-        let tab = arena.insert(Node {
-            role: SemanticRole::Tab,
-            checked: Some(true),
-            label: Some("Details".to_owned()),
-            ..Node::default()
-        })?;
-        // A checked checkbox: toggled, never selected.
-        let checkbox = arena.insert(Node {
-            role: SemanticRole::Checkbox,
-            checked: Some(false),
-            label: Some("Accept".to_owned()),
-            ..Node::default()
-        })?;
-        // An unlabeled button wrapping a text child: the name synthesises,
-        // and the text is not duplicated as a value.
-        let button = arena.insert(Node {
-            role: SemanticRole::Button,
-            focusable: true,
-            ..Node::default()
-        })?;
-        let caption = arena.insert(Node {
-            role: SemanticRole::Text,
-            text: Some("Delete file".to_owned()),
-            ..Node::default()
-        })?;
-        arena.append_child(button, caption)?;
-        // A text input keeps its content as the value.
-        let input = arena.insert(Node {
-            role: SemanticRole::TextInput,
-            label: Some("Email".to_owned()),
-            text: Some("a@b.c".to_owned()),
-            ..Node::default()
-        })?;
-        for child in [tab, checkbox, button, input] {
-            arena.append_child(root, child)?;
-        }
-
-        let update = build_tree_update(&arena, root, 1.0, None);
-        let find = |id: NodeId| {
-            update
-                .nodes
-                .iter()
-                .find(|(node_id, _)| *node_id == access_node_id(id))
-                .map(|(_, node)| node)
-        };
-        let tab = find(tab).ok_or("tab missing")?;
-        assert_eq!(tab.is_selected(), Some(true));
-        assert_eq!(tab.toggled(), None, "tabs never announce toggled");
-
-        let checkbox = find(checkbox).ok_or("checkbox missing")?;
-        assert_eq!(checkbox.toggled(), Some(Toggled::False));
-        assert_eq!(checkbox.is_selected(), None);
-
-        let button = find(button).ok_or("button missing")?;
-        assert_eq!(
-            button.label(),
-            Some("Delete file"),
-            "unlabeled controls take their name from descendant text"
-        );
-        assert_eq!(
-            button.value(),
-            None,
-            "button text is not duplicated as value"
-        );
-
-        let input = find(input).ok_or("input missing")?;
-        assert_eq!(input.value(), Some("a@b.c"), "inputs keep their value");
-        Ok(())
-    }
-}
+#[path = "access/tests.rs"]
+mod tests;

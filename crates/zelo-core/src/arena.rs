@@ -12,7 +12,7 @@ use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
 
 pub use crate::geometry::IconKind;
-pub use crate::semantic::{NumericValue, SemanticRole};
+pub use crate::semantic::{Live, NumericValue, SemanticRole};
 
 mod reuse;
 
@@ -85,6 +85,14 @@ pub struct Node {
     pub numeric: Option<NumericValue>,
     /// Expanded state of a disclosure or menu trigger.
     pub expanded: Option<bool>,
+    /// Form invalid state (WCAG 3.3.1): the control's value fails validation.
+    pub invalid: bool,
+    /// The field must be filled before submit.
+    pub required: bool,
+    /// Accessible description linked to the control (e.g. its error text).
+    pub description: Option<String>,
+    /// Live-region politeness for status content (`None` = not a live region).
+    pub live: Option<Live>,
     /// Declarative action dispatched to `App::on_action` when this node activates.
     pub action: Option<ActionId>,
     pub label: Option<String>,
@@ -142,6 +150,10 @@ impl Default for Node {
             checked: None,
             numeric: None,
             expanded: None,
+            invalid: false,
+            required: false,
+            description: None,
+            live: None,
             action: None,
             label: None,
             text: None,

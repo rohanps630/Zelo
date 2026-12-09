@@ -17,7 +17,8 @@ pub mod text;
 
 pub use action::{Action, ActionId, Keymap};
 pub use arena::{
-    Arena, DirtyFlags, EntityId, FramePhase, Node, NodeId, PhaseError, SemanticRole, SubscriptionId,
+    Arena, DirtyFlags, EntityId, FramePhase, Live, Node, NodeId, PhaseError, SemanticRole,
+    SubscriptionId,
 };
 pub use geometry::{
     BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, PointerButton, Rect,
