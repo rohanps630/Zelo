@@ -1,7 +1,7 @@
-//! Declarative (`*_auto`) variants of the data widgets in
-//! [`super::data`] and [`super::tree`]: hover/press/focus paint through
-//! interaction styles resolved at emission. Palettes match the styled
-//! counterparts exactly (parity tests in `tests/auto_variants.rs`).
+//! Declarative (`*_auto`) variants of the widgets in `super::data` and
+//! the tree module: hover/press/focus paint through interaction styles
+//! resolved at emission. Palettes match the styled counterparts
+//! exactly (parity tests in `tests/auto_variants.rs`).
 
 use zelo_core::{AlignItems, Color, FlexDirection, FontWeight, IconKind, Overflow, SemanticRole};
 

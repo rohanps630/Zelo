@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
-const EXCEPTIONS: [(&str, &str); 11] = [
+const EXCEPTIONS: [(&str, &str); 12] = [
     (
         "button",
         "unstyled base constructor; the catalog demos button_auto/button_styled, \
@@ -59,6 +59,10 @@ const EXCEPTIONS: [(&str, &str); 11] = [
         "scrollbar_interactive",
         "styled form superseded by scrollbar_interactive_auto on every page; \
          see select_menu",
+    ),
+    (
+        "toast_styled",
+        "styled form superseded by toast_auto on every page; see select_menu",
     ),
 ];
 
