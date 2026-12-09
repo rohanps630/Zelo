@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::app::tests::access_click;
-use zelo_core::{Modifiers, Rect, Size};
-use zelo_kit::{ScrollState, Theme, button, col};
+use zelo_core::{Modifiers, Point, Rect, Size};
+use zelo_kit::{ButtonVariant, ScrollState, Theme, button, button_auto, col};
 
 /// App whose view follows Tab focus with the public `Cx` scroll helper.
 struct ScrollFocusApp {
@@ -300,4 +300,85 @@ fn init_primary_bindings_fire_on_the_resolved_primary_chord() {
         repeat: false,
     });
     assert_eq!(runtime.app().fired, 1, "non-primary chord stays inert");
+}
+
+/// A focus-following view (reads the focus channel via
+/// `scroll_focused_into_view`) with only declarative controls: hover
+/// must stay paint-only, Tab must rebuild so the follower can scroll.
+/// This pins the channel split in `Cx` without the whole catalog.
+struct FocusFollowerPara {
+    scroll: ScrollState,
+    views: u32,
+}
+
+impl App for FocusFollowerPara {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        self.views += 1;
+        let _ = cx.scroll_focused_into_view(&mut self.scroll, Rect::new(0.0, 0.0, 400.0, 200.0));
+        let theme = Theme::dark();
+        col()
+            .p(8.0)
+            .gap(8.0)
+            .children([
+                button_auto(&theme, "Para", ButtonVariant::Secondary, true),
+                button_auto(&theme, "Other", ButtonVariant::Secondary, true),
+            ])
+            .scroll_offset(-self.scroll.offset())
+    }
+
+    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        Update::None
+    }
+}
+
+fn para_center(runtime: &Runtime<FocusFollowerPara>, label: &str) -> Point {
+    let found = runtime
+        .arena()
+        .iter()
+        .find(|(_, node)| node.label.as_deref() == Some(label))
+        .map(|(_, node)| {
+            Point::new(
+                node.bounds.x + node.bounds.width * 0.5,
+                node.bounds.y + node.bounds.height * 0.5,
+            )
+        });
+    assert!(found.is_some(), "{label} mounted");
+    found.unwrap_or_default()
+}
+
+#[test]
+fn focus_following_views_rebuild_on_tab_but_not_on_hover() {
+    let mut runtime = Runtime::new(
+        FocusFollowerPara {
+            scroll: ScrollState::new(400.0).with_viewport(200.0),
+            views: 0,
+        },
+        Size::new(400.0, 200.0),
+    );
+    runtime.frame(400, 200);
+    runtime.clear_dirty();
+    runtime.frame(400, 200);
+    let settled = runtime.app().views;
+
+    // Hover the declarative button: paint-only, no rebuild — even though
+    // the view registered a focus-channel read.
+    let center = para_center(&runtime, "Para");
+    assert!(
+        !runtime.send(AppEvent::PointerMoved(center)),
+        "hover takes the paint-only fast path"
+    );
+    runtime.frame(400, 200);
+    assert_eq!(runtime.app().views, settled, "hover does not rebuild");
+
+    // Tab moves focus: the focus follower must re-run, so this rebuilds.
+    let _ = runtime.on_event(PlatformEvent::KeyDown {
+        key: Key::Tab,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    });
+    runtime.frame(400, 200);
+    assert!(
+        runtime.app().views > settled,
+        "focus change rebuilds so the follower can scroll"
+    );
 }

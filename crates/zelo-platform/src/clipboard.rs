@@ -59,10 +59,59 @@ fn navigator_platform() -> String {
 #[cfg(target_arch = "wasm32")]
 fn system_clipboard() -> Option<web_sys::Clipboard> {
     let window = web_sys::window()?;
-    if !window.is_secure_context() {
+    if !clipboard_reachable(window.is_secure_context(), true) {
         return None;
     }
     Some(window.navigator().clipboard())
+}
+
+/// Whether the browser clipboard can be driven: secure context *and*
+/// API present. Pure so the matrix is testable on any host.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn clipboard_reachable(secure_context: bool, has_api: bool) -> bool {
+    secure_context && has_api
+}
+
+/// Cap on cached clipboard text (bytes): enough for any paste, bounded
+/// against a hostile clipboard payload pinning memory.
+pub(crate) const MAX_CLIPBOARD_CACHE_BYTES: usize = 1024 * 1024;
+
+/// The wasm clipboard's synchronous face: a capped text cache the async
+/// reads refresh and `get` reads. Extracted so the semantics (set→get
+/// round-trip, cap, one-read lag) are testable on the host.
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Debug, Default)]
+pub(crate) struct ClipboardCache {
+    text: std::sync::Mutex<String>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl ClipboardCache {
+    pub(crate) fn get(&self) -> String {
+        self.text
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn set(&self, text: &str) {
+        if let Ok(mut slot) = self.text.lock() {
+            *slot = truncate_to_cap(text);
+        }
+    }
+}
+
+/// Truncates `text` to [`MAX_CLIPBOARD_CACHE_BYTES`] on a char boundary.
+#[cfg(any(target_arch = "wasm32", test))]
+fn truncate_to_cap(text: &str) -> String {
+    if text.len() <= MAX_CLIPBOARD_CACHE_BYTES {
+        return text.to_owned();
+    }
+    let mut end = MAX_CLIPBOARD_CACHE_BYTES;
+    while !text.is_char_boundary(end) && end > 0 {
+        end -= 1;
+    }
+    text[..end].to_owned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -145,31 +194,25 @@ impl Clipboard {
 #[cfg(target_arch = "wasm32")]
 #[derive(Debug, Default)]
 pub struct Clipboard {
-    cache: std::sync::Arc<std::sync::Mutex<String>>,
+    cache: std::sync::Arc<ClipboardCache>,
 }
 
 #[cfg(target_arch = "wasm32")]
 impl Clipboard {
     #[must_use]
     pub fn new() -> Self {
-        let clipboard = Self::default();
-        clipboard.kick_read();
-        clipboard
+        // Lazy: no read until the first get(), so merely constructing a
+        // runtime never touches the user's clipboard.
+        Self::default()
     }
 
     pub fn get(&mut self) -> Result<String, PlatformError> {
         self.kick_read();
-        self.cache
-            .lock()
-            .map(|text| text.clone())
-            .map_err(|_| PlatformError::ClipboardUnavailable("clipboard locked".to_owned()))
+        Ok(self.cache.get())
     }
 
     pub fn set(&mut self, text: &str) -> Result<(), PlatformError> {
-        self.cache
-            .lock()
-            .map(|mut slot| *slot = text.to_owned())
-            .map_err(|_| PlatformError::ClipboardUnavailable("clipboard locked".to_owned()))?;
+        self.cache.set(text);
         self.kick_write(text);
         Ok(())
     }
@@ -183,9 +226,8 @@ impl Clipboard {
         wasm_bindgen_futures::spawn_local(async move {
             if let Ok(value) = wasm_bindgen_futures::JsFuture::from(promise).await
                 && let Some(text) = value.as_string()
-                && let Ok(mut slot) = cache.lock()
             {
-                *slot = text;
+                cache.set(&text);
             }
         });
     }
@@ -219,6 +261,41 @@ mod tests {
         assert_eq!(primary_for_platform_string("Win32"), Modifiers::CTRL);
         assert_eq!(primary_for_platform_string("Linux x86_64"), Modifiers::CTRL);
         assert_eq!(primary_for_platform_string(""), Modifiers::CTRL);
+    }
+
+    #[test]
+    fn clipboard_cache_round_trips_and_caps() {
+        let cache = ClipboardCache::default();
+        assert_eq!(cache.get(), "", "starts empty");
+        cache.set("hello");
+        assert_eq!(cache.get(), "hello", "set then get round-trips");
+
+        let big = "é".repeat(MAX_CLIPBOARD_CACHE_BYTES);
+        cache.set(&big);
+        let stored = cache.get();
+        assert!(
+            stored.len() <= MAX_CLIPBOARD_CACHE_BYTES,
+            "cache is capped: {} bytes",
+            stored.len()
+        );
+        assert!(
+            stored.is_char_boundary(stored.len()),
+            "cap lands on a boundary"
+        );
+    }
+
+    #[test]
+    fn clipboard_reachable_requires_secure_context_and_api() {
+        assert!(clipboard_reachable(true, true));
+        assert!(
+            !clipboard_reachable(false, true),
+            "insecure degrades to in-memory"
+        );
+        assert!(
+            !clipboard_reachable(true, false),
+            "no API degrades to in-memory"
+        );
+        assert!(!clipboard_reachable(false, false));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
