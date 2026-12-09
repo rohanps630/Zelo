@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::{App, AppEvent, Cx, RESUME_DT, Runtime, Update};
 use zelo::catalog::{Catalog, PageId};
 use zelo_core::{Color, Point, Size};
 use zelo_harness::{Agent, HarnessTarget};
@@ -309,6 +309,10 @@ fn scrolling_a_hundred_thousand_rows_stays_viewport_bounded()
     Ok(())
 }
 
+/// How long the first tick deliberately stalls: a cold first frame, as under
+/// full-suite load, which once made the wall-time bound below flaky.
+const COLD_FIRST_FRAME: Duration = Duration::from_millis(40);
+
 /// An app that keeps the frame loop awake and records the step it is handed.
 struct Ticker {
     ticks: u32,
@@ -328,6 +332,9 @@ impl App for Ticker {
         if self.ticks >= 30 {
             return Update::None;
         }
+        if self.ticks == 0 {
+            std::thread::sleep(COLD_FIRST_FRAME);
+        }
         self.ticks = self.ticks.saturating_add(1);
         self.total_dt += dt_secs;
         Update::Rebuild
@@ -343,13 +350,16 @@ fn the_frame_loop_passes_measured_time_to_the_app() {
         },
         Size::new(320.0, 200.0),
     );
+    // Wall time starts before the first frame: the next frame's step spans
+    // the first frame's own (cold, slow) duration, which a clock started
+    // after it would miss.
+    let start = Instant::now();
     runtime.frame(320, 200);
 
     // A deliberate 2 ms gap per frame must show up as ~2 ms of simulated time.
     // The old constant `1/120` step would report 8.3 ms over these frames.
     let ticks = 20u32;
     let pause = Duration::from_millis(2);
-    let start = Instant::now();
     while runtime.app().ticks < ticks {
         std::thread::sleep(pause);
         runtime.frame(320, 200);
@@ -363,10 +373,12 @@ fn the_frame_loop_passes_measured_time_to_the_app() {
         simulated >= floor,
         "the app is handed real time: {simulated:.4} s, expected at least {floor:.4} s"
     );
-    // Each step is capped at `1/30`, so a stalled frame can never jump an animation.
+    // Every step but the first is measured wall time between frame starts;
+    // the first is the synthetic `RESUME_DT`. So simulated time can never run
+    // ahead of the wall clock by more than that one step.
     assert!(
-        simulated <= wall + 1.0 / 30.0,
-        "steps never exceed wall time: {simulated:.4} vs {wall:.4}"
+        simulated <= wall + RESUME_DT,
+        "steps never exceed wall time: {simulated:.4} vs {wall:.4} + {RESUME_DT:.4}"
     );
 }
 
