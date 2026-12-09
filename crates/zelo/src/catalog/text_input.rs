@@ -18,6 +18,9 @@ pub(super) enum Field {
     Notes,
     ButtonLabel,
     Palette,
+    SampleText,
+    BadgeText,
+    ToastMsg,
 }
 
 impl Catalog {
@@ -29,6 +32,9 @@ impl Catalog {
             labels::AREA => Some(Field::Notes),
             labels::BUTTON_TEXT_FIELD => Some(Field::ButtonLabel),
             labels::PALETTE_FIELD => Some(Field::Palette),
+            labels::SAMPLE_TEXT => Some(Field::SampleText),
+            labels::BADGE_TEXT => Some(Field::BadgeText),
+            labels::TOAST_MSG => Some(Field::ToastMsg),
             _ => None,
         }
     }
@@ -40,6 +46,9 @@ impl Catalog {
             Field::Notes => &mut self.area,
             Field::ButtonLabel => &mut self.btn_text,
             Field::Palette => &mut self.palette_query,
+            Field::SampleText => &mut self.pg_sample,
+            Field::BadgeText => &mut self.pg_badge,
+            Field::ToastMsg => &mut self.pg_toast,
         }
     }
 

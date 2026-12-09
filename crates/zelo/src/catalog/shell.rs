@@ -351,6 +351,51 @@ impl Catalog {
         if self.palette_open {
             root = root.child(self.palette_panel(theme, cx, m));
         }
+        if self.drawer.is_open() {
+            root = root.child(zelo_kit::drawer(
+                theme,
+                &self.drawer,
+                col()
+                    .gap(theme.space_sm)
+                    .child(
+                        text("Drawer body: navigation that stays out of the way until summoned.")
+                            .font_size(theme.font_sm)
+                            .fg(theme.text_secondary),
+                    )
+                    .child(button_auto(
+                        theme,
+                        labels::CLOSE_DRAWER,
+                        ButtonVariant::Secondary,
+                    )),
+            ));
+        }
+        if self.popover.is_open() {
+            root = root.child(zelo_kit::popover(
+                theme,
+                self.popover_anchor,
+                &self.popover,
+                col()
+                    .gap(theme.space_sm)
+                    .child(
+                        text("A small anchored panel: actions that belong to the trigger.")
+                            .font_size(theme.font_sm)
+                            .fg(theme.text_secondary),
+                    )
+                    .child(button_auto(
+                        theme,
+                        labels::CLOSE_POPOVER,
+                        ButtonVariant::Secondary,
+                    )),
+            ));
+        }
+        if self.context_menu.is_open() {
+            root = root.child(zelo_kit::context_menu(
+                theme,
+                &MENU_ITEMS,
+                &self.context_menu,
+                |label| cx.state_of(label),
+            ));
+        }
         if self.select_open {
             let selected = self
                 .selected_option
@@ -381,7 +426,7 @@ impl Catalog {
             let left = clamp_left(anchor.x, TOOLTIP_W, m.width);
             root = root.child(tooltip(
                 theme,
-                labels::TOOLTIP_HINT,
+                &self.tooltip_hint_text,
                 Rect::new(left, anchor.y, anchor.width, anchor.height),
             ));
         }

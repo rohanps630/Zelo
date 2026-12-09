@@ -1,9 +1,7 @@
-//! CPUI-style component catalog: a filterable sidebar and one dedicated,
-//! interactive page for every core widget Zelo ships (`PageId::ALL`), on the
-//! real CPU runtime. The stateful widget family (collapsible, accordion,
-//! number input, range slider, combobox, tree, colour picker) shares the
-//! Stateful page; drawer/popover/context-menu are covered by `zelo-kit`
-//! unit tests rather than catalog pages.
+//! CPUI-style component catalog: a grouped sidebar, a `Primary+K` command
+//! palette, and one dedicated template page for every core widget Zelo
+//! ships (`PageId::ALL`), on the real CPU runtime. See
+//! `docs/CATALOG_DESIGN.md` for the rebuild design.
 //!
 //! The catalog is opt-in (`features = ["catalog"]`), so a consumer never links demo
 //! code. It replaces the v0.2 window-wide gallery with the shape a desktop
@@ -22,6 +20,7 @@ mod page;
 mod pages;
 mod palette;
 mod platform;
+mod playground;
 mod shell;
 mod stage;
 mod state;
@@ -31,6 +30,7 @@ mod util;
 mod worker;
 
 pub use page::{Category, PageId};
+use playground::{BUTTON_VARIANT_NAMES, BUTTON_VARIANTS};
 pub use worker::CatalogJob;
 
 use zelo_core::Color;
@@ -38,9 +38,9 @@ use zelo_core::{
     ActionId, ImageFit, ImageId, Key, KeyChord, NodeKey, Point, Rect, SpringConfig, SpringTrack,
 };
 use zelo_kit::{
-    AccordionState, ButtonVariant, CollapsibleState, ColorPickerState, ComboboxState, El, MenuItem,
-    NumberInputState, OverlayHost, RangeSliderState, ScrollState, SplitState, TableState, TextEdit,
-    Theme, TreeState, VirtualList, col,
+    AccordionState, CollapsibleState, ColorPickerState, ComboboxState, ContextMenuState,
+    DrawerState, El, MenuItem, NumberInputState, OverlayHost, PopoverState, RangeSliderState,
+    ScrollState, SplitState, TableState, TextEdit, Theme, TreeState, VirtualList, col,
 };
 
 use crate::app::{App, AppEvent, Cx, Update, WorkerMessage};
@@ -56,15 +56,6 @@ const FOCUS_SEARCH: ActionId = ActionId::new("catalog.focus-search");
 const NAV_BACK: ActionId = ActionId::new("catalog.nav-back");
 /// Action that navigates forward in page history (`Primary+]`).
 const NAV_FORWARD: ActionId = ActionId::new("catalog.nav-forward");
-
-/// Button variants the Button page playground offers, in chip order.
-pub(super) const BUTTON_VARIANTS: [ButtonVariant; 3] = [
-    ButtonVariant::Primary,
-    ButtonVariant::Secondary,
-    ButtonVariant::Ghost,
-];
-/// Chip names for [`BUTTON_VARIANTS`], in the same order.
-pub(super) const BUTTON_VARIANT_NAMES: [&str; 3] = ["Primary", "Secondary", "Ghost"];
 
 /// Rows in the virtualized list page.
 pub(super) const LIST_ROWS: usize = 100_000;
@@ -110,6 +101,7 @@ enum Drag {
     #[default]
     None,
     Slider,
+    CodeResize,
     SplitOuter,
     SplitInner,
     SplitSidebar,
@@ -179,8 +171,26 @@ pub struct Catalog {
     btn_variant: usize,
     btn_disabled: bool,
     btn_text: TextEdit,
+    drawer: DrawerState,
+    popover: PopoverState,
+    popover_anchor: Rect,
+    context_menu: ContextMenuState,
+    context_anchor: Rect,
+    pg_sample: TextEdit,
+    pg_badge: TextEdit,
+    badge_accent: bool,
+    pg_toast: TextEdit,
+    pg_disabled: bool,
+    divider_vertical: bool,
+    tooltip_hint_text: String,
+    scroll_demo: ScrollState,
     /// Template accessibility-panel state (see `template::A11yPanel`).
     a11y: template::A11yPanel,
+    /// Last snippet a template page rendered; the Copy handler reads it.
+    copy_snippet: String,
+    code_panel: template::CodePanel,
+    /// (height, pointer-y) captured when a code-panel resize drag starts.
+    code_drag_start: (f32, f32),
     palette_open: bool,
     palette_query: TextEdit,
     palette_active: usize,
@@ -249,6 +259,7 @@ impl Catalog {
             table: TableState::new(),
             table_rows: table_rows(),
             scroll_view: ScrollState::new(scroll_content_height()),
+            scroll_demo: ScrollState::new(220.0),
             split_outer: SplitState::new(0.55).with_bounds(0.2, 0.8),
             split_inner: SplitState::new(0.5).with_bounds(0.15, 0.85),
             worker: WorkerDemo::default(),
@@ -270,12 +281,31 @@ impl Catalog {
             btn_text: TextEdit::single_line()
                 .with_placeholder(labels::BUTTON_TEXT_FIELD)
                 .with_text("Save changes"),
+            drawer: DrawerState::new("Settings"),
+            popover: PopoverState::new(),
+            popover_anchor: Rect::ZERO,
+            context_menu: ContextMenuState::new(),
+            context_anchor: Rect::ZERO,
+            pg_sample: TextEdit::single_line()
+                .with_placeholder(labels::SAMPLE_TEXT)
+                .with_text("Zelo paints every glyph on the CPU"),
+            pg_badge: TextEdit::single_line()
+                .with_placeholder(labels::BADGE_TEXT)
+                .with_text("new"),
+            badge_accent: true,
+            pg_toast: TextEdit::single_line().with_placeholder(labels::TOAST_MSG),
+            pg_disabled: false,
+            divider_vertical: false,
+            tooltip_hint_text: labels::TOOLTIP_HINT.to_owned(),
             a11y: template::A11yPanel {
                 role: "—".to_owned(),
                 state: "—".to_owned(),
                 stale: true,
                 ..template::A11yPanel::default()
             },
+            copy_snippet: String::new(),
+            code_panel: template::CodePanel::default(),
+            code_drag_start: (0.0, 0.0),
             palette_open: false,
             palette_query: TextEdit::single_line().with_placeholder(labels::PALETTE_FIELD),
             palette_active: 0,
@@ -356,48 +386,6 @@ impl Catalog {
         };
         self.history_back.push(self.page);
         self.show_page(page)
-    }
-
-    /// Label the Button preview paints: the playground text, or a stable
-    /// fallback when the field is empty.
-    pub(super) fn button_preview_label(&self) -> String {
-        let text = self.btn_text.text().trim();
-        if text.is_empty() {
-            "Button".to_owned()
-        } else {
-            text.to_owned()
-        }
-    }
-
-    /// The `El` snippet that produces the current Button preview.
-    pub(super) fn button_snippet(&self) -> String {
-        let variant = BUTTON_VARIANT_NAMES[self.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
-        let mut snippet = format!(
-            "button_auto(theme, \"{}\", ButtonVariant::{variant})",
-            self.button_preview_label()
-        );
-        if self.btn_disabled {
-            snippet.push_str("\n    .disabled(true)");
-        }
-        snippet
-    }
-
-    /// Steps the worker demo has finished.
-    #[must_use]
-    pub fn worker_done(&self) -> u32 {
-        self.worker.done
-    }
-
-    /// True once the worker demo has reported completion.
-    #[must_use]
-    pub fn worker_finished(&self) -> bool {
-        self.worker.finished
-    }
-
-    /// How many times a demo button has been activated.
-    #[must_use]
-    pub fn clicks(&self) -> u32 {
-        self.clicks
     }
 
     /// Query the sidebar filter currently holds.
@@ -502,9 +490,23 @@ impl App for Catalog {
         // the new words paint. Frontends that sleep when idle therefore
         // still converge — a view-side fix-up frame might never run.
         if self.a11y.stale {
-            if self.a11y.second {
-                if let Some(label) = self.a11y.query.clone() {
-                    let (role, state) = template::read_panel(cx, &label);
+            // Fast path (initial mount): the arena already holds this
+            // page's tree and its words differ from the blank panel, so
+            // one frame suffices. The guard frame below is only needed
+            // when the arena may still hold the *previous* tree (words
+            // equal to the panel's), where computing now would freeze
+            // stale values in.
+            let computed = self
+                .a11y
+                .query
+                .clone()
+                .map(|label| template::read_panel(cx, &label));
+            let differs = computed.as_ref().is_some_and(|(role, state)| {
+                (role != "—" || state != "—")
+                    && (role != &self.a11y.role || state != &self.a11y.state)
+            });
+            if self.a11y.second || differs {
+                if let Some((role, state)) = computed {
                     self.a11y.role = role;
                     self.a11y.state = state;
                 }
@@ -516,7 +518,17 @@ impl App for Catalog {
             update = Update::Rebuild;
         }
         if !self.switch_spring.is_settled() {
-            let _ = self.switch_spring.step(dt_secs);
+            // Snap the spring's sub-pixel velocity tail: at 120Hz the
+            // last 1% of travel takes most of a second to formally
+            // settle, repainting the thumb invisibly meanwhile and
+            // defeating quiescence waits. Within 1% (~0.2px of track
+            // travel) is visually at rest.
+            if (self.switch_spring.target - self.switch_spring.value).abs() <= 0.01 {
+                self.switch_spring.value = self.switch_spring.target;
+                self.switch_spring.velocity = 0.0;
+            } else {
+                let _ = self.switch_spring.step(dt_secs);
+            }
             update = Update::Rebuild;
         }
         if self.pending_palette_focus && focus_label(cx, labels::PALETTE_FIELD) {

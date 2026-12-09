@@ -1,21 +1,56 @@
-//! Data pages: a sortable Table and the 100,000-row VirtualList.
+//! Data pages: a sortable Table, the 100,000-row VirtualList, and Tree.
 
 use zelo_core::{AlignItems, Overflow, TextAlign};
-use zelo_kit::{El, TableColumn, Theme, card, col, row, table, text};
+use zelo_kit::{El, TableColumn, Theme, TreeNode, button_auto, col, row, table, text, tree};
 
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
 use super::super::stage;
+use super::super::template::{self, PageSpec};
 use super::super::{Catalog, LIST_ROW_H, LIST_VIEW_H, labels};
 use crate::app::Cx;
 
 /// Height of the table's scrolling body.
 const TABLE_BODY_H: f32 = 176.0;
 
+/// Static tree for the showcase; shared with activation handling by label.
+pub(in crate::catalog) fn tree_roots() -> Vec<TreeNode> {
+    vec![
+        TreeNode::with_children(
+            "src",
+            vec![
+                TreeNode::new("main.rs"),
+                TreeNode::with_children(
+                    "widgets",
+                    vec![TreeNode::new("button.rs"), TreeNode::new("text.rs")],
+                ),
+            ],
+        ),
+        TreeNode::new("Cargo.toml"),
+    ]
+}
+
+/// Finds the index path of the node carrying `label`, depth-first.
+pub(in crate::catalog) fn find_tree_path(roots: &[TreeNode], label: &str) -> Option<Vec<usize>> {
+    fn walk(nodes: &[TreeNode], label: &str, path: &mut Vec<usize>) -> bool {
+        for (index, node) in nodes.iter().enumerate() {
+            path.push(index);
+            if node.label == label || walk(&node.children, label, path) {
+                return true;
+            }
+            path.pop();
+        }
+        false
+    }
+    let mut path = Vec::new();
+    walk(roots, label, &mut path).then_some(path)
+}
+
 pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
     match catalog.page() {
         PageId::Table => table_page(catalog, theme, cx, m),
         PageId::VirtualList => list_page(catalog, theme, cx, m),
+        PageId::Tree => tree_page(catalog, theme, cx),
         other => stage::header(theme, other),
     }
 }
@@ -59,7 +94,7 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
         .selected
         .map(|index| format!("{}{index}", labels::TABLE_ROW_PREFIX))
         .unwrap_or_else(|| "none".to_owned());
-    let body = col()
+    let preview = col()
         .gap(theme.space_md)
         .child(grid)
         .child(stage::prop(theme, "Sort", &sort))
@@ -69,7 +104,34 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
             "Click a column title to sort, click a row to select it, or focus the rows and walk \
              them with the arrow keys.",
         ));
-    stage::page(theme, PageId::Table, [card(theme, "Data table", body)])
+    let chips: Vec<El> = labels::COLUMNS
+        .iter()
+        .map(|column| {
+            button_auto(
+                theme,
+                format!("Sort: {column}"),
+                zelo_kit::ButtonVariant::Secondary,
+            )
+        })
+        .collect();
+    let playground = stage::chip_row(chips);
+    template::page(
+        theme,
+        PageId::Table,
+        PageSpec::new(
+            preview,
+            labels::TABLE.to_owned(),
+            playground,
+            "table(theme, &columns, &rows, &mut state, height, |i| state_of(i))".to_owned(),
+            &[
+                "Arrows — walk row selection",
+                "Enter on a column header — toggle its sort",
+            ],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
+    )
 }
 
 /// One hundred thousand rows, of which only the viewport is ever mounted.
@@ -116,7 +178,7 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
         // Only the mounted rows ride the offset: `VirtualList` owns the range and
         // the clamping, so nothing has to stand in for the rows below.
         .child(col().gap(0.0).scroll_offset(lead).children(rows));
-    let body = col()
+    let preview = col()
         .gap(theme.space_md)
         .child(viewport)
         .child(stage::prop(
@@ -138,9 +200,60 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
             "Wheel over the list to scroll it. Only the rows inside the viewport are mounted, so \
              the arena stays the same size at row 0 and row 99,999.",
         ));
-    stage::page(
+    let playground = stage::chip_row(vec![
+        button_auto(theme, "Scroll top", zelo_kit::ButtonVariant::Secondary),
+        button_auto(theme, "Scroll middle", zelo_kit::ButtonVariant::Secondary),
+        button_auto(theme, "Scroll end", zelo_kit::ButtonVariant::Secondary),
+    ]);
+    template::page(
         theme,
         PageId::VirtualList,
-        [card(theme, "VirtualList", body)],
+        PageSpec::new(
+            preview,
+            labels::VIRTUAL_LIST.to_owned(),
+            playground,
+            "VirtualList::new(100_000, row_h) // only viewport rows mount".to_owned(),
+            &[
+                "Wheel — scroll the viewport",
+                "Playground chips — jump to top / middle / end",
+            ],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
+    )
+}
+
+/// Expandable branches; playground buttons expand/collapse every branch.
+fn tree_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+    let preview = col()
+        .gap(theme.space_md)
+        .child(tree(
+            theme,
+            &tree_roots(),
+            &catalog.stateful_tree,
+            |label| cx.state_of(label),
+        ))
+        .child(stage::caption(
+            theme,
+            "Click a branch chevron (or press Enter on it) to expand; collapsed subtrees unmount.",
+        ));
+    let playground = stage::chip_row(vec![
+        button_auto(theme, "Expand all", zelo_kit::ButtonVariant::Secondary),
+        button_auto(theme, "Collapse all", zelo_kit::ButtonVariant::Secondary),
+    ]);
+    template::page(
+        theme,
+        PageId::Tree,
+        PageSpec::new(
+            preview,
+            "src".to_owned(),
+            playground,
+            "tree(theme, &roots, &state, |label| state_of(label))".to_owned(),
+            &["Enter / Space on a branch — expand or collapse it"],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }

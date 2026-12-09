@@ -37,6 +37,9 @@ impl Catalog {
                 label, direction, ..
             } => self.step_by(label.as_deref().unwrap_or_default(), direction),
             AppEvent::Text(_) | AppEvent::ImePreedit { .. } => self.type_into_focus(&event, cx),
+            AppEvent::ContextMenu { position, .. } => {
+                rebuild_if(self.context_menu.open_at(position))
+            }
             _ => Update::None,
         }
     }
@@ -79,6 +82,9 @@ impl Catalog {
                         labels::INPUT => self.input.pointer_down(index, clicks),
                         labels::BUTTON_TEXT_FIELD => self.btn_text.pointer_down(index, clicks),
                         labels::PALETTE_FIELD => self.palette_query.pointer_down(index, clicks),
+                        labels::SAMPLE_TEXT => self.pg_sample.pointer_down(index, clicks),
+                        labels::BADGE_TEXT => self.pg_badge.pointer_down(index, clicks),
+                        labels::TOAST_MSG => self.pg_toast.pointer_down(index, clicks),
                         _ => self.area.pointer_down(index, clicks),
                     }
                 }
@@ -129,6 +135,15 @@ impl Catalog {
     fn move_to(&mut self, position: Point, cx: &mut Cx<'_>) -> Update {
         self.last_pointer = position;
         match self.drag {
+            Drag::CodeResize => {
+                let (start_h, start_y) = self.code_drag_start;
+                let next = (start_h + (position.y - start_y)).clamp(72.0, 360.0);
+                if (next - self.code_panel.height).abs() > 0.5 {
+                    self.code_panel.height = next;
+                    return Update::Rebuild;
+                }
+                return Update::None;
+            }
             Drag::Slider => {
                 let ratio = slider_ratio(self.drag_rect, position);
                 if (ratio - self.slider).abs() > 0.002 {
@@ -247,6 +262,11 @@ impl Catalog {
                 self.drag_rect = bounds;
                 self.scroll_view.pointer_down(bounds, position);
             }
+            labels::CODE_RESIZE => {
+                self.drag = Drag::CodeResize;
+                self.drag_rect = bounds;
+                self.code_drag_start = (self.code_panel.height, position.y);
+            }
             _ => {}
         }
     }
@@ -264,7 +284,7 @@ impl Catalog {
             Drag::PageScrollbar => self.stage_scroll.pointer_up(),
             Drag::SidebarScrollbar => self.sidebar_scroll.pointer_up(),
             Drag::ScrollViewBar => self.scroll_view.pointer_up(),
-            Drag::None | Drag::Slider => false,
+            Drag::None | Drag::Slider | Drag::CodeResize => false,
         };
         rebuild_if(changed)
     }
@@ -288,6 +308,13 @@ impl Catalog {
         };
         if over_sidebar {
             return rebuild_if(self.sidebar_scroll.scroll_by(delta));
+        }
+        if over_box(cx, labels::CODE_SNIPPET, self.last_pointer) {
+            let max_scroll = (self.code_panel.content_h - self.code_panel.height).max(0.0);
+            let next = (self.code_panel.scroll + delta).clamp(0.0, max_scroll);
+            let changed = (next - self.code_panel.scroll).abs() > f32::EPSILON;
+            self.code_panel.scroll = next;
+            return rebuild_if(changed);
         }
         match self.page {
             PageId::VirtualList if over_box(cx, labels::VIRTUAL_LIST, self.last_pointer) => {
@@ -359,6 +386,21 @@ impl Catalog {
                 };
                 rebuild_if(self.stateful_color.set_hue(next))
             }
+            labels::CODE_RESIZE => {
+                // Down grows (like dragging the handle down), even though
+                // slider steps treat Down as decreasing.
+                let next = match direction {
+                    i32::MIN => 72.0,
+                    i32::MAX => 360.0,
+                    d => self.code_panel.height - 12.0 * d.signum() as f32,
+                };
+                rebuild_if({
+                    let clamped = next.clamp(72.0, 360.0);
+                    let changed = (clamped - self.code_panel.height).abs() > f32::EPSILON;
+                    self.code_panel.height = clamped;
+                    changed
+                })
+            }
             labels::SLIDER => self.step_slider(direction),
             labels::SPLIT_OUTER => step_split(&mut self.split_outer, direction),
             labels::SPLIT_INNER => step_split(&mut self.split_inner, direction),
@@ -409,6 +451,10 @@ impl Catalog {
         };
         if label == labels::OPEN_MENU {
             self.menu_anchor = bounds;
+        } else if label == labels::OPEN_POPOVER {
+            self.popover_anchor = bounds;
+        } else if label == labels::OPEN_CONTEXT {
+            self.context_anchor = bounds;
         } else if label == labels::SELECT_PLACEHOLDER || labels::SELECT_OPTIONS.contains(&label) {
             self.select_anchor = bounds;
         }
@@ -418,6 +464,8 @@ impl Catalog {
     /// returning focus to the control that opened it.
     fn close_transient(&mut self, arena: &mut Arena) {
         self.palette_open = false;
+        self.context_menu.close();
+        self.popover.close();
         if !(self.select_open || self.menu_open) {
             return;
         }

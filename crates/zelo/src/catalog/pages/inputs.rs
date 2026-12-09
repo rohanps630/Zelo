@@ -2,8 +2,8 @@
 
 use zelo_core::{AlignItems, FlexWrap};
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, card, checkbox, col,
-    radio, row, switch, text, toggle,
+    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, checkbox, col, radio,
+    row, switch, text, toggle,
 };
 
 use super::super::metrics::Metrics;
@@ -129,37 +129,55 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             ],
         },
         &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }
 
 /// A pill toggle and the spring-animated switch beside it.
+///
+/// The switch preview is the catalog's one labelled state-reading demo:
+/// its thumb is spring-driven from interaction state, so this page is the
+/// single exception allowed to rebuild on hover (see the design doc).
 fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     let thumb = catalog.switch_spring.value;
-    let controls = row()
-        .gap(theme.space_lg)
-        .align(AlignItems::Center)
-        .wrap(FlexWrap::Wrap)
-        .children([
-            toggle(theme, "Toggle", catalog.toggle_on, cx.state_of("Toggle")),
-            row()
-                .gap(theme.space_sm)
-                .align(AlignItems::Center)
-                .child(switch(
-                    theme,
-                    "Switch",
-                    catalog.switch_on,
-                    thumb,
-                    cx.state_of("Switch"),
-                ))
-                .child(
-                    text(stage::toggle_word(catalog.switch_on))
-                        .font_size(theme.font_sm)
-                        .fg(theme.text_secondary),
-                ),
-        ]);
-    let body = col()
+    let disabled = catalog.pg_disabled;
+    let toggle_state = if disabled {
+        InteractionState::IDLE.disable()
+    } else {
+        cx.state_of("Toggle")
+    };
+    let switch_state = if disabled {
+        InteractionState::IDLE.disable()
+    } else {
+        cx.state_of("Switch")
+    };
+    let preview = col()
         .gap(theme.space_md)
-        .child(controls)
+        .child(
+            row()
+                .gap(theme.space_lg)
+                .align(AlignItems::Center)
+                .wrap(FlexWrap::Wrap)
+                .children([
+                    toggle(theme, "Toggle", catalog.toggle_on, toggle_state),
+                    row()
+                        .gap(theme.space_sm)
+                        .align(AlignItems::Center)
+                        .child(switch(
+                            theme,
+                            "Switch",
+                            catalog.switch_on,
+                            thumb,
+                            switch_state,
+                        ))
+                        .child(
+                            text(stage::toggle_word(catalog.switch_on))
+                                .font_size(theme.font_sm)
+                                .fg(theme.text_secondary),
+                        ),
+                ]),
+        )
         .child(stage::prop(
             theme,
             "Pill",
@@ -174,25 +192,82 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .child(stage::caption(
             theme,
             "Space or Enter flips either control; the switch thumb springs to rest and the frame \
-             loop goes fully idle once it settles.",
+             loop goes fully idle once it settles. This page reads interaction state for the \
+             spring thumb — the one labelled exception to the zero-rebuild-on-hover rule.",
         ));
-    stage::page(
+    let playground = col()
+        .gap(theme.space_sm)
+        .child(stage::chip_row(vec![
+            button_auto(theme, "Both on", ButtonVariant::Secondary),
+            button_auto(theme, "Both off", ButtonVariant::Secondary),
+        ]))
+        .child(checkbox(
+            theme,
+            labels::DISABLED_PREVIEW,
+            disabled,
+            cx.state_of(labels::DISABLED_PREVIEW),
+        ));
+    let states = vec![
+        (
+            "Toggle focused".to_owned(),
+            toggle(
+                theme,
+                "Toggle · focused",
+                catalog.toggle_on,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+        (
+            "Toggle disabled".to_owned(),
+            toggle(
+                theme,
+                "Toggle · disabled",
+                catalog.toggle_on,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+        (
+            "Switch focused".to_owned(),
+            switch(
+                theme,
+                "Switch · focused",
+                catalog.switch_on,
+                thumb,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+    ];
+    template::page(
         theme,
         PageId::Toggles,
-        [card(theme, "Toggle & Switch", body)],
+        PageSpec {
+            preview,
+            preview_label: "Toggle".to_owned(),
+            playground,
+            states,
+            snippet: format!("toggle(theme, \"Toggle\", {}, state)", catalog.toggle_on),
+            keyboard: &[
+                "Space / Enter — flip the focused toggle or switch",
+                "Tab — reach the playground chips and checkbox",
+            ],
+        },
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }
 
 /// A checkbox, a radio group, and a disabled sample.
 fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+    let disabled = catalog.pg_disabled;
+    let main_state = if disabled {
+        InteractionState::IDLE.disable()
+    } else {
+        cx.state_of("Checkbox")
+    };
     let checks = col()
         .gap(theme.space_xs)
-        .child(checkbox(
-            theme,
-            "Checkbox",
-            catalog.checked,
-            cx.state_of("Checkbox"),
-        ))
+        .child(checkbox(theme, "Checkbox", catalog.checked, main_state))
         .child(checkbox(
             theme,
             "Disabled option",
@@ -210,7 +285,7 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                     radio(theme, label, catalog.radio == index, cx.state_of(label))
                 }),
         );
-    let body = col()
+    let preview = col()
         .gap(theme.space_md)
         .child(checks)
         .child(radios)
@@ -228,9 +303,64 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             theme,
             "Each option announces its checked state, and the disabled sample is skipped by Tab.",
         ));
-    stage::page(
+    let playground = col()
+        .gap(theme.space_sm)
+        .child(stage::chip_row(vec![button_auto(
+            theme,
+            "Select Radio C",
+            ButtonVariant::Secondary,
+        )]))
+        .child(checkbox(
+            theme,
+            labels::DISABLED_PREVIEW,
+            disabled,
+            cx.state_of(labels::DISABLED_PREVIEW),
+        ));
+    let states = vec![
+        (
+            "Checkbox focused".to_owned(),
+            checkbox(
+                theme,
+                "Checkbox · focused",
+                catalog.checked,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+        (
+            "Checkbox disabled".to_owned(),
+            checkbox(
+                theme,
+                "Checkbox · disabled",
+                catalog.checked,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+        (
+            "Radio focused".to_owned(),
+            radio(
+                theme,
+                "Radio A · focused",
+                catalog.radio == 0,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+    ];
+    template::page(
         theme,
         PageId::Selection,
-        [card(theme, "Checkbox & Radio", body)],
+        PageSpec {
+            preview,
+            preview_label: "Checkbox".to_owned(),
+            playground,
+            states,
+            snippet: format!("checkbox(theme, \"Checkbox\", {}, state)", catalog.checked),
+            keyboard: &[
+                "Space — toggle the focused checkbox",
+                "Arrows — move within the radio group",
+            ],
+        },
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }

@@ -30,7 +30,7 @@ impl Catalog {
         // The code panel's Copy: put the current snippet on the clipboard
         // the platform module promises (system native, in-app on web).
         if label == super::platform::copy_label() {
-            let snippet = self.button_snippet();
+            let snippet = self.copy_snippet.clone();
             let _ = cx.clipboard.set(&snippet);
             self.show_toast(super::platform::clipboard_note());
             return Update::Rebuild;
@@ -58,6 +58,39 @@ impl Catalog {
         if matches!(label, labels::THEME_DARK | labels::THEME_LIGHT) {
             self.dark = !self.dark;
             return Update::Rebuild;
+        }
+        // Playground controls on template pages: page-gated so the same
+        // visible label can mean different props on different pages.
+        if let Some(update) = self.activate_playground(label) {
+            return update;
+        }
+        match label {
+            labels::OPEN_POPOVER => {
+                self.popover.toggle();
+            }
+            labels::CLOSE_POPOVER => {
+                self.popover.close();
+            }
+            labels::OPEN_DRAWER => {
+                self.drawer.toggle();
+            }
+            labels::CLOSE_DRAWER => {
+                self.drawer.close();
+            }
+            labels::OPEN_CONTEXT => {
+                let point = if self.context_anchor.is_empty() {
+                    // No recorded press yet: anchor under the sidebar target
+                    // area (the playground button itself is on stage).
+                    cx.bounds_of(labels::CONTEXT_TARGET)
+                        .map_or(zelo_core::Point::new(80.0, 200.0), |rect| {
+                            zelo_core::Point::new(rect.x, rect.bottom() + 4.0)
+                        })
+                } else {
+                    zelo_core::Point::new(self.context_anchor.x, self.context_anchor.bottom() + 4.0)
+                };
+                self.context_menu.open_at(point);
+            }
+            _ => {}
         }
         // An option row chooses a value; the trigger (placeholder or the chosen
         // value) opens and closes the panel.
@@ -127,10 +160,9 @@ impl Catalog {
             }
         }
         // Stateful tree rows toggle branch expansion by label path.
-        if let Some(path) = super::pages::stateful::find_tree_path(
-            &super::pages::stateful::stateful_tree_roots(),
-            label,
-        ) {
+        if let Some(path) =
+            super::pages::data::find_tree_path(&super::pages::data::tree_roots(), label)
+        {
             return rebuild_if(self.stateful_tree.toggle(&path));
         }
         match label {
@@ -195,7 +227,14 @@ impl Catalog {
                     self.show_toast("Confirmed");
                 }
             }
-            labels::SHOW_TOAST => self.show_toast("Saved to library"),
+            labels::SHOW_TOAST => {
+                let message = self.pg_toast.text().trim().to_owned();
+                self.show_toast(if message.is_empty() {
+                    "Saved to library"
+                } else {
+                    &message
+                });
+            }
             labels::DISMISS_TOAST => {
                 if self.toast.take().is_some() {
                     let _ = self.overlays.close_top_restoring(&mut *cx.arena);
@@ -314,6 +353,18 @@ impl Catalog {
     pub(super) fn escape_overlay(&mut self, arena: &mut Arena) -> Update {
         if self.palette_open {
             self.palette_open = false;
+            return Update::Rebuild;
+        }
+        if self.context_menu.is_open() {
+            self.context_menu.close();
+            return Update::Rebuild;
+        }
+        if self.popover.is_open() {
+            self.popover.close();
+            return Update::Rebuild;
+        }
+        if self.drawer.is_open() {
+            self.drawer.close();
             return Update::Rebuild;
         }
         let Some(kind) = self.overlays.top_kind() else {

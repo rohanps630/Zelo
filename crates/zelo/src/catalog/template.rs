@@ -6,13 +6,30 @@
 //! the keyboard-notes line. Panels never read interaction state, so
 //! hovering the catalog repaints declaratively instead of rebuilding.
 
-use zelo_core::{AlignItems, FontWeight, Overflow, SemanticRole};
-use zelo_kit::{ButtonVariant, El, Theme, badge, button_auto, card, col, row, text};
+use zelo_core::{AlignItems, FontWeight, JustifyContent, Overflow, SemanticRole};
+use zelo_kit::{
+    ButtonVariant, El, Theme, badge, button_auto, button_styled, col, divider, row, text,
+};
 
+use super::labels;
 use super::page::PageId;
 use super::platform;
 use super::stage;
 use crate::app::Cx;
+
+/// Height of one snippet line in the code block.
+const CODE_LINE_H: f32 = 21.0;
+/// Smallest code-block height the resize handle allows.
+const CODE_MIN_H: f32 = 72.0;
+
+/// Code-panel state carried across frames: user-chosen height (0 = auto
+/// from the snippet length) and internal scroll offset.
+#[derive(Debug, Default)]
+pub(super) struct CodePanel {
+    pub height: f32,
+    pub scroll: f32,
+    pub content_h: f32,
+}
 
 /// Everything a page hands the template.
 pub(super) struct PageSpec<'a> {
@@ -29,6 +46,26 @@ pub(super) struct PageSpec<'a> {
     pub snippet: String,
     /// One line per key the widget answers.
     pub keyboard: &'a [&'a str],
+}
+
+impl<'a> PageSpec<'a> {
+    /// A spec with no states strip (widgets without an interaction form).
+    pub(super) fn new(
+        preview: El,
+        preview_label: String,
+        playground: El,
+        snippet: String,
+        keyboard: &'a [&'a str],
+    ) -> Self {
+        Self {
+            preview,
+            preview_label,
+            playground,
+            states: Vec::new(),
+            snippet,
+            keyboard,
+        }
+    }
 }
 
 /// Accessibility-panel state carried across frames on the catalog.
@@ -90,35 +127,105 @@ pub(super) fn read_panel(cx: &Cx<'_>, preview_label: &str) -> (String, String) {
 }
 
 /// Assembles a full component page from its spec.
-pub(super) fn page(theme: &Theme, id: PageId, spec: PageSpec<'_>, panel: &mut A11yPanel) -> El {
+///
+/// `copy_sink` receives the snippet so the Copy handler (in the reducer,
+/// where `Cx` is mutable) puts exactly what the panel shows on the
+/// clipboard. The States panel is omitted when the page supplies no
+/// state copies (widgets without an interaction-state form).
+pub(super) fn page(
+    theme: &Theme,
+    id: PageId,
+    spec: PageSpec<'_>,
+    panel: &mut A11yPanel,
+    copy_sink: &mut String,
+    code: &mut CodePanel,
+) -> El {
     panel.query = Some(spec.preview_label.clone());
-    col()
+    *copy_sink = spec.snippet.clone();
+    let mut root = col()
         .gap(theme.space_md)
         .child(header(theme, id))
-        .child(panel_el(theme, "Preview", spec.preview))
-        .child(panel_el(theme, "Playground", spec.playground))
-        .child(panel_el(theme, "States", states_strip(theme, spec.states)))
-        .child(panel_el(theme, "Code", code_body(theme, &spec.snippet)))
-        .child(panel_el(
-            theme,
-            "Accessibility",
-            a11y_body(theme, &spec.preview_label, panel),
-        ))
-        .child(panel_el(
-            theme,
-            "Keyboard",
-            keyboard_body(theme, spec.keyboard),
-        ))
+        .child(panel_focal(theme, "Preview", spec.preview))
+        .child(panel_el(theme, "Playground", spec.playground));
+    if !spec.states.is_empty() {
+        root = root.child(panel_el(theme, "States", states_strip(theme, spec.states)));
+    }
+    root.child(panel_el(
+        theme,
+        "Code",
+        code_body(theme, &spec.snippet, code),
+    ))
+    .child(panel_el(
+        theme,
+        "Accessibility",
+        a11y_body(theme, &spec.preview_label, panel),
+    ))
+    .child(panel_el(
+        theme,
+        "Keyboard",
+        keyboard_body(theme, spec.keyboard),
+    ))
+}
+
+/// Default / hovered / focused / disabled copies of a button-like trigger,
+/// for overlay pages whose preview is a trigger button. Labels carry a
+/// suffix so copies never collide with the live trigger; the disabled
+/// copy is labelled exactly `Disabled` (the tab-stop test looks it up).
+pub(super) fn trigger_states(
+    theme: &Theme,
+    base_label: &str,
+    variant: ButtonVariant,
+) -> Vec<(String, El)> {
+    use zelo_kit::InteractionState;
+    vec![
+        (
+            "Default".to_owned(),
+            button_styled(
+                theme,
+                format!("{base_label} · default"),
+                variant,
+                InteractionState::IDLE,
+            ),
+        ),
+        (
+            "Hovered".to_owned(),
+            button_styled(
+                theme,
+                format!("{base_label} · hovered"),
+                variant,
+                InteractionState::IDLE.hover(),
+            ),
+        ),
+        (
+            "Focused".to_owned(),
+            button_styled(
+                theme,
+                format!("{base_label} · focused"),
+                variant,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+        (
+            "Disabled".to_owned(),
+            button_styled(
+                theme,
+                "Disabled",
+                ButtonVariant::Secondary,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+    ]
 }
 
 /// Page header: title, one-line purpose, and the category it lives under.
 pub(super) fn header(theme: &Theme, page: PageId) -> El {
     col()
-        .gap(theme.space_sm)
+        .gap(theme.space_md)
         .child(
             row()
                 .gap(theme.space_sm)
                 .align(AlignItems::Center)
+                .wrap(zelo_core::FlexWrap::Wrap)
                 .child(
                     text(page.title())
                         .role(SemanticRole::Heading)
@@ -127,18 +234,43 @@ pub(super) fn header(theme: &Theme, page: PageId) -> El {
                         .fg(theme.text)
                         .text_wrap(false),
                 )
-                .child(badge(theme, page.category().title(), true)),
+                .child(badge(theme, page.category().title(), false)),
         )
         .child(
             text(page.description())
                 .font_size(theme.font_md)
                 .fg(theme.text_secondary),
         )
+        .child(divider(theme))
 }
 
-/// One titled card panel.
+/// One titled panel: small-caps-feeling label over the body, hairline
+/// border, generous padding — all from the theme, same on every page.
 pub(super) fn panel_el(theme: &Theme, title: &str, body: El) -> El {
-    card(theme, title, body)
+    panel_shell(theme, title, body, theme.surface)
+}
+
+/// The Preview panel gets the elevated surface: it is the focal point the
+/// eye lands on first, everything else recedes one step.
+fn panel_focal(theme: &Theme, title: &str, body: El) -> El {
+    panel_shell(theme, title, body, theme.surface_elevated)
+}
+
+fn panel_shell(theme: &Theme, title: &str, body: El, bg: zelo_core::Color) -> El {
+    col()
+        .gap(theme.space_sm)
+        .p(theme.space_lg)
+        .bg(bg)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .child(
+            text(title.to_uppercase())
+                .font_size(theme.font_xs)
+                .font_weight(FontWeight::SemiBold)
+                .fg(theme.text_muted)
+                .text_wrap(false),
+        )
+        .child(body)
 }
 
 /// Side-by-side state copies, wrapping at narrow widths.
@@ -162,31 +294,85 @@ fn states_strip(theme: &Theme, states: Vec<(String, El)>) -> El {
         .children(items)
 }
 
-/// The generated snippet plus its Copy button. The button is the only
-/// control here; its label comes from `platform` so the web build never
-/// promises the system clipboard.
-fn code_body(theme: &Theme, snippet: &str) -> El {
-    col()
-        .gap(theme.space_sm)
-        .child(
-            text(snippet.to_owned())
+/// The generated snippet in a resizable code block: header row with the
+/// language tag and Copy (labelled by `platform` so the web build never
+/// promises the system clipboard), one text row per snippet line inside
+/// a clipped, internally scrollable well, and a drag handle under it
+/// (arrow keys work too — it is a slider control).
+fn code_body(theme: &Theme, snippet: &str, code: &mut CodePanel) -> El {
+    let lines: Vec<&str> = snippet.lines().collect();
+    let content_h = (lines.len() as f32) * CODE_LINE_H + theme.space_md * 2.0;
+    code.content_h = content_h;
+    if code.height == 0.0 {
+        code.height = content_h.clamp(CODE_MIN_H + theme.space_sm, 280.0);
+    }
+    let max_scroll = (content_h - code.height).max(0.0);
+    code.scroll = code.scroll.clamp(0.0, max_scroll);
+    let line_els: Vec<El> = lines
+        .iter()
+        .map(|line| {
+            text(if line.is_empty() { " " } else { line })
                 .font_size(theme.font_sm)
                 .fg(theme.text)
-                .bg(theme.input_bg)
-                .radius(theme.radius_sm)
-                .px(theme.space_md, theme.space_sm)
-                .overflow(Overflow::Hidden),
-        )
+                .h(CODE_LINE_H)
+                .center_vertical(true)
+                .text_wrap(false)
+        })
+        .collect();
+    let well = col()
+        .label(labels::CODE_SNIPPET)
+        .h(code.height)
+        .p(theme.space_md)
+        .bg(theme.input_bg)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .overflow(Overflow::Hidden)
+        .child(
+            col()
+                .gap(0.0)
+                .scroll_offset(-code.scroll)
+                .children(line_els),
+        );
+    let handle = row()
+        .h(theme.space_lg)
+        .align(AlignItems::Center)
+        .justify(JustifyContent::Center)
+        .child(
+            El::new()
+                .role(SemanticRole::Slider)
+                .label(labels::CODE_RESIZE)
+                .focusable(true)
+                .w(44.0)
+                .h(theme.space_xs)
+                .bg(theme.border_strong)
+                .radius(theme.radius_full),
+        );
+    col()
+        .gap(theme.space_sm)
         .child(
             row()
                 .gap(theme.space_sm)
                 .align(AlignItems::Center)
+                .child(
+                    text("EL BUILDER")
+                        .font_size(theme.font_xs)
+                        .font_weight(FontWeight::SemiBold)
+                        .fg(theme.text_muted)
+                        .text_wrap(false),
+                )
+                .child(row().flex_grow(1.0))
                 .child(button_auto(
                     theme,
                     platform::copy_label(),
                     ButtonVariant::Secondary,
                 )),
         )
+        .child(well)
+        .child(handle)
+        .child(stage::caption(
+            theme,
+            "Drag the handle (or focus it and use ↑ / ↓) to resize; wheel inside the block scrolls it.",
+        ))
 }
 
 /// Role, name, and states rows. The words come from `panel`, computed by

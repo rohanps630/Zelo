@@ -1,16 +1,16 @@
 //! Page dispatch: one builder per category, chosen by the open page.
 //!
-//! Each builder returns the whole stage for its pages — header, live preview, and
-//! the controls that drive it — so a page never assembles itself anywhere else.
+//! Each builder returns the whole stage for its pages on the shared
+//! template (`super::template`): header, live preview, playground,
+//! states, code, accessibility, and keyboard panels.
 
-mod data;
+pub(super) mod data;
 mod display;
 mod fields;
 mod inputs;
 mod layout;
 mod overlays;
 mod overview;
-pub(super) mod stateful;
 
 use zelo_kit::{El, Theme};
 
@@ -29,16 +29,26 @@ pub(super) fn page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metric
         PageId::Button | PageId::Toggles | PageId::Selection => {
             inputs::build(catalog, theme, cx, m)
         }
-        PageId::Slider | PageId::TextFields | PageId::Select => {
-            fields::build(catalog, theme, cx, m)
-        }
-        PageId::Table | PageId::VirtualList => data::build(catalog, theme, cx, m),
-        PageId::Dialog | PageId::Toast | PageId::Menu | PageId::Tooltip => {
-            overlays::build(catalog, theme, cx, m)
-        }
-        PageId::Cards | PageId::ScrollView | PageId::SplitPane | PageId::Worker => {
-            layout::build(catalog, theme, cx, m)
-        }
-        PageId::Stateful => stateful::build(catalog, theme, cx, m),
+        PageId::Slider
+        | PageId::RangeSlider
+        | PageId::TextFields
+        | PageId::NumberInput
+        | PageId::Select
+        | PageId::Combobox
+        | PageId::ColorPicker => fields::build(catalog, theme, cx, m),
+        PageId::Table | PageId::VirtualList | PageId::Tree => data::build(catalog, theme, cx, m),
+        PageId::Dialog
+        | PageId::Toast
+        | PageId::Menu
+        | PageId::Tooltip
+        | PageId::Popover
+        | PageId::Drawer
+        | PageId::ContextMenu => overlays::build(catalog, theme, cx, m),
+        PageId::Cards
+        | PageId::ScrollView
+        | PageId::SplitPane
+        | PageId::Worker
+        | PageId::Collapsible
+        | PageId::Accordion => layout::build(catalog, theme, cx, m),
     }
 }

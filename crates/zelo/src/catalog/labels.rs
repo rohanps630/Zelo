@@ -100,6 +100,29 @@ pub(super) const BACK: &str = "Back";
 /// Shell history: forward button.
 pub(super) const FORWARD: &str = "Forward";
 
+/// Popover page trigger.
+pub(super) const OPEN_POPOVER: &str = "Open popover";
+/// Popover dismiss action.
+pub(super) const CLOSE_POPOVER: &str = "Close popover";
+/// Drawer page trigger.
+pub(super) const OPEN_DRAWER: &str = "Open drawer";
+/// Drawer dismiss action.
+pub(super) const CLOSE_DRAWER: &str = "Close drawer";
+/// Context-menu page right-click target.
+pub(super) const CONTEXT_TARGET: &str = "Right-click target";
+/// Context-menu page playground button (opens at a fixed anchor).
+pub(super) const OPEN_CONTEXT: &str = "Open context menu";
+/// Text page playground field for the sample copy.
+pub(super) const SAMPLE_TEXT: &str = "Sample text…";
+/// Badge page playground field for the badge label.
+pub(super) const BADGE_TEXT: &str = "Badge label…";
+/// Toast page playground field for the toast message.
+pub(super) const TOAST_MSG: &str = "Toast message…";
+/// Label of the code panel's snippet well (wheel routing + drag bounds).
+pub(super) const CODE_SNIPPET: &str = "Code snippet";
+/// Label of the code panel's resize handle.
+pub(super) const CODE_RESIZE: &str = "Code resize handle";
+
 /// Prefix of the overview's page chips, so a chip never collides with a page's
 /// own trigger (a chip reads `Go to Table`, a dialog trigger reads `Open dialog`).
 pub(super) const OPEN_PREFIX: &str = "Go to ";

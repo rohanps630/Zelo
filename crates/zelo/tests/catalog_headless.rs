@@ -16,7 +16,7 @@ use harness::*;
 use zelo::app::Runtime;
 use zelo::catalog::{Category, PageId};
 use zelo_core::{Key, Modifiers, Size};
-use zelo_harness::Agent;
+use zelo_harness::{Agent, HarnessTarget};
 
 fn sweep_at_scale(scale: f32) -> Result<(), Box<dyn std::error::Error>> {
     for width in [320.0_f32, 800.0, 1280.0] {
@@ -149,6 +149,46 @@ fn the_primary_k_shortcut_opens_the_command_palette() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn the_code_panel_resizes_by_drag_and_keyboard() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Button, true, Size::new(1280.0, 900.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    // The code panel is below the fold; expand it via the keyboard path.
+    tab_to(&mut agent, "Code resize handle")?;
+    let before = label_bounds(&agent, "Code snippet").ok_or_else(|| missing("Code snippet"))?;
+    agent.press_key(Key::ArrowDown)?;
+    agent.press_key(Key::ArrowDown)?;
+    let after_keys = label_bounds(&agent, "Code snippet").ok_or_else(|| missing("Code snippet"))?;
+    assert!(
+        after_keys.height > before.height + 20.0,
+        "arrow keys grow the code block ({} -> {})",
+        before.height,
+        after_keys.height
+    );
+    // Dragging the handle grows it further.
+    let handle = agent
+        .label_center("Code resize handle")
+        .ok_or_else(|| missing("Code resize handle"))?;
+    agent.target_mut().pointer_move(handle);
+    agent.target_mut().pointer_down(handle);
+    agent
+        .target_mut()
+        .pointer_move(zelo_core::Point::new(handle.x, handle.y + 60.0));
+    agent
+        .target_mut()
+        .pointer_up(zelo_core::Point::new(handle.x, handle.y + 60.0));
+    agent.wait_until_quiescent(8)?;
+    let after_drag = label_bounds(&agent, "Code snippet").ok_or_else(|| missing("Code snippet"))?;
+    assert!(
+        after_drag.height > after_keys.height + 40.0,
+        "dragging grows the code block ({} -> {})",
+        after_keys.height,
+        after_drag.height
+    );
+    assert_clean(&agent, "code panel resized");
+    Ok(())
+}
+
+#[test]
 fn the_sidebar_filter_still_filters_the_page_list() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(1.0);
     agent.wait_until_quiescent(8)?;
@@ -185,6 +225,25 @@ fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error
         ("Go to Worker Wakeup", PageId::Worker),
         ("Go to Divider", PageId::Divider),
     ] {
+        // Chips near the bottom of the (now longer) overview may sit
+        // below the fold; scroll the stage until the chip is on screen.
+        for _ in 0..12 {
+            let in_view = label_bounds(&agent, chip).is_some_and(|bounds| {
+                agent.viewport_rect().contains(zelo_core::Point::new(
+                    bounds.x + bounds.width * 0.5,
+                    bounds.y + bounds.height * 0.5,
+                ))
+            });
+            if in_view {
+                break;
+            }
+            let rect = agent.viewport_rect();
+            agent.target_mut().pointer_move(zelo_core::Point::new(
+                rect.x + rect.width * 0.7,
+                rect.y + rect.height * 0.5,
+            ));
+            agent.scroll(0.0, 320.0)?;
+        }
         agent.click_label(chip)?;
         assert_eq!(opened_page(&agent), page, "{chip} opens its page");
         assert_clean(&agent, chip);

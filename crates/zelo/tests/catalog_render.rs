@@ -26,6 +26,7 @@ fn click_nav(agent: &mut Agent<Runtime<Catalog>>, page: PageId) -> Result<(), Ha
     for _ in 0..48 {
         if let Some(point) = agent.label_center(title)
             && viewport.contains(point)
+            && point.y < viewport.y + viewport.height - 16.0
         {
             agent.click_label(title)?;
             return Ok(());
