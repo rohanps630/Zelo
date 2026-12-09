@@ -114,8 +114,7 @@ enum Drag {
 #[derive(Debug)]
 pub struct Catalog {
     dark: bool,
-    /// Runtime-resolved primary modifier (Cmd vs Ctrl), set from the
-    /// keymap in `init` before the first view; labels read it.
+    /// Runtime primary modifier (from the keymap in `init`); labels read it.
     mac_primary: bool,
     page: PageId,
     filter: TextEdit,
@@ -414,12 +413,14 @@ impl Default for Catalog {
 impl App for Catalog {
     fn init(&mut self, cx: &mut Cx<'_>) {
         self.mac_primary = cx.keymap.primary().meta;
-        cx.keymap
-            .bind(None, KeyChord::primary(Key::Character('k')), FOCUS_SEARCH);
-        cx.keymap
-            .bind(None, KeyChord::primary(Key::Character('[')), NAV_BACK);
-        cx.keymap
-            .bind(None, KeyChord::primary(Key::Character(']')), NAV_FORWARD);
+        let shortcuts = [
+            (Key::Character('k'), FOCUS_SEARCH),
+            (Key::Character('['), NAV_BACK),
+            (Key::Character(']'), NAV_FORWARD),
+        ];
+        for (key, action) in shortcuts {
+            cx.keymap.bind(None, KeyChord::primary(key), action);
+        }
         self.image_rgba = cx.insert_image_rgba(RGBA_SIZE, RGBA_SIZE, gradient_rgba());
         self.image_png = cx.insert_image_png(MARK_PNG).ok();
     }
@@ -478,38 +479,7 @@ impl App for Catalog {
 
     fn on_tick(&mut self, dt_secs: f32, cx: &mut Cx<'_>) -> Update {
         let mut update = Update::None;
-        // Accessibility panel: armed by navigation/props changes. The
-        // first armed frame only keeps the loop alive (the arena still
-        // holds the pre-change tree); the second recomputes the panel
-        // from the tree the previous frame mounted and rebuilds once so
-        // the new words paint. Frontends that sleep when idle therefore
-        // still converge — a view-side fix-up frame might never run.
-        if self.a11y.stale {
-            // Fast path (initial mount): the arena already holds this
-            // page's tree and its words differ from the blank panel, so
-            // one frame suffices. The guard frame below is only needed
-            // when the arena may still hold the *previous* tree (words
-            // equal to the panel's), where computing now would freeze
-            // stale values in.
-            let computed = self
-                .a11y
-                .query
-                .clone()
-                .map(|label| template::read_panel(cx, &label));
-            let differs = computed.as_ref().is_some_and(|(role, state)| {
-                (role != "—" || state != "—")
-                    && (role != &self.a11y.role || state != &self.a11y.state)
-            });
-            if self.a11y.second || differs {
-                if let Some((role, state)) = computed {
-                    self.a11y.role = role;
-                    self.a11y.state = state;
-                }
-                self.a11y.stale = false;
-                self.a11y.second = false;
-            } else {
-                self.a11y.second = true;
-            }
+        if template::tick_a11y(self, cx) {
             update = Update::Rebuild;
         }
         if !self.switch_spring.is_settled() {

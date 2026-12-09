@@ -11,10 +11,10 @@ use zelo_kit::{
     ButtonVariant, El, Theme, badge, button_auto, button_styled, col, divider, row, text,
 };
 
-use super::labels;
 use super::page::PageId;
 use super::platform;
 use super::stage;
+use super::{Catalog, labels};
 use crate::app::Cx;
 
 /// Height of one snippet line in the code block.
@@ -449,4 +449,40 @@ fn keyboard_body(theme: &Theme, notes: &[&str]) -> El {
             })
             .collect::<Vec<_>>(),
     )
+}
+
+/// Accessibility panel convergence (armed by navigation/props
+/// changes). The first armed frame only keeps the loop alive (the
+/// arena still holds the pre-change tree); the second recomputes the
+/// panel from the tree the previous frame mounted and rebuilds once
+/// so the new words paint. Frontends that sleep when idle therefore
+/// still converge — a view-side fix-up frame might never run. Fast
+/// path (initial mount): the arena already holds this page's tree
+/// and its words differ from the blank panel, so one frame suffices;
+/// the guard frame is only needed when the arena may still hold the
+/// *previous* tree. Returns true when a rebuild is owed.
+pub(super) fn tick_a11y(catalog: &mut Catalog, cx: &Cx<'_>) -> bool {
+    if !catalog.a11y.stale {
+        return false;
+    }
+    let computed = catalog
+        .a11y
+        .query
+        .clone()
+        .map(|label| read_panel(cx, &label));
+    let differs = computed.as_ref().is_some_and(|(role, state)| {
+        (role != "—" || state != "—")
+            && (role != &catalog.a11y.role || state != &catalog.a11y.state)
+    });
+    if catalog.a11y.second || differs {
+        if let Some((role, state)) = computed {
+            catalog.a11y.role = role;
+            catalog.a11y.state = state;
+        }
+        catalog.a11y.stale = false;
+        catalog.a11y.second = false;
+    } else {
+        catalog.a11y.second = true;
+    }
+    true
 }
