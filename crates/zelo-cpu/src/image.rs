@@ -141,7 +141,7 @@ pub(crate) fn draw_image(
             let rounded_cov = if r > 0.0 {
                 let qx = (px - cx).abs() - (half_w - r);
                 let qy = (py - cy).abs() - (half_h - r);
-                let dist = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
+                let dist = crate::shapes::corner_distance(qx, qy, r);
                 (0.5 - dist).clamp(0.0, 1.0)
             } else {
                 1.0

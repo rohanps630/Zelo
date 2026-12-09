@@ -35,7 +35,8 @@ fn golden_dir() -> PathBuf {
 }
 
 /// One line per DPR: `<width>x<height> <checksum>`.
-fn render_line(scale_factor: f32) -> Result<(String, String), Box<dyn std::error::Error>> {
+/// Renders the catalog at `scale_factor`: (golden file name, checksum line, PNG).
+fn render_line(scale_factor: f32) -> Result<(String, String, Vec<u8>), Box<dyn std::error::Error>> {
     let mut agent = Agent::new(Runtime::new(Catalog::new(), VIEWPORT), scale_factor);
     agent.wait_until_quiescent(8)?;
     let surface = agent.target().surface();
@@ -46,7 +47,7 @@ fn render_line(scale_factor: f32) -> Result<(String, String), Box<dyn std::error
         surface.height(),
         checksum(surface.pixels())
     );
-    Ok((name, line))
+    Ok((name, line, agent.encode_png()?))
 }
 
 #[test]
@@ -55,7 +56,7 @@ fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error:
     std::fs::create_dir_all(golden_dir())?;
 
     for scale_factor in [1.0_f32, 1.5, 2.0] {
-        let (name, line) = render_line(scale_factor)?;
+        let (name, line, png) = render_line(scale_factor)?;
         let path = golden_dir().join(&name);
         if update {
             std::fs::write(&path, format!("{line}\n"))?;
@@ -67,6 +68,13 @@ fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error:
                 path.display()
             )
         })?;
+        if expected.trim() != line {
+            // Keep the actual frame so a cross-OS mismatch can be diffed
+            // (CI uploads this directory when the job fails).
+            let actual = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden-actual");
+            std::fs::create_dir_all(&actual)?;
+            std::fs::write(actual.join(name.replace(".txt", ".png")), png)?;
+        }
         assert_eq!(
             expected.trim(),
             line,

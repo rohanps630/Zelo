@@ -25,7 +25,7 @@ pub(crate) fn rounded_box_distance(
     let r = radius.clamp(0.0, half_w.min(half_h));
     let qx = (px - center_x).abs() - (half_w - r);
     let qy = (py - center_y).abs() - (half_h - r);
-    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+    crate::shapes::corner_distance(qx, qy, r)
 }
 
 impl DrawContext {

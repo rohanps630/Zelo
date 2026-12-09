@@ -137,7 +137,7 @@ fn shade_rounded_pixel(
     } else {
         let qx = dx - paint.solid_w;
         let qy = dy - paint.solid_h;
-        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - paint.r
+        corner_distance(qx, qy, paint.r)
     };
     let outer_cov = (0.5 - dist).clamp(0.0, 1.0) * ctx.opacity;
     if outer_cov <= 0.0 {
@@ -157,12 +157,35 @@ fn shade_rounded_pixel(
     }
 }
 
+/// Signed distance from a pixel to a rounded corner, given its offsets `qx`,
+/// `qy` past the corner's straight edges. Uses `sqrt` (exactly rounded per
+/// IEEE 754) rather than `hypot`, whose platform libm results differ in the
+/// last bit between macOS, glibc and MSVC and broke cross-OS golden pixels.
+pub(crate) fn corner_distance(qx: f32, qy: f32, r: f32) -> f32 {
+    let (ox, oy) = (qx.max(0.0), qy.max(0.0));
+    (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
+}
+
+/// Unit-circle octagon vertices, exact on every platform (no libm `sin`/`cos`).
+const OCTAGON: [(f32, f32); 8] = {
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        (1.0, 0.0),
+        (d, d),
+        (0.0, 1.0),
+        (-d, d),
+        (-1.0, 0.0),
+        (-d, -d),
+        (0.0, -1.0),
+        (d, -d),
+    ]
+};
+
 /// Octagon approximating a circle, used by the ring-shaped icons.
 fn ring(w: f32, h: f32, cx: f32, cy: f32, r: f32) -> Vec<Command> {
     let mut commands = Vec::with_capacity(9);
-    for step in 0..8 {
-        let angle = (step as f32) * std::f32::consts::FRAC_PI_4;
-        let point = Vector::new(w * (cx + r * angle.cos()), h * (cy + r * angle.sin()));
+    for (step, (cos, sin)) in OCTAGON.into_iter().enumerate() {
+        let point = Vector::new(w * (cx + r * cos), h * (cy + r * sin));
         commands.push(if step == 0 {
             Command::MoveTo(point)
         } else {

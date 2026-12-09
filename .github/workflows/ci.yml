@@ -77,7 +77,15 @@ jobs:
         run: cargo check --lib -p zelo --no-default-features
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
+
+      - name: Upload golden mismatches
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7 (v7.0.2)
+        with:
+          name: golden-actual-${{ runner.os }}
+          path: target/tmp/golden-actual/
+          if-no-files-found: ignore
 
       # GPU parity only means something with an adapter present; macOS
       # runners have one, so require it there instead of skipping green.

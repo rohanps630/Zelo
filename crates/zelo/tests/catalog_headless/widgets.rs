@@ -176,13 +176,16 @@ fn the_worker_thread_reports_through_the_wakeup_channel() -> Result<(), Box<dyn 
     let mut agent = at_page(PageId::Worker, true, Size::new(900.0, 700.0), 1.0);
     agent.wait_until_quiescent(8)?;
     agent.click_label("Start worker")?;
-    // Pump frames (no sleeps): each frame takes real milliseconds, giving
-    // the worker thread wall time to progress between wakeups.
-    let mut frames = 0;
+    // Pump frames until the worker (5 steps x 12 ms of real time) finishes.
+    // Bound by wall time, not frame count: an idle frame costs microseconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !agent.target().app().worker_finished() {
-        frames += 1;
-        assert!(frames < 5000, "the worker never finished");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the worker never finished"
+        );
         agent.frame();
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     agent.wait_until_quiescent(8)?;
     assert_eq!(agent.target().app().worker_done(), 5);
