@@ -6,11 +6,18 @@
   never read interaction state: declarative `El::hover_bg`/`active_bg`/
   `focus_border_*` styles (boxed `InteractionStyles` on `Node`) resolve at
   paint emission, `Cx` tracks whether the last `view()` read dynamic state,
-  and the runtime repaints only affected nodes (`PAINT` dirty) — 0.24 ms at
-  4,000 nodes vs 18.8 ms before. Phase 2 layout is also skipped when
+  and the runtime repaints only affected nodes (`PAINT` dirty) — 0.25 ms at
+  4,000 nodes vs 1.6 ms on the rebuild path. Phase 2 layout is also skipped when
   viewport/scale/layout-epoch are unchanged. `button_auto` is the state-free
   button built on this; the tracked `Cx` snapshots are now methods
   (`focused_label()`, `hovered_key()`, `clicks()`, …).
+- Fixed: the CPU renderer reshaped every text run whose content box had zero
+  height (e.g. a 16 px button with 8 px padding) on every dirty repaint,
+  because its clip cull only handled non-empty frames — a 4,000-row hover
+  frame took 24 ms instead of 0.25 ms. The cull now bounds a run by its own
+  line boxes when the text overflows its frame, and by its text width when
+  it spills past a narrow frame unwrapped (which also fixes those overflow
+  pixels being skipped by a repaint that only touched the overflow).
 - Removed the unused reactive layer (`Entity`, `EntityId`, `EntityStore`,
   `SubscriptionId`, arena scoped subscriptions, `Cx::entities`): Zelo is a
   retained-tree Elm-style engine and now says so everywhere; app state lives

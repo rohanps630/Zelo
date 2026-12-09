@@ -375,6 +375,7 @@ fn the_frame_loop_passes_measured_time_to_the_app() {
 /// must repaint the affected rows only — zero rebuilds at any scale.
 struct HoverGrid {
     count: usize,
+    row_height: f32,
     views: u32,
 }
 
@@ -383,7 +384,7 @@ impl App for HoverGrid {
         self.views = self.views.saturating_add(1);
         col().children((0..self.count).map(|index| {
             button(format!("Row {index}"))
-                .h(20.0)
+                .h(self.row_height)
                 .bg(Color::rgb(30, 32, 38))
                 .hover_bg(Color::rgb(52, 58, 70))
                 .focus_bg(Color::rgb(52, 58, 70))
@@ -397,22 +398,34 @@ impl App for HoverGrid {
     }
 }
 
-fn row_center(index: usize) -> Point {
-    Point::new(20.0, index as f32 * 20.0 + 10.0)
+fn row_center(index: usize, row_height: f32) -> Point {
+    Point::new(20.0, (index as f32 + 0.5) * row_height)
 }
 
 #[test]
 fn hover_transitions_skip_rebuilds_at_every_scale() -> Result<(), Box<dyn std::error::Error>> {
-    for count in [100_usize, 1_000, 4_000, 10_000] {
+    // 16 px rows leave each label a zero-height text box (8 px padding):
+    // the renderer must still cull those runs outside the hover repaint.
+    let cases = [100_usize, 1_000, 4_000, 10_000]
+        .into_iter()
+        .flat_map(|count| [(count, 20.0_f32), (count, 16.0)]);
+    for (count, row_height) in cases {
         let mut agent = Agent::new(
-            Runtime::new(HoverGrid { count, views: 0 }, Size::new(400.0, 800.0)),
+            Runtime::new(
+                HoverGrid {
+                    count,
+                    row_height,
+                    views: 0,
+                },
+                Size::new(400.0, 800.0),
+            ),
             1.0,
         );
         agent.wait_until_quiescent(8)?;
         let settled_views = agent.target().app().views;
 
         // Hover in: exactly the entered row repaints, no rebuild.
-        agent.target_mut().pointer_move(row_center(5));
+        agent.target_mut().pointer_move(row_center(5, row_height));
         assert!(agent.frame(), "hover-in repaints the row");
         assert_eq!(
             agent.target().app().views,
@@ -426,7 +439,7 @@ fn hover_transitions_skip_rebuilds_at_every_scale() -> Result<(), Box<dyn std::e
         );
 
         // Hover across: old + new rows only, still no rebuild.
-        agent.target_mut().pointer_move(row_center(6));
+        agent.target_mut().pointer_move(row_center(6, row_height));
         assert!(agent.frame(), "hover-across repaints both rows");
         assert_eq!(
             agent.target().app().views,
@@ -443,12 +456,12 @@ fn hover_transitions_skip_rebuilds_at_every_scale() -> Result<(), Box<dyn std::e
         let start = Instant::now();
         for step in 0..samples {
             let row = if step % 2 == 0 { 5 } else { 6 };
-            agent.target_mut().pointer_move(row_center(row));
+            agent.target_mut().pointer_move(row_center(row, row_height));
             let _ = agent.frame();
         }
         let per_frame = start.elapsed() / samples;
         println!(
-            "hover_scale count={count} per_frame_ms={:.3}",
+            "hover_scale count={count} row_height={row_height} per_frame_ms={:.3}",
             per_frame.as_secs_f64() * 1.0e3
         );
         assert_eq!(

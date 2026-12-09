@@ -138,3 +138,96 @@ fn hit_test_index_follows_wrapped_line_metrics() {
     assert!(end > start, "the last line sits past the first: {end}");
     assert!(text.is_char_boundary(end));
 }
+
+fn run<'a>(origin: Point, text: &'a str, frame: Size, wrap: bool) -> TextDraw<'a> {
+    TextDraw {
+        origin,
+        text,
+        font_size: 14.0,
+        weight: FontWeight::Regular,
+        color: Color::WHITE,
+        frame,
+        wrap,
+        align: TextAlign::Start,
+        center_vertical: true,
+        selection: None,
+        spans: &[],
+    }
+}
+
+#[test]
+fn zero_height_runs_far_from_the_clip_are_culled() {
+    // A 16 px button with 8 px padding lays its label out in a zero-height
+    // box; rows far above or below a hover repaint must not be reshaped.
+    let clip = [0, 200, 400, 220];
+    let above = run(Point::new(8.0, 40.0), "Row 2", Size::new(380.0, 0.0), false);
+    let below = run(
+        Point::new(8.0, 600.0),
+        "Row 37",
+        Size::new(380.0, 0.0),
+        false,
+    );
+    assert!(run_misses_clip(&above, 1.0, clip));
+    assert!(run_misses_clip(&below, 1.0, clip));
+    assert!(run_misses_clip(&above, 2.0, [0, 400, 800, 440]));
+}
+
+#[test]
+fn runs_that_overflow_their_frame_into_the_clip_are_drawn() {
+    // The label paints below its zero-height box, straight into the clip.
+    let clip = [0, 200, 400, 220];
+    let overflowing = run(
+        Point::new(8.0, 196.0),
+        "Row 9",
+        Size::new(380.0, 0.0),
+        false,
+    );
+    assert!(!run_misses_clip(&overflowing, 1.0, clip));
+    // Multi-line text extends one line box per line.
+    let tall = run(
+        Point::new(8.0, 160.0),
+        "a\nb\nc",
+        Size::new(380.0, 0.0),
+        false,
+    );
+    assert!(!run_misses_clip(&tall, 1.0, clip));
+    // Unwrapped text spills right past a narrow frame into the clip.
+    let wide = run(
+        Point::new(0.0, 205.0),
+        "overflowing label",
+        Size::new(10.0, 14.0),
+        false,
+    );
+    assert!(!run_misses_clip(&wide, 1.0, [100, 200, 400, 220]));
+    // Wrapped text stays inside its frame width.
+    let wrapped = run(
+        Point::new(0.0, 205.0),
+        "overflowing label",
+        Size::new(10.0, 40.0),
+        true,
+    );
+    assert!(run_misses_clip(&wrapped, 1.0, [100, 200, 400, 220]));
+}
+
+#[test]
+fn a_dirty_repaint_of_overflowing_text_matches_a_full_repaint() {
+    let mut renderer = CpuRenderer::new(160, 64);
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    list.push_text_run(
+        TextRunSpec::new(Point::new(4.0, 8.0), "Zelo", 22.0, Color::WHITE)
+            .frame(Size::new(150.0, 0.0)),
+    );
+    let _ = renderer.render(&list, &DirtyRegions::new(), Color::BLACK);
+    let full = renderer.surface().pixels().to_vec();
+    assert!(full.iter().any(|&b| b > 128), "the overflowing run paints");
+
+    // Repaint only the band under the zero-height box, where the glyphs are.
+    let mut dirty = DirtyRegions::new();
+    dirty.push(zelo_core::Rect::new(0.0, 12.0, 160.0, 20.0));
+    let _ = renderer.render(&list, &dirty, Color::BLACK);
+    assert!(
+        renderer.surface().pixels() == full.as_slice(),
+        "the dirty repaint redraws the overflowing glyphs"
+    );
+}

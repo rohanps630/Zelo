@@ -191,10 +191,16 @@ emission, and the runtime repaints only the nodes whose state changed —
 no `view()`, no reconcile, and layout is skipped when nothing geometric
 changed. Views that call `Cx::state_of`/`hovered_*`/`focused_*` keep the
 full rebuild path. Measured full hover frames (`--release`, 1.0 DPR,
-same machine, declarative rows): 0.014 ms at 100 nodes, 0.066 ms at 1,000,
-0.24 ms at 4,000, and 0.61 ms at 10,000 — the remaining growth is the
-unavoidable tree walk/hit-test, not rebuilds (the rebuild path measured
-18.8 ms at 4,000 nodes).
+same machine, a column of N buttons):
+
+| Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
+|---|---|---|
+| 100 | 0.03 ms | 0.07 ms |
+| 1,000 | 0.08 ms | 0.42 ms |
+| 4,000 | 0.25 ms | 1.6 ms |
+| 10,000 | 0.6 ms | 6.0 ms |
+
+The remaining growth on the declarative path is the tree walk and hit-test.
 
 These measure the headless surface path (render, not window presentation):
 the earlier cold/scroll rows were measured at 1.0 paint scale with mount
