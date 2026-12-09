@@ -48,7 +48,7 @@ fn dialog_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     let trigger = button_styled(theme, labels::OPEN_DIALOG, ButtonVariant::Primary, state);
     let preview = col()
         .gap(theme.space_md)
-        .child(trigger)
+        .child(row().align(AlignItems::Start).child(trigger))
         .child(stage::prop(
             theme,
             "Open",
@@ -87,7 +87,7 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     let trigger = button_styled(theme, labels::SHOW_TOAST, ButtonVariant::Primary, state);
     let preview = col()
         .gap(theme.space_md)
-        .child(trigger)
+        .child(row().align(AlignItems::Start).child(trigger))
         .child(stage::caption(
             theme,
             "The toast floats above the page without a scrim, so the controls behind it keep \
@@ -134,7 +134,7 @@ fn menu_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .expanded(catalog.menu_open);
     let preview = col()
         .gap(theme.space_md)
-        .child(trigger)
+        .child(row().align(AlignItems::Start).child(trigger))
         .child(stage::prop(
             theme,
             "Expanded",
@@ -225,7 +225,7 @@ fn popover_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .expanded(catalog.popover.is_open());
     let preview = col()
         .gap(theme.space_md)
-        .child(trigger)
+        .child(row().align(AlignItems::Start).child(trigger))
         .child(stage::prop(
             theme,
             "Open",
@@ -264,7 +264,7 @@ fn drawer_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .expanded(catalog.drawer.is_open());
     let preview = col()
         .gap(theme.space_md)
-        .child(trigger)
+        .child(row().align(AlignItems::Start).child(trigger))
         .child(stage::prop(
             theme,
             "Open",

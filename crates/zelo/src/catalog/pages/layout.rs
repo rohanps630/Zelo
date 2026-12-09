@@ -212,7 +212,8 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
         top,
         bottom,
         cx.state_of(labels::SPLIT_INNER),
-    );
+    )
+    .h(SPLIT_H - theme.space_sm);
     let demo = split_pane(
         theme,
         SplitOrientation::Horizontal,
@@ -268,15 +269,20 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
     )
 }
 
-/// A pane body with a caption, sized by its split.
+/// A pane body with a caption. Panes carry an explicit height and tint
+/// so the nested split reads as four surfaces instead of collapsing
+/// onto its labels.
 fn pane(theme: &Theme, title: &str) -> El {
     col()
+        .h(92.0)
         .p(theme.space_sm)
         .gap(theme.space_xs)
+        .bg(theme.input_bg)
+        .radius(theme.radius_sm)
         .overflow(Overflow::Hidden)
         .child(
             text(title)
-                .font_size(theme.font_xs)
+                .font_size(theme.font_sm)
                 .fg(theme.text_secondary)
                 .text_wrap(false),
         )
@@ -323,7 +329,7 @@ fn worker_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
                  App::on_message folds each message in exactly as on native."
             },
         ));
-    let playground = trigger;
+    let playground = row().align(AlignItems::Start).child(trigger);
     let percent = format!("{}%", (catalog.worker.fraction() * 100.0).round() as i32);
     template::page(
         theme,

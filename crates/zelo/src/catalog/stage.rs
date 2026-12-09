@@ -90,12 +90,19 @@ pub(super) fn prop(theme: &Theme, name: &str, value: &str) -> El {
 }
 
 /// Row of chips that wraps onto extra lines on a narrow window.
+/// Chips never shrink below their measured width, so a long label wraps
+/// to the next line instead of squeezing its text out of the pill.
 pub(super) fn chip_row(children: Vec<El>) -> El {
     row()
         .gap(8.0)
         .align(AlignItems::Center)
         .wrap(zelo_core::FlexWrap::Wrap)
-        .children(children)
+        .children(
+            children
+                .into_iter()
+                .map(|chip| chip.flex_shrink(0.0))
+                .collect::<Vec<_>>(),
+        )
 }
 
 /// The one-line value a state readout paints, e.g. `on` or `62%`.

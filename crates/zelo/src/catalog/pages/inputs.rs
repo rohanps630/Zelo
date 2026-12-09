@@ -43,13 +43,15 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                 .fg(theme.text_secondary),
         );
 
+    // All chips neutral; the selected one fills with the accent (the
+    // chip's own variant would make "Primary" look selected forever).
     let chips: Vec<El> = BUTTON_VARIANT_NAMES
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let mut chip = button_auto(theme, *name, BUTTON_VARIANTS[index]);
+            let mut chip = button_auto(theme, *name, ButtonVariant::Secondary);
             if catalog.btn_variant == index {
-                chip = chip.border(theme.border_thick, theme.focus_ring);
+                chip = chip.bg(theme.accent).fg(theme.accent_text);
             }
             chip
         })

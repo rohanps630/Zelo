@@ -363,11 +363,11 @@ fn divider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             "divider(theme)",
         )
     };
-    let mut horizontal = button_auto(theme, "Orientation: Horizontal", ButtonVariant::Secondary);
+    let mut horizontal = button_auto(theme, "Horizontal", ButtonVariant::Secondary);
     if !catalog.divider_vertical {
         horizontal = horizontal.border(theme.border_thick, theme.focus_ring);
     }
-    let mut vertical = button_auto(theme, "Orientation: Vertical", ButtonVariant::Secondary);
+    let mut vertical = button_auto(theme, "Vertical", ButtonVariant::Secondary);
     if catalog.divider_vertical {
         vertical = vertical.border(theme.border_thick, theme.focus_ring);
     }

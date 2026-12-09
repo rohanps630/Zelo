@@ -139,7 +139,7 @@ impl Catalog {
         match self.drag {
             Drag::CodeResize => {
                 let (start_h, start_y) = self.code_drag_start;
-                let next = (start_h + (position.y - start_y)).clamp(72.0, 360.0);
+                let next = (start_h + (position.y - start_y)).clamp(48.0, 360.0);
                 if (next - self.code_panel.height).abs() > 0.5 {
                     self.code_panel.height = next;
                     return Update::Rebuild;
@@ -392,12 +392,12 @@ impl Catalog {
                 // Down grows (like dragging the handle down), even though
                 // slider steps treat Down as decreasing.
                 let next = match direction {
-                    i32::MIN => 72.0,
+                    i32::MIN => 48.0,
                     i32::MAX => 360.0,
                     d => self.code_panel.height - 12.0 * d.signum() as f32,
                 };
                 rebuild_if({
-                    let clamped = next.clamp(72.0, 360.0);
+                    let clamped = next.clamp(48.0, 360.0);
                     let changed = (clamped - self.code_panel.height).abs() > f32::EPSILON;
                     self.code_panel.height = clamped;
                     changed

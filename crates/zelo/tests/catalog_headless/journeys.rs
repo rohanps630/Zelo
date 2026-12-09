@@ -114,7 +114,7 @@ fn every_pages_playground_moves_its_preview() -> Result<(), Box<dyn std::error::
                 assert_eq!(fit_texts(&agent, "Cover"), 0);
             }
             PageId::Divider => {
-                agent.click_label("Orientation: Vertical")?;
+                agent.click_label("Vertical")?;
                 let vertical = agent.arena().iter().any(|(_, node)| {
                     node.visible && node.bounds.width <= 2.0 && node.bounds.height >= 40.0
                 });
@@ -166,7 +166,7 @@ fn every_pages_playground_moves_its_preview() -> Result<(), Box<dyn std::error::
                 );
             }
             PageId::ColorPicker => {
-                agent.click_label("Hue 120")?;
+                agent.click_label("120°")?;
                 assert!(
                     agent
                         .arena()

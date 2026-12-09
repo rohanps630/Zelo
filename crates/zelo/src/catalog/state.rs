@@ -35,6 +35,13 @@ impl Catalog {
             self.show_toast(super::platform::clipboard_note());
             return Update::Rebuild;
         }
+        // Top-bar search trigger: same door as Primary+K.
+        if label == labels::OPEN_PALETTE && !self.palette_open {
+            self.palette_open = true;
+            self.palette_active = 0;
+            self.pending_palette_focus = true;
+            return Update::Rebuild;
+        }
         // The Button preview itself: one activation path for every variant.
         if label == self.button_preview_label() {
             self.clicks = self.clicks.saturating_add(1);

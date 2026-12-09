@@ -6,7 +6,7 @@
 //! collapses to one column with no clipped controls and no one-frame lag while a
 //! scrollable region measures itself.
 
-use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole, TextAlign};
+use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
 use zelo_kit::{
     ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, button_styled, col,
     dialog, menu, row, scrollbar_interactive, select_menu, split_pane, text, toast_styled, tooltip,
@@ -66,6 +66,7 @@ impl Catalog {
                         .gap(theme.space_sm)
                         .align(AlignItems::Center)
                         .overflow(Overflow::Hidden)
+                        .child(super::palette::brand_mark(theme))
                         .child(
                             text("Zelo Catalog")
                                 .font_size(theme.font_lg)
@@ -101,27 +102,9 @@ impl Catalog {
                     .gap(theme.space_md)
                     .align(AlignItems::Center)
                     .overflow(Overflow::Hidden)
-                    .child(
-                        col()
-                            .gap(2.0)
-                            .flex_grow(1.0)
-                            .flex_shrink(1.0)
-                            .min_w(0.0)
-                            .overflow(Overflow::Hidden)
-                            .child(
-                                text("Zelo Catalog")
-                                    .font_size(theme.font_heading)
-                                    .font_weight(FontWeight::Bold)
-                                    .fg(theme.text)
-                                    .text_wrap(false),
-                            )
-                            .child(
-                                text("Every Zelo component, live")
-                                    .font_size(theme.font_sm)
-                                    .fg(theme.text_muted)
-                                    .text_wrap(false),
-                            ),
-                    )
+                    .child(super::palette::brand(theme))
+                    .child(super::palette::search_trigger(theme, m.width))
+                    .child(row().flex_grow(1.0).min_w(0.0))
                     .child(
                         button_auto(theme, labels::BACK, ButtonVariant::Ghost)
                             .disabled(!self.can_back())
@@ -132,7 +115,6 @@ impl Catalog {
                             .disabled(!self.can_forward())
                             .flex_shrink(0.0),
                     )
-                    .child(keycap(theme, &shortcut_hint()))
                     .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
                     .child(button_auto(theme, mode, ButtonVariant::Primary).flex_shrink(0.0)),
             )
@@ -228,7 +210,7 @@ impl Catalog {
                     .gap(NAV_GAP)
                     .overflow(Overflow::Hidden)
                     .child(
-                        text(category.title())
+                        text(category.title().to_uppercase())
                             .font_size(theme.font_xs)
                             .font_weight(FontWeight::SemiBold)
                             .fg(theme.text_muted)
@@ -250,25 +232,22 @@ impl Catalog {
         col().gap(NAV_GROUP_GAP).children(sections)
     }
 
-    /// One page row, highlighted when it is the open page.
-    fn nav_item(&self, theme: &Theme, cx: &Cx<'_>, page: PageId) -> El {
+    /// One page row, marked when it is the open page. Fully declarative:
+    /// hover/press/focus paint through interaction styles, so hovering
+    /// the sidebar never rebuilds the view.
+    fn nav_item(&self, theme: &Theme, _cx: &Cx<'_>, page: PageId) -> El {
         let current = self.page == page;
-        let state = cx.state_of(page.title());
         let fill = if current {
             theme.accent_subtle
-        } else if state.is_pressed() {
-            theme.surface_active
-        } else if state.is_hovered() {
-            theme.surface_hover
         } else {
             Color::TRANSPARENT
         };
-        let fg = if current || state.is_hovered() {
+        let fg = if current {
             theme.text
         } else {
             theme.text_secondary
         };
-        let mut item = row()
+        row()
             .role(SemanticRole::Button)
             .focusable(true)
             .checked(current)
@@ -278,8 +257,23 @@ impl Catalog {
             .gap(theme.space_sm)
             .align(AlignItems::Center)
             .bg(fill)
+            .hover_bg(theme.surface_hover)
+            .active_bg(theme.surface_active)
+            .focus_border_width(theme.border_thick)
+            .focus_border_color(theme.focus_ring)
             .radius(theme.radius_sm)
             .overflow(Overflow::Hidden)
+            .child(
+                El::new()
+                    .w(3.0)
+                    .h(16.0)
+                    .bg(if current {
+                        theme.accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(theme.radius_full),
+            )
             .child(
                 text(page.title())
                     .font_size(theme.font_sm)
@@ -293,11 +287,7 @@ impl Catalog {
                     .flex_grow(1.0)
                     .flex_shrink(1.0)
                     .min_w(0.0),
-            );
-        if state.is_focused() {
-            item = item.border(theme.border_thick, theme.focus_ring);
-        }
-        item
+            )
     }
 
     /// Scrolling component stage: the page rides a `ScrollState` offset.
@@ -480,30 +470,6 @@ impl Catalog {
                 .collect();
         }
     }
-}
-
-/// Keycap pill hinting the keyboard shortcut that focuses the filter.
-/// Fixed width: `Ctrl+K` is wider than `⌘K`, and a content-sized pill
-/// would shift its neighbours between platforms (golden pixels differ).
-fn keycap(theme: &Theme, hint: &str) -> El {
-    text(hint)
-        .font_size(theme.font_xs)
-        .font_weight(FontWeight::Medium)
-        .fg(theme.text_secondary)
-        .text_align(TextAlign::Center)
-        .center_vertical(true)
-        .text_wrap(false)
-        .w(56.0)
-        .h(22.0)
-        .bg(theme.surface_hover)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_sm)
-        .flex_shrink(0.0)
-}
-
-/// The platform's shortcut for focusing the sidebar filter.
-pub(super) fn shortcut_hint() -> String {
-    super::platform::shortcut_hint("K")
 }
 
 /// Full height of the sidebar list for `groups`.

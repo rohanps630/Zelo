@@ -521,9 +521,15 @@ impl App for Catalog {
             }
             update = Update::Rebuild;
         }
-        if self.pending_palette_focus && focus_label(cx, labels::PALETTE_FIELD) {
-            self.palette_query.select_all();
-            self.pending_palette_focus = false;
+        if self.pending_palette_focus {
+            // Keep spending rebuilds until the field exists to focus:
+            // the palette mounts in this frame's rebuild, and a frontend
+            // that sleeps when idle would otherwise never pump the frame
+            // that lands focus (typing would go nowhere on web).
+            if focus_label(cx, labels::PALETTE_FIELD) {
+                self.palette_query.select_all();
+                self.pending_palette_focus = false;
+            }
             update = Update::Rebuild;
         }
         update

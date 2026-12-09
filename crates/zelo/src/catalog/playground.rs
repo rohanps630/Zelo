@@ -55,10 +55,10 @@ impl Catalog {
             PageId::Badge if label == "Accent badge" => {
                 self.badge_accent = !self.badge_accent;
             }
-            PageId::Divider if label == "Orientation: Horizontal" => {
+            PageId::Divider if label == "Horizontal" => {
                 self.divider_vertical = false;
             }
-            PageId::Divider if label == "Orientation: Vertical" => {
+            PageId::Divider if label == "Vertical" => {
                 self.divider_vertical = true;
             }
             PageId::Toggles if label == "Both on" => {
@@ -92,8 +92,8 @@ impl Catalog {
                     .position(|name| *name == option)?;
                 return Some(rebuild_if(self.stateful_combobox.choose(index)));
             }
-            PageId::ColorPicker if label.starts_with("Hue ") => {
-                let hue: f32 = label["Hue ".len()..].parse().ok()?;
+            PageId::ColorPicker if label.ends_with('°') => {
+                let hue: f32 = label.trim_end_matches('°').parse().ok()?;
                 return Some(rebuild_if(self.stateful_color.set_hue(hue)));
             }
             PageId::Tree if label == "Expand all" => {

@@ -20,7 +20,7 @@ use crate::app::Cx;
 /// Height of one snippet line in the code block.
 const CODE_LINE_H: f32 = 21.0;
 /// Smallest code-block height the resize handle allows.
-const CODE_MIN_H: f32 = 72.0;
+const CODE_MIN_H: f32 = 48.0;
 
 /// Code-panel state carried across frames: user-chosen height (0 = auto
 /// from the snippet length) and internal scroll offset.
@@ -140,10 +140,17 @@ pub(super) fn page(
     copy_sink: &mut String,
     code: &mut CodePanel,
 ) -> El {
+    // Re-arm when the preview being described changes: the tick arm
+    // from navigation may have been spent computing the *previous*
+    // page's panel before this view mounted, which would otherwise
+    // leave stale words on screen (visible on sleepy frontends).
+    if panel.query.as_deref() != Some(spec.preview_label.as_str()) {
+        panel.arm();
+    }
     panel.query = Some(spec.preview_label.clone());
     *copy_sink = spec.snippet.clone();
     let mut root = col()
-        .gap(theme.space_md)
+        .gap(theme.space_lg)
         .child(header(theme, id))
         .child(panel_focal(theme, "Preview", spec.preview))
         .child(panel_el(theme, "Playground", spec.playground));
@@ -173,25 +180,20 @@ pub(super) fn page(
 /// copy is labelled exactly `Disabled` (the tab-stop test looks it up).
 pub(super) fn trigger_states(
     theme: &Theme,
-    base_label: &str,
+    _base_label: &str,
     variant: ButtonVariant,
 ) -> Vec<(String, El)> {
     use zelo_kit::InteractionState;
     vec![
         (
             "Default".to_owned(),
-            button_styled(
-                theme,
-                format!("{base_label} · default"),
-                variant,
-                InteractionState::IDLE,
-            ),
+            button_styled(theme, "Default".to_owned(), variant, InteractionState::IDLE),
         ),
         (
             "Hovered".to_owned(),
             button_styled(
                 theme,
-                format!("{base_label} · hovered"),
+                "Hovered".to_owned(),
                 variant,
                 InteractionState::IDLE.hover(),
             ),
@@ -200,7 +202,7 @@ pub(super) fn trigger_states(
             "Focused".to_owned(),
             button_styled(
                 theme,
-                format!("{base_label} · focused"),
+                "Focused".to_owned(),
                 variant,
                 InteractionState::IDLE.focus(),
             ),
@@ -244,25 +246,34 @@ pub(super) fn header(theme: &Theme, page: PageId) -> El {
         .child(divider(theme))
 }
 
-/// One titled panel: small-caps-feeling label over the body, hairline
-/// border, generous padding — all from the theme, same on every page.
+/// One titled section: small-caps label over a hairline, body below on
+/// the page background. Sections are separated by whitespace, not by
+/// repeating the same bordered card — hierarchy comes from elevation
+/// (Preview) and spacing, so the page reads as layers, not boxes.
 pub(super) fn panel_el(theme: &Theme, title: &str, body: El) -> El {
-    panel_shell(theme, title, body, theme.surface)
+    col()
+        .gap(theme.space_sm)
+        .child(
+            text(title.to_uppercase())
+                .font_size(theme.font_xs)
+                .font_weight(FontWeight::SemiBold)
+                .fg(theme.text_muted)
+                .text_wrap(false),
+        )
+        .child(divider(theme))
+        .child(body)
 }
 
-/// The Preview panel gets the elevated surface: it is the focal point the
-/// eye lands on first, everything else recedes one step.
+/// The Preview is the one elevated surface: raised fill, border, and a
+/// soft shadow — the focal point the eye lands on first.
 fn panel_focal(theme: &Theme, title: &str, body: El) -> El {
-    panel_shell(theme, title, body, theme.surface_elevated)
-}
-
-fn panel_shell(theme: &Theme, title: &str, body: El, bg: zelo_core::Color) -> El {
     col()
         .gap(theme.space_sm)
         .p(theme.space_lg)
-        .bg(bg)
+        .bg(theme.surface_elevated)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
+        .shadow(theme.shadow_md)
         .child(
             text(title.to_uppercase())
                 .font_size(theme.font_xs)
@@ -278,12 +289,16 @@ fn states_strip(theme: &Theme, states: Vec<(String, El)>) -> El {
     let items: Vec<El> = states
         .into_iter()
         .map(|(caption, widget)| {
-            col().gap(theme.space_xs).child(widget).child(
-                text(caption)
-                    .font_size(theme.font_xs)
-                    .fg(theme.text_muted)
-                    .text_wrap(false),
-            )
+            col()
+                .gap(theme.space_xs)
+                .flex_shrink(0.0)
+                .child(widget)
+                .child(
+                    text(caption)
+                        .font_size(theme.font_xs)
+                        .fg(theme.text_muted)
+                        .text_wrap(false),
+                )
         })
         .collect();
     row()
@@ -304,16 +319,24 @@ fn code_body(theme: &Theme, snippet: &str, code: &mut CodePanel) -> El {
     let content_h = (lines.len() as f32) * CODE_LINE_H + theme.space_md * 2.0;
     code.content_h = content_h;
     if code.height == 0.0 {
-        code.height = content_h.clamp(CODE_MIN_H + theme.space_sm, 280.0);
+        code.height = content_h.clamp(CODE_MIN_H, 280.0);
     }
     let max_scroll = (content_h - code.height).max(0.0);
     code.scroll = code.scroll.clamp(0.0, max_scroll);
+    // Dark well in both themes from inverted tokens: light theme gets a
+    // near-black block with page-background text; dark theme keeps an
+    // elevated surface with primary text.
+    let (well_bg, well_fg) = if theme.dark {
+        (theme.surface_elevated, theme.text)
+    } else {
+        (theme.text, theme.bg)
+    };
     let line_els: Vec<El> = lines
         .iter()
         .map(|line| {
             text(if line.is_empty() { " " } else { line })
                 .font_size(theme.font_sm)
-                .fg(theme.text)
+                .fg(well_fg)
                 .h(CODE_LINE_H)
                 .center_vertical(true)
                 .text_wrap(false)
@@ -322,13 +345,13 @@ fn code_body(theme: &Theme, snippet: &str, code: &mut CodePanel) -> El {
     let well = col()
         .label(labels::CODE_SNIPPET)
         .h(code.height)
-        .p(theme.space_md)
-        .bg(theme.input_bg)
+        .bg(well_bg)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
         .overflow(Overflow::Hidden)
         .child(
             col()
+                .px(theme.space_md, theme.space_sm)
                 .gap(0.0)
                 .scroll_offset(-code.scroll)
                 .children(line_els),

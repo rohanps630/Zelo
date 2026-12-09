@@ -10,6 +10,9 @@
 pub(super) const FILTER: &str = "Filter components…";
 /// Command palette search field.
 pub(super) const PALETTE_FIELD: &str = "Search components…";
+/// Top-bar search trigger that opens the palette (distinct from the
+/// palette field's own label so focus lookup stays unambiguous).
+pub(super) const OPEN_PALETTE: &str = "Open command palette";
 /// Single-line demo input on the text-field page.
 pub(super) const INPUT: &str = "Type your name…";
 /// Multi-line demo textarea on the text-field page.

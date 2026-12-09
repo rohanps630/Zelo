@@ -6,7 +6,7 @@
 //! top layer; rows paint hover declaratively and are not tab stops (the
 //! filter field keeps focus while the palette is open).
 
-use zelo_core::{AlignItems, Overflow, SemanticRole};
+use zelo_core::{AlignItems, FontWeight, Overflow, SemanticRole, TextAlign};
 use zelo_kit::{El, Theme, col, row, text};
 
 use super::Catalog;
@@ -183,6 +183,106 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
     needle
         .chars()
         .all(|want| chars.by_ref().any(|got| got == want))
+}
+
+/// Brand block: accent mark + wordmark and strapline.
+pub(super) fn brand(theme: &Theme) -> El {
+    row()
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .child(brand_mark(theme))
+        .child(
+            col()
+                .gap(0.0)
+                .overflow(Overflow::Hidden)
+                .child(
+                    text("Zelo Catalog")
+                        .font_size(theme.font_lg)
+                        .font_weight(FontWeight::SemiBold)
+                        .fg(theme.text)
+                        .text_wrap(false),
+                )
+                .child(
+                    text("Every Zelo component, live")
+                        .font_size(theme.font_xs)
+                        .fg(theme.text_muted)
+                        .text_wrap(false),
+                ),
+        )
+}
+
+/// The accent app mark: a rounded square with a bold Z.
+pub(super) fn brand_mark(theme: &Theme) -> El {
+    text("Z")
+        .w(30.0)
+        .h(30.0)
+        .font_size(theme.font_lg)
+        .font_weight(FontWeight::Bold)
+        .fg(theme.accent_text)
+        .text_align(zelo_core::TextAlign::Center)
+        .center_vertical(true)
+        .text_wrap(false)
+        .bg(theme.accent)
+        .radius(theme.radius_sm)
+        .flex_shrink(0.0)
+}
+
+/// Top-bar search trigger: an input-shaped button that opens the command
+/// palette, with the platform shortcut keycap at its right edge.
+pub(super) fn search_trigger(theme: &Theme, window_w: f32) -> El {
+    let width = (window_w * 0.3).clamp(180.0, 320.0);
+    row()
+        .role(SemanticRole::Button)
+        .focusable(true)
+        .label(labels::OPEN_PALETTE)
+        .w(width)
+        .h(34.0)
+        .px(theme.space_md, 0.0)
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .bg(theme.input_bg)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .hover_bg(theme.surface_hover)
+        .hover_border_width(theme.border_thick)
+        .hover_border_color(theme.border_strong)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(theme.focus_ring)
+        .overflow(Overflow::Hidden)
+        .child(
+            text(labels::PALETTE_FIELD)
+                .font_size(theme.font_sm)
+                .fg(theme.text_muted)
+                .text_wrap(false)
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .min_w(0.0),
+        )
+        .child(keycap(theme, &shortcut_hint()))
+}
+
+/// Keycap pill hinting the keyboard shortcut that focuses the filter.
+/// Fixed width: `Ctrl+K` is wider than `⌘K`, and a content-sized pill
+/// would shift its neighbours between platforms (golden pixels differ).
+pub(super) fn keycap(theme: &Theme, hint: &str) -> El {
+    text(hint)
+        .font_size(theme.font_xs)
+        .font_weight(FontWeight::Medium)
+        .fg(theme.text_secondary)
+        .text_align(TextAlign::Center)
+        .center_vertical(true)
+        .text_wrap(false)
+        .w(56.0)
+        .h(22.0)
+        .bg(theme.surface_hover)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_sm)
+        .flex_shrink(0.0)
+}
+
+/// The platform's shortcut for focusing the sidebar filter.
+pub(super) fn shortcut_hint() -> String {
+    super::platform::shortcut_hint("K")
 }
 
 #[cfg(test)]

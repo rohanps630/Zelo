@@ -455,9 +455,9 @@ fn color_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
             &format!("{:.0}°", catalog.stateful_color.hue()),
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Hue 0", ButtonVariant::Secondary),
-        button_auto(theme, "Hue 120", ButtonVariant::Secondary),
-        button_auto(theme, "Hue 240", ButtonVariant::Secondary),
+        button_auto(theme, "0°", ButtonVariant::Secondary),
+        button_auto(theme, "120°", ButtonVariant::Secondary),
+        button_auto(theme, "240°", ButtonVariant::Secondary),
     ]);
     template::page(
         theme,

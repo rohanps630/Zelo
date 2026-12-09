@@ -57,7 +57,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
         meta_cell("Viewport", format!("{:.0} × {:.0}", m.width, m.height)),
         meta_cell("Pages", format!("{}", PageId::ALL.len())),
         meta_cell("Layout", layout.to_owned()),
-        meta_cell("Search", super::super::shell::shortcut_hint()),
+        meta_cell("Search", super::super::palette::shortcut_hint()),
     ] {
         cells.extend(pair);
     }
