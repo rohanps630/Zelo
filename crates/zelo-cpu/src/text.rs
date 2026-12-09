@@ -20,6 +20,9 @@ use zelo_core::{
 use crate::{DrawContext, SurfaceBuffer};
 pub use atlas::GlyphAtlas;
 
+/// Largest logical font size shaped (physical size is this × scale).
+const MAX_FONT_SIZE: f32 = 512.0;
+
 /// One shaped text run ready to be rasterized into a [`SurfaceBuffer`].
 #[derive(Debug, Clone, Copy)]
 pub struct TextDraw<'a> {
@@ -179,7 +182,10 @@ impl TextEngine {
         max_width: Option<f32>,
         spans: &[TextSpan],
     ) -> parley::Layout<[u8; 4]> {
-        let font_size = font_size.max(1.0);
+        // Ceiling before the rasterizer: an absurd size from app data
+        // must not allocate a giant glyph mask (layout and paint share
+        // this clamp, so they stay in agreement).
+        let font_size = font_size.max(1.0).min(MAX_FONT_SIZE);
         let generic = match family {
             TextFamily::Sans => GenericFamily::SystemUi,
             TextFamily::Monospace => GenericFamily::Monospace,

@@ -48,6 +48,12 @@ pub enum FramePhase {
     PaintReadOnly,
 }
 
+/// Maximum tree depth for direct-arena construction: the recursive
+/// walks (paint emission, hit-testing, reconciliation) assume the same
+/// bound the `El` builder enforces via `MAX_EL_DEPTH`, so a hand-built
+/// arena cannot overflow the stack through `append_child`.
+pub(crate) const MAX_ARENA_DEPTH: usize = 512;
+
 /// Retained node stored inside [`Arena`].
 #[derive(Debug, Clone)]
 pub struct Node {
@@ -278,15 +284,17 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        // Reject cycles: attaching a node under itself or under one of its
-        // own descendants would hang every ancestor walk. No-op like missing
+        // Reject cycles and over-deep trees: attaching a node under itself
+        // or under one of its own descendants would hang every ancestor
+        // walk, and depth beyond the cap would overflow the stack in the
+        // recursive walks (emit, hit-test, reconcile). No-op like missing
         // nodes (bounded walk, so a pre-existing cycle cannot hang this too).
         {
             let mut cursor = Some(parent);
             let mut steps = 0usize;
             while let Some(id) = cursor {
                 steps += 1;
-                if steps > self.nodes.len() + 1 || id == child {
+                if steps > MAX_ARENA_DEPTH || id == child {
                     return Ok(());
                 }
                 cursor = self.nodes.get(id).and_then(|node| node.parent);
@@ -313,15 +321,38 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
+        // Reject cycle-forming orders (the parent itself or one of its
+        // ancestors listed as a child) and drop duplicates: both would
+        // corrupt the parent pointers every ancestor walk relies on.
+        {
+            let mut cursor = Some(parent);
+            let mut steps = 0usize;
+            while let Some(id) = cursor {
+                steps += 1;
+                if steps > self.nodes.len() + 1 || order.contains(&id) {
+                    return Ok(());
+                }
+                cursor = self.nodes.get(id).and_then(|node| node.parent);
+            }
+        }
+        let order: SmallVec<[NodeId; 8]> = {
+            let mut deduped: SmallVec<[NodeId; 8]> = SmallVec::new();
+            for &child in order {
+                if !deduped.contains(&child) {
+                    deduped.push(child);
+                }
+            }
+            deduped
+        };
         let Some(parent_node) = self.nodes.get_mut(parent) else {
             return Ok(());
         };
-        if parent_node.children.as_slice() == order {
+        if parent_node.children.as_slice() == order.as_slice() {
             return Ok(());
         }
         parent_node.children.clear();
         parent_node.children.extend(order.iter().copied());
-        for &child in order {
+        for &child in &order {
             if let Some(child_node) = self.nodes.get_mut(child) {
                 child_node.parent = Some(parent);
             }
@@ -339,7 +370,14 @@ impl Arena {
         }
         let mut cursor = Some(id);
         let mut current_flags = flags;
+        // Bounded even against a pre-existing parent cycle (raw arena
+        // surgery): steps past the node count mean we are looping.
+        let mut steps = 0usize;
         while let Some(node_id) = cursor {
+            steps += 1;
+            if steps > self.nodes.len() + 1 {
+                break;
+            }
             if let Some(node) = self.nodes.get_mut(node_id) {
                 node.dirty.insert(current_flags);
                 self.dirty_queue.push(node_id);

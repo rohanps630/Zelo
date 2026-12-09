@@ -259,8 +259,8 @@ impl HeadlessSession {
 
     fn with_fonts(logical_size: Size, scale_factor: f32, bundled: bool) -> Self {
         let dpr = scale_factor.max(1.0);
-        let phys_w = (logical_size.width * dpr).round().max(1.0) as u32;
-        let phys_h = (logical_size.height * dpr).round().max(1.0) as u32;
+        let phys_w = (logical_size.width * dpr).round().clamp(1.0, 16_384.0) as u32;
+        let phys_h = (logical_size.height * dpr).round().clamp(1.0, 16_384.0) as u32;
         let mut renderer = CpuRenderer::new(phys_w, phys_h);
         if bundled {
             renderer.use_bundled_font();

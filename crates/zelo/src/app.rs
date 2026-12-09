@@ -189,8 +189,8 @@ pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformErr
 
         use zelo_gpu::{GpuRenderer, SharedGpu, WgpuPresenter};
 
-        let width = (options.size.width).round().max(1.0) as u32;
-        let height = (options.size.height).round().max(1.0) as u32;
+        let width = (options.size.width).round().clamp(1.0, 16_384.0) as u32;
+        let height = (options.size.height).round().clamp(1.0, 16_384.0) as u32;
         // Probe for an adapter first (the live device is then created
         // surface-compatibly by the presenter factory and shared with the
         // renderer, so the windowed path presents GPU-side with a single

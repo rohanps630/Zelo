@@ -22,11 +22,17 @@ pub(crate) struct CachedMask {
 }
 
 /// Mask cache keyed by (path, scale bits): stroke widths are physical, so a
-/// scale change is a different mask.
+/// scale change is a different mask. Bounded by entry count and total
+/// mask bytes; crossing either bound clears the whole cache (the atlas
+/// font-clear pattern), so retained masks can never grow without limit.
 #[derive(Default)]
 pub struct PathMaskCache {
     masks: FxHashMap<(PathId, u32), Arc<CachedMask>>,
+    bytes: usize,
 }
+
+const MAX_CACHED_MASKS: usize = 256;
+const MAX_CACHED_MASK_BYTES: usize = 64 * 1024 * 1024;
 
 impl std::fmt::Debug for PathMaskCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -69,12 +75,59 @@ impl PathMaskCache {
         }
         let cached = rasterize(data, scale)?;
         let cached = Arc::new(cached);
+        if self.masks.len() >= MAX_CACHED_MASKS
+            || self.bytes + cached.mask.len() > MAX_CACHED_MASK_BYTES
+        {
+            self.masks.clear();
+            self.bytes = 0;
+        }
+        self.bytes += cached.mask.len();
         self.masks.insert(key, Arc::clone(&cached));
         Some(cached)
     }
 }
 
+/// Largest rasterized path extent (physical px) accepted from app data:
+/// beyond this the mask allocation would dwarf any surface it can paint
+/// onto, so the path is refused instead.
+const MAX_RASTER_EXTENT: f32 = 16_384.0;
+
+/// True when every segment point is finite and the scaled extent fits
+/// the raster budget. App-supplied path data is untrusted input to the
+/// rasterizer (the GPU backend already checks finiteness).
+fn geometry_acceptable(data: &PathData, scale: f32) -> bool {
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let mut visit = |p: Point| -> bool {
+        if !p.x.is_finite() || !p.y.is_finite() {
+            return false;
+        }
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+        true
+    };
+    for segment in &data.segments {
+        let ok = match *segment {
+            PathSegment::MoveTo(p) | PathSegment::LineTo(p) => visit(p),
+            PathSegment::QuadTo(c, p) => visit(c) && visit(p),
+            PathSegment::CubicTo(c1, c2, p) => visit(c1) && visit(c2) && visit(p),
+            PathSegment::Close => true,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    (max_x - min_x) * scale <= MAX_RASTER_EXTENT && (max_y - min_y) * scale <= MAX_RASTER_EXTENT
+}
+
 fn rasterize(data: &PathData, scale: f32) -> Option<CachedMask> {
+    if !geometry_acceptable(data, scale) {
+        return None;
+    }
     let commands: Vec<Command> = data
         .segments
         .iter()
@@ -162,5 +215,32 @@ pub(crate) fn draw_path(
                 * ctx.clip_coverage(px as u32, py as u32);
             surface.blend_pixel(px as u32, py as u32, color, coverage);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zelo_core::{Color, PathData, PathSegment, PathStyle};
+
+    fn path_with(points: &[(f32, f32)]) -> PathData {
+        let segments = points
+            .iter()
+            .map(|&(x, y)| PathSegment::LineTo(Point::new(x, y)))
+            .collect();
+        PathData {
+            segments,
+            style: PathStyle::Fill(Color::WHITE),
+        }
+    }
+
+    #[test]
+    fn rasterize_rejects_hostile_geometry() {
+        // Non-finite coordinates never reach the rasterizer.
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (f32::NAN, 1.0)]), 1.0).is_none());
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (f32::INFINITY, 1.0)]), 1.0).is_none());
+        // Absurd extents are refused instead of allocating giant masks.
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (1.0e9, 1.0)]), 1.0).is_none());
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (10.0, 10.0)]), 4.0).is_some());
     }
 }

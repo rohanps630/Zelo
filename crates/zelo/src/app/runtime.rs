@@ -145,8 +145,10 @@ impl<A: App> Runtime<A, CpuRenderer> {
     pub fn new(app: A, viewport: Size) -> Self {
         let scale_factor = 1.0;
         let renderer = CpuRenderer::new(
-            (viewport.width * scale_factor).round().max(1.0) as u32,
-            (viewport.height * scale_factor).round().max(1.0) as u32,
+            (viewport.width * scale_factor).round().clamp(1.0, 16_384.0) as u32,
+            (viewport.height * scale_factor)
+                .round()
+                .clamp(1.0, 16_384.0) as u32,
         );
         Self::with_backend(app, viewport, renderer)
     }
