@@ -2,7 +2,8 @@
 **/*.rs.bk
 .DS_Store
 *.png
-!tests/golden/**/*.png
+# Assets compiled in with include_bytes! must be tracked, or a clone cannot build.
+!crates/*/src/**/assets/*.png
 
 # Local-only workflow and agent files (kept out of the public open-source repo)
 /run
