@@ -28,9 +28,10 @@ pub(super) const fn worker_capability() -> WorkerCapability {
     }
 }
 
-/// Whether the primary modifier is Cmd on this target. True only on native
-/// macOS: on wasm `target_os` is never `macos`, even in a Mac browser, so
-/// the browser path asks [`is_mac_browser`] at runtime instead.
+/// Whether the primary modifier is Cmd on this target at compile time.
+/// True only on native macOS: on wasm `target_os` is never `macos`, even
+/// in a Mac browser — the Catalog's `mac_primary` field is overwritten
+/// in `init` from the keymap's runtime-probed primary.
 #[must_use]
 pub(super) const fn is_mac_primary() -> bool {
     #[cfg(target_os = "macos")]
@@ -54,58 +55,45 @@ pub(super) fn shortcut_text(mac_primary: bool, key: &str) -> String {
     }
 }
 
-/// The catalog's primary-shortcut hint for a single key (e.g. `"K"`).
+/// The catalog's primary-shortcut hint for a single key (e.g. `"K"`),
+/// under the runtime-resolved primary the Catalog captured from its
+/// keymap in `init` (Cmd in a Mac browser, where the compile-time
+/// answer would wrongly say Ctrl).
 #[must_use]
-pub(super) fn shortcut_hint(key: &str) -> String {
-    shortcut_text(label_uses_mac_primary(), key)
+pub(super) fn shortcut_hint(key: &str, mac_primary: bool) -> String {
+    shortcut_text(mac_primary, key)
 }
 
-/// Primary-modifier answer for labels on this target. NOTE: on wasm the
-/// *keymap* still binds Ctrl (compile-time `cfg!(target_os)` in
-/// `zelo-core`), so a Mac-browser label of ⌘K would lie about what works.
-/// Until the keymap learns a runtime Mac answer (which needs a
-/// browser-platform probe in `zelo-web`/`zelo-core` — recorded as a
-/// finding, not done here), labels follow Ctrl on wasm. Native builds use
-/// the compile-time OS.
+/// Label of the code panel's copy button. Where the async browser
+/// clipboard is reachable it is real; only the in-memory fallback says
+/// "(in-app)" instead of lying.
 #[must_use]
-pub(super) const fn label_uses_mac_primary() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        // Referenced so native/wasm share one definition (and no
-        // dead-code warning under `-D warnings` on wasm).
-        let _ = is_mac_primary();
-        false
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        is_mac_primary()
-    }
-}
-
-/// Label of the code panel's copy button. On the web the platform
-/// clipboard is in-memory only, so the label says so instead of lying.
-#[must_use]
-pub(super) const fn copy_label() -> &'static str {
-    #[cfg(target_arch = "wasm32")]
-    {
-        "Copy code (in-app)"
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
+pub(super) fn copy_label() -> &'static str {
+    if clipboard_is_system() {
         "Copy code"
+    } else {
+        "Copy code (in-app)"
     }
 }
 
 /// Confirmation shown after Copy, naming the clipboard that got the text.
 #[must_use]
-pub(super) const fn clipboard_note() -> &'static str {
+pub(super) fn clipboard_note() -> &'static str {
+    if clipboard_is_system() {
+        "Copied to the system clipboard"
+    } else {
+        "Copied to the in-app clipboard (the browser clipboard is not reachable)"
+    }
+}
+
+fn clipboard_is_system() -> bool {
     #[cfg(target_arch = "wasm32")]
     {
-        "Copied to the in-app clipboard (the browser clipboard is not reachable)"
+        zelo_platform::system_clipboard_available()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        "Copied to the system clipboard"
+        true
     }
 }
 
@@ -122,12 +110,13 @@ mod tests {
     }
 
     #[test]
-    fn copy_wording_never_claims_the_system_clipboard_on_wasm() {
-        #[cfg(target_arch = "wasm32")]
-        {
-            assert!(copy_label().contains("in-app"));
-            assert!(clipboard_note().contains("in-app"));
-        }
+    fn copy_wording_matches_clipboard_reachability() {
+        // Label and note must always agree about which clipboard got
+        // the text; on native that is unconditionally the system one.
+        assert_eq!(
+            copy_label().contains("in-app"),
+            clipboard_note().contains("in-app")
+        );
         #[cfg(not(target_arch = "wasm32"))]
         {
             assert_eq!(copy_label(), "Copy code");
@@ -146,9 +135,5 @@ mod tests {
     #[test]
     fn mac_primary_agrees_with_the_host_os() {
         assert_eq!(is_mac_primary(), cfg!(target_os = "macos"));
-        assert_eq!(
-            label_uses_mac_primary(),
-            cfg!(all(not(target_arch = "wasm32"), target_os = "macos"))
-        );
     }
 }

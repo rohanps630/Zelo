@@ -4747,6 +4747,9 @@ dependencies = [
  "rfd",
  "softbuffer",
  "thiserror 2.0.21",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "winit",
  "zelo-core",
 ]

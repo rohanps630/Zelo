@@ -240,3 +240,64 @@ fn label_center_of(runtime: &Runtime<MixedReads>, label: &str) -> Option<Point> 
         node.bounds.y + node.bounds.height * 0.5,
     ))
 }
+
+const PRIMARY_PROBE_ACTION: ActionId = ActionId::new("test.primary-probe");
+
+/// Binds the primary chord in `init`, as real apps do; the firing
+/// assertion below only holds if the runtime's keymap primary (set from
+/// the platform probe before init) matches the chord the test sends.
+struct PrimaryProbe {
+    fired: u32,
+}
+
+impl App for PrimaryProbe {
+    fn init(&mut self, cx: &mut Cx<'_>) {
+        use zelo_core::{Key, KeyChord};
+        cx.keymap.bind(
+            None,
+            KeyChord::primary(Key::Character('k')),
+            PRIMARY_PROBE_ACTION,
+        );
+    }
+
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        col().child(button("Probe"))
+    }
+
+    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        Update::None
+    }
+
+    fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
+        if action == PRIMARY_PROBE_ACTION {
+            self.fired += 1;
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+}
+
+#[test]
+fn init_primary_bindings_fire_on_the_resolved_primary_chord() {
+    use zelo_core::{Key, Modifiers};
+    use zelo_platform::{PlatformEvent, primary_modifier};
+    let mut runtime = Runtime::new(PrimaryProbe { fired: 0 }, Size::new(200.0, 120.0));
+    let _ = runtime.on_event(PlatformEvent::KeyDown {
+        key: Key::Character('k'),
+        modifiers: primary_modifier(),
+        repeat: false,
+    });
+    assert_eq!(runtime.app().fired, 1, "primary-bound action fires");
+
+    // The opposite modifier must not fire it.
+    let _ = runtime.on_event(PlatformEvent::KeyDown {
+        key: Key::Character('k'),
+        modifiers: if primary_modifier().meta {
+            Modifiers::CTRL
+        } else {
+            Modifiers::META
+        },
+        repeat: false,
+    });
+    assert_eq!(runtime.app().fired, 1, "non-primary chord stays inert");
+}

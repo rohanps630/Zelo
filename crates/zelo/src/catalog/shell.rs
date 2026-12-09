@@ -99,7 +99,11 @@ impl Catalog {
                     .align(AlignItems::Center)
                     .overflow(Overflow::Hidden)
                     .child(super::palette::brand(theme))
-                    .child(super::palette::search_trigger(theme, m.width))
+                    .child(super::palette::search_trigger(
+                        theme,
+                        m.width,
+                        self.mac_primary,
+                    ))
                     .child(row().flex_grow(1.0).min_w(0.0))
                     .child(
                         button_auto(theme, labels::BACK, ButtonVariant::Ghost)

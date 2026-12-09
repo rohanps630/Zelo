@@ -279,13 +279,16 @@ pages, Overview samples, per-page journey tests, hover-rebuild perf test
   scrollbars, accordion/collapsible headers, number-input steppers,
   range slider, combobox, colour picker, context menu, toast — the
   remaining `*_auto` candidates if zero-everywhere is ever wanted.
-- **Mac-browser primary modifier:** the keymap binds Ctrl on wasm even
-  in Mac browsers (compile-time `cfg!(target_os)`); labels follow what
-  works (`Ctrl+K`). Fixed only when the keymap learns a runtime
-  browser-platform answer.
-- **Browser clipboard** is in-memory only in `zelo-platform`; the code
-  panel's Copy says "(in-app)" on web instead of lying. An async
-  `navigator.clipboard` path in `zelo-web` is the follow-up.
+- **Mac-browser primary modifier + browser clipboard: resolved.**
+  `zelo-platform::primary_modifier()` probes `navigator.platform` on
+  wasm (Mac → Cmd); the runtime installs it into the keymap before
+  `init`, so `KeyChord::primary` bindings and the catalog's shortcut
+  labels agree in Mac browsers (⌘K keycap included). The wasm
+  clipboard drives the real async `navigator.clipboard` API with an
+  in-memory cache as its synchronous face (paste-after-external-copy
+  can lag one read; documented on the type). Copy wording only claims
+  the system clipboard when the API is actually reachable (secure
+  context); otherwise it honestly says "(in-app)".
 - **No monospace font family** in the text engine, so code blocks use
   the regular sans at `font_sm` (noted in the code panel's caption
   area by omission — visual only).
