@@ -19,7 +19,7 @@ use zelo_core::{ActionId, Point, Rect, Size};
 pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 
 pub use access::AccessBridge;
-pub use clipboard::Clipboard;
+pub use clipboard::{Clipboard, primary_modifier, system_clipboard_available};
 pub use dialogs::{open_file_dialog, save_file_dialog};
 pub use menu_bar::{MenuBarSpec, MenuItemSpec, MenuSpec};
 pub use presenter::{Presenter, SoftbufferPresenter};
