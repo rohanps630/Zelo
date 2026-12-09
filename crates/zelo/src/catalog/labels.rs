@@ -87,6 +87,17 @@ pub(super) const TOOLTIP_HINT: &str = "Wakes the loop; never polls";
 /// Worker page trigger.
 pub(super) const START_WORKER: &str = "Start worker";
 
+/// Button page: playground text field for the preview's own label.
+pub(super) const BUTTON_TEXT_FIELD: &str = "Button text…";
+/// Button page: playground checkbox toggling the preview's disabled prop.
+/// Distinct from the states strip's `Disabled` copy, whose label the
+/// headless tab-stop test looks up.
+pub(super) const DISABLED_PREVIEW: &str = "Disabled preview";
+/// Shell history: back button.
+pub(super) const BACK: &str = "Back";
+/// Shell history: forward button.
+pub(super) const FORWARD: &str = "Forward";
+
 /// Prefix of the overview's page chips, so a chip never collides with a page's
 /// own trigger (a chip reads `Go to Table`, a dialog trigger reads `Open dialog`).
 pub(super) const OPEN_PREFIX: &str = "Go to ";

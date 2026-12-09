@@ -153,6 +153,82 @@ fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error
 }
 
 #[test]
+fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Button, true, Size::new(1280.0, 800.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    // Variant chip: snippet follows, clicks counted.
+    agent.click_label("Secondary")?;
+    assert_eq!(agent.target().app().clicks(), 1);
+    let snippet_secondary = agent.arena().iter().any(|(_, node)| {
+        node.label
+            .as_deref()
+            .is_some_and(|label| label.contains("ButtonVariant::Secondary"))
+    });
+    assert!(snippet_secondary, "code panel follows the variant prop");
+    // Preview activation counts too.
+    agent.click_label("Save changes")?;
+    assert_eq!(agent.target().app().clicks(), 2);
+    // Disabled prop reaches the preview's semantic state, and the panel
+    // reports it.
+    agent.click_label("Disabled preview")?;
+    let preview_disabled = agent
+        .arena()
+        .iter()
+        .filter(|(_, node)| node.role.is_control() && node.label.as_deref() == Some("Save changes"))
+        .all(|(_, node)| node.disabled);
+    assert!(preview_disabled, "disabled prop disables the preview");
+    let a11y_disabled = agent
+        .arena()
+        .iter()
+        .any(|(_, node)| node.label.as_deref() == Some("disabled") && node.visible);
+    assert!(a11y_disabled, "a11y panel reports the disabled state");
+    agent.click_label("Disabled preview")?;
+    // Label prop: typing rewrites the preview label and the snippet.
+    agent.click_label("Button text…")?;
+    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
+    agent.type_text("Fetch")?;
+    assert!(
+        agent
+            .arena()
+            .iter()
+            .any(|(_, node)| node.label.as_deref() == Some("Fetch"))
+            && agent.arena().iter().any(|(_, node)| node
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("\"Fetch\""))),
+        "label prop rewrites preview and snippet"
+    );
+    // Copy: the confirmation toast names the native clipboard.
+    agent.click_label("Copy code")?;
+    assert!(
+        agent.arena().iter().any(|(_, node)| node.visible
+            && node
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("system clipboard"))),
+        "copy confirmation is shown"
+    );
+    assert_clean(&agent, "button playground journey");
+    Ok(())
+}
+
+#[test]
+fn back_and_forward_walk_page_history() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Button, true, Size::new(1280.0, 800.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    click_nav(&mut agent, PageId::Table)?;
+    assert_eq!(opened_page(&agent), PageId::Table);
+    agent.press_key_with(Key::Character('['), Modifiers::primary())?;
+    assert_eq!(opened_page(&agent), PageId::Button, "Primary+[ goes back");
+    agent.press_key_with(Key::Character(']'), Modifiers::primary())?;
+    assert_eq!(opened_page(&agent), PageId::Table, "Primary+] goes forward");
+    agent.click_label("Back")?;
+    assert_eq!(opened_page(&agent), PageId::Button, "Back button goes back");
+    assert_clean(&agent, "history journey");
+    Ok(())
+}
+
+#[test]
 fn the_theme_toggle_swaps_the_ramp_both_ways() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(1.0);
     agent.wait_until_quiescent(8)?;

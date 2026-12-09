@@ -77,6 +77,7 @@ impl Catalog {
                     match label.as_str() {
                         labels::FILTER => self.filter.pointer_down(index, clicks),
                         labels::INPUT => self.input.pointer_down(index, clicks),
+                        labels::BUTTON_TEXT_FIELD => self.btn_text.pointer_down(index, clicks),
                         _ => self.area.pointer_down(index, clicks),
                     }
                 }

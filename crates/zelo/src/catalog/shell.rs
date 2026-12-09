@@ -8,8 +8,8 @@
 
 use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole, TextAlign};
 use zelo_kit::{
-    ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_styled, col, dialog, menu,
-    row, scrollbar_interactive, select_menu, split_pane, text, toast, tooltip,
+    ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, button_styled, col,
+    dialog, menu, row, scrollbar_interactive, select_menu, split_pane, text, toast, tooltip,
 };
 
 use super::metrics::Metrics;
@@ -43,8 +43,8 @@ impl Catalog {
     /// live theme toggle (plus the page-list toggle on a compact window).
     pub(super) fn top_bar(&mut self, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
         let mode = self.theme_label();
-        let theme_button =
-            button_styled(theme, mode, ButtonVariant::Primary, cx.state_of(mode)).flex_grow(1.0);
+        // Declarative: hovering the top bar must not rebuild the view.
+        let theme_button = button_auto(theme, mode, ButtonVariant::Primary).flex_grow(1.0);
         if m.compact {
             let list_button = button_styled(
                 theme,
@@ -122,12 +122,19 @@ impl Catalog {
                                     .text_wrap(false),
                             ),
                     )
-                    .child(keycap(theme, shortcut_hint()))
-                    .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
                     .child(
-                        button_styled(theme, mode, ButtonVariant::Primary, cx.state_of(mode))
+                        button_auto(theme, labels::BACK, ButtonVariant::Ghost)
+                            .disabled(!self.can_back())
                             .flex_shrink(0.0),
-                    ),
+                    )
+                    .child(
+                        button_auto(theme, labels::FORWARD, ButtonVariant::Ghost)
+                            .disabled(!self.can_forward())
+                            .flex_shrink(0.0),
+                    )
+                    .child(keycap(theme, &shortcut_hint()))
+                    .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
+                    .child(button_auto(theme, mode, ButtonVariant::Primary).flex_shrink(0.0)),
             )
     }
 
@@ -441,12 +448,8 @@ fn keycap(theme: &Theme, hint: &str) -> El {
 }
 
 /// The platform's shortcut for focusing the sidebar filter.
-pub(super) fn shortcut_hint() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "⌘K"
-    } else {
-        "Ctrl+K"
-    }
+pub(super) fn shortcut_hint() -> String {
+    super::platform::shortcut_hint("K")
 }
 
 /// Full height of the sidebar list for `groups`.

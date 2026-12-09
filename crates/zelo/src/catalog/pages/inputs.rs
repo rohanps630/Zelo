@@ -2,14 +2,15 @@
 
 use zelo_core::{AlignItems, FlexWrap};
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, Theme, button_styled, card, checkbox, col, radio, row,
-    switch, text, toggle,
+    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, card, checkbox, col,
+    radio, row, switch, text, toggle,
 };
 
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
 use super::super::stage;
-use super::super::{Catalog, labels};
+use super::super::template::{self, PageSpec};
+use super::super::{BUTTON_VARIANT_NAMES, BUTTON_VARIANTS, Catalog, labels};
 use crate::app::Cx;
 
 pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metrics) -> El {
@@ -21,43 +22,114 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metr
     }
 }
 
-/// The four button variants over one activation reducer.
+/// The Button page on the shared template: variant, label, and disabled
+/// playground props drive one `button_auto` preview, generated snippet,
+/// and states strip. All styling is declarative, so hovering rebuilds
+/// nothing on this page.
 fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let variants = stage::chip_row(vec![
-        button_styled(
-            theme,
-            "Primary",
-            ButtonVariant::Primary,
-            cx.state_of("Primary"),
-        ),
-        button_styled(
-            theme,
-            "Secondary",
-            ButtonVariant::Secondary,
-            cx.state_of("Secondary"),
-        ),
-        button_styled(theme, "Ghost", ButtonVariant::Ghost, cx.state_of("Ghost")),
-        button_styled(
-            theme,
-            "Disabled",
-            ButtonVariant::Secondary,
-            InteractionState::IDLE.disable(),
-        ),
-    ]);
-    let body = col()
-        .gap(theme.space_md)
-        .child(variants)
+    let label = catalog.button_preview_label();
+    let variant = BUTTON_VARIANTS[catalog.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
+    let mut preview = button_auto(theme, label.clone(), variant);
+    if catalog.btn_disabled {
+        preview = preview.disabled(true);
+    }
+    let preview = row()
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .child(preview)
         .child(
             text(format!("Clicked {} times", catalog.clicks()))
                 .font_size(theme.font_md)
-                .fg(theme.text),
+                .fg(theme.text_secondary),
+        );
+
+    let chips: Vec<El> = BUTTON_VARIANT_NAMES
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut chip = button_auto(theme, *name, BUTTON_VARIANTS[index]);
+            if catalog.btn_variant == index {
+                chip = chip.border(theme.border_thick, theme.focus_ring);
+            }
+            chip
+        })
+        .collect();
+    let playground = col()
+        .gap(theme.space_md)
+        .child(stage::label(theme, "Variant"))
+        .child(stage::chip_row(chips))
+        .child(stage::label(theme, "Label"))
+        .child(
+            catalog
+                .btn_text
+                .view_state(theme, cx.state_of(labels::BUTTON_TEXT_FIELD)),
         )
-        .child(stage::caption(
+        .child(checkbox(
             theme,
-            "A release activates the control; Enter, Space, and an AccessKit click run the same \
-             reducer. The disabled variant never takes hover, focus, or activation.",
+            labels::DISABLED_PREVIEW,
+            catalog.btn_disabled,
+            cx.state_of(labels::DISABLED_PREVIEW),
         ));
-    stage::page(theme, PageId::Button, [card(theme, "Variants", body)])
+
+    // Declarative state copies; the template captions each one. Labels
+    // carry a suffix so they never collide with the live preview.
+    let states: Vec<(String, El)> = vec![
+        (
+            "Default".to_owned(),
+            button_styled(
+                theme,
+                format!("{label} · default"),
+                variant,
+                InteractionState::IDLE,
+            ),
+        ),
+        (
+            "Hovered".to_owned(),
+            button_styled(
+                theme,
+                format!("{label} · hovered"),
+                variant,
+                InteractionState::IDLE.hover(),
+            ),
+        ),
+        (
+            "Focused".to_owned(),
+            button_styled(
+                theme,
+                format!("{label} · focused"),
+                variant,
+                InteractionState::IDLE.focus(),
+            ),
+        ),
+        (
+            "Disabled".to_owned(),
+            // Labelled exactly `Disabled`: the headless tab-stop test
+            // looks this node up to prove disabled controls never focus.
+            button_styled(
+                theme,
+                "Disabled",
+                ButtonVariant::Secondary,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+    ];
+
+    template::page(
+        theme,
+        PageId::Button,
+        PageSpec {
+            preview,
+            preview_label: label,
+            playground,
+            states,
+            snippet: catalog.button_snippet(),
+            keyboard: &[
+                "Enter / Space — activate (same reducer as a pointer release)",
+                "Tab — move through the playground, preview, and panels",
+            ],
+        },
+        &mut catalog.a11y,
+    )
 }
 
 /// A pill toggle and the spring-animated switch beside it.

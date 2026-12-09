@@ -22,6 +22,24 @@ impl Catalog {
 
     /// Folds a control label into the catalog state.
     pub(super) fn activate_label(&mut self, label: &str, cx: &mut Cx<'_>) -> Update {
+        // Any activation may change preview props (or the page); re-arm
+        // the a11y panel recompute when a template page is mounted.
+        if self.a11y.query.is_some() {
+            self.a11y.arm();
+        }
+        // The code panel's Copy: put the current snippet on the clipboard
+        // the platform module promises (system native, in-app on web).
+        if label == super::platform::copy_label() {
+            let snippet = self.button_snippet();
+            let _ = cx.clipboard.set(&snippet);
+            self.show_toast(super::platform::clipboard_note());
+            return Update::Rebuild;
+        }
+        // The Button preview itself: one activation path for every variant.
+        if label == self.button_preview_label() {
+            self.clicks = self.clicks.saturating_add(1);
+            return Update::Rebuild;
+        }
         if let Some(page) = PageId::from_title(label) {
             return rebuild_if(self.open_page(page));
         }
@@ -113,9 +131,24 @@ impl Catalog {
             labels::COMPONENTS => {
                 self.sidebar_open = !self.sidebar_open;
             }
+            labels::BACK => {
+                return rebuild_if(self.go_back());
+            }
+            labels::FORWARD => {
+                return rebuild_if(self.go_forward());
+            }
             "Primary" | "Secondary" | "Ghost" => {
+                if let Some(index) = super::BUTTON_VARIANT_NAMES
+                    .iter()
+                    .position(|name| *name == label)
+                {
+                    self.btn_variant = index;
+                }
                 self.clicks = self.clicks.saturating_add(1);
                 self.show_toast(label);
+            }
+            labels::DISABLED_PREVIEW => {
+                self.btn_disabled = !self.btn_disabled;
             }
             "Toggle" => self.toggle_on = !self.toggle_on,
             "Switch" => {
@@ -197,7 +230,31 @@ impl Catalog {
                 self.table.select(Some(index));
             }
             labels::START_WORKER => {
-                if self.worker.start(cx.wakeup_sender()) {
+                // Native: a real thread. Web: spawning would panic, so the
+                // same steps arrive as timers (see `platform`).
+                if super::platform::worker_capability() == super::platform::WorkerCapability::Thread
+                    && self.worker.start(cx.wakeup_sender())
+                {
+                    self.show_toast("Worker started");
+                } else if super::platform::worker_capability()
+                    == super::platform::WorkerCapability::Timers
+                    && self.worker.begin()
+                {
+                    for step in 1..=super::worker::STEPS {
+                        cx.after(
+                            std::time::Duration::from_millis(12) * step,
+                            super::CatalogJob::Progress {
+                                done: step,
+                                total: super::worker::STEPS,
+                            },
+                        );
+                    }
+                    cx.after(
+                        std::time::Duration::from_millis(12) * super::worker::STEPS,
+                        super::CatalogJob::Finished {
+                            items: super::worker::STEPS,
+                        },
+                    );
                     self.show_toast("Worker started");
                 }
             }

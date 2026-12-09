@@ -20,9 +20,11 @@ mod labels;
 mod metrics;
 mod page;
 mod pages;
+mod platform;
 mod shell;
 mod stage;
 mod state;
+mod template;
 mod text_input;
 mod util;
 mod worker;
@@ -35,7 +37,7 @@ use zelo_core::{
     ActionId, ImageFit, ImageId, Key, KeyChord, NodeKey, Point, Rect, SpringConfig, SpringTrack,
 };
 use zelo_kit::{
-    AccordionState, CollapsibleState, ColorPickerState, ComboboxState, El, MenuItem,
+    AccordionState, ButtonVariant, CollapsibleState, ColorPickerState, ComboboxState, El, MenuItem,
     NumberInputState, OverlayHost, RangeSliderState, ScrollState, SplitState, TableState, TextEdit,
     Theme, TreeState, VirtualList, col,
 };
@@ -49,6 +51,19 @@ use worker::WorkerDemo;
 
 /// Action that moves focus into the sidebar filter (`⌘K`, `Ctrl+K` elsewhere).
 const FOCUS_SEARCH: ActionId = ActionId::new("catalog.focus-search");
+/// Action that navigates back in page history (`Primary+[`).
+const NAV_BACK: ActionId = ActionId::new("catalog.nav-back");
+/// Action that navigates forward in page history (`Primary+]`).
+const NAV_FORWARD: ActionId = ActionId::new("catalog.nav-forward");
+
+/// Button variants the Button page playground offers, in chip order.
+pub(super) const BUTTON_VARIANTS: [ButtonVariant; 3] = [
+    ButtonVariant::Primary,
+    ButtonVariant::Secondary,
+    ButtonVariant::Ghost,
+];
+/// Chip names for [`BUTTON_VARIANTS`], in the same order.
+pub(super) const BUTTON_VARIANT_NAMES: [&str; 3] = ["Primary", "Secondary", "Ghost"];
 
 /// Rows in the virtualized list page.
 pub(super) const LIST_ROWS: usize = 100_000;
@@ -159,6 +174,13 @@ pub struct Catalog {
     stateful_combobox: ComboboxState,
     stateful_tree: TreeState,
     stateful_color: ColorPickerState,
+    history_back: Vec<PageId>,
+    history_forward: Vec<PageId>,
+    btn_variant: usize,
+    btn_disabled: bool,
+    btn_text: TextEdit,
+    /// Template accessibility-panel state (see `template::A11yPanel`).
+    a11y: template::A11yPanel,
 }
 
 impl Catalog {
@@ -237,6 +259,19 @@ impl Catalog {
             stateful_combobox: ComboboxState::default(),
             stateful_tree: TreeState::new(),
             stateful_color: ColorPickerState::new(Color::rgb(40, 120, 240)),
+            history_back: Vec::new(),
+            history_forward: Vec::new(),
+            btn_variant: 0,
+            btn_disabled: false,
+            btn_text: TextEdit::single_line()
+                .with_placeholder(labels::BUTTON_TEXT_FIELD)
+                .with_text("Save changes"),
+            a11y: template::A11yPanel {
+                role: "—".to_owned(),
+                state: "—".to_owned(),
+                stale: true,
+                ..template::A11yPanel::default()
+            },
         }
     }
 
@@ -253,7 +288,23 @@ impl Catalog {
     }
 
     /// Opens `page`, resetting the stage scroll; `true` when the page changed.
+    ///
+    /// A user navigation pushes the previous page onto the back stack and
+    /// clears the forward stack. Programmatic sweeps (`zelo check`) call
+    /// this too, which only grows the (invisible-to-them) history.
     pub fn open_page(&mut self, page: PageId) -> bool {
+        let changed = self.page != page;
+        if changed {
+            self.history_back.push(self.page);
+            self.history_forward.clear();
+        }
+        self.show_page(page)
+    }
+
+    /// Moves to an already-decided `page` without touching history.
+    fn show_page(&mut self, page: PageId) -> bool {
+        self.a11y.arm();
+        self.a11y.blank();
         self.drag = Drag::None;
         self.tooltip = false;
         self.sidebar_open = false;
@@ -261,6 +312,60 @@ impl Catalog {
         self.page = page;
         let scrolled = self.stage_scroll.scroll_to_start();
         changed || scrolled
+    }
+
+    /// True when there is a page to go back to.
+    #[must_use]
+    pub(super) fn can_back(&self) -> bool {
+        !self.history_back.is_empty()
+    }
+
+    /// True when there is a page to go forward to.
+    #[must_use]
+    pub(super) fn can_forward(&self) -> bool {
+        !self.history_forward.is_empty()
+    }
+
+    /// Steps back in history; `true` when the page changed.
+    pub(super) fn go_back(&mut self) -> bool {
+        let Some(page) = self.history_back.pop() else {
+            return false;
+        };
+        self.history_forward.push(self.page);
+        self.show_page(page)
+    }
+
+    /// Steps forward in history; `true` when the page changed.
+    pub(super) fn go_forward(&mut self) -> bool {
+        let Some(page) = self.history_forward.pop() else {
+            return false;
+        };
+        self.history_back.push(self.page);
+        self.show_page(page)
+    }
+
+    /// Label the Button preview paints: the playground text, or a stable
+    /// fallback when the field is empty.
+    pub(super) fn button_preview_label(&self) -> String {
+        let text = self.btn_text.text().trim();
+        if text.is_empty() {
+            "Button".to_owned()
+        } else {
+            text.to_owned()
+        }
+    }
+
+    /// The `El` snippet that produces the current Button preview.
+    pub(super) fn button_snippet(&self) -> String {
+        let variant = BUTTON_VARIANT_NAMES[self.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
+        let mut snippet = format!(
+            "button_auto(theme, \"{}\", ButtonVariant::{variant})",
+            self.button_preview_label()
+        );
+        if self.btn_disabled {
+            snippet.push_str("\n    .disabled(true)");
+        }
+        snippet
     }
 
     /// Steps the worker demo has finished.
@@ -315,6 +420,10 @@ impl App for Catalog {
     fn init(&mut self, cx: &mut Cx<'_>) {
         cx.keymap
             .bind(None, KeyChord::primary(Key::Character('k')), FOCUS_SEARCH);
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character('[')), NAV_BACK);
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character(']')), NAV_FORWARD);
         self.image_rgba = cx.insert_image_rgba(RGBA_SIZE, RGBA_SIZE, gradient_rgba());
         self.image_png = cx.insert_image_png(MARK_PNG).ok();
     }
@@ -343,6 +452,12 @@ impl App for Catalog {
     }
 
     fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
+        if action == NAV_BACK {
+            return rebuild_if(self.go_back());
+        }
+        if action == NAV_FORWARD {
+            return rebuild_if(self.go_forward());
+        }
         if action != FOCUS_SEARCH {
             return Update::None;
         }
@@ -364,6 +479,26 @@ impl App for Catalog {
 
     fn on_tick(&mut self, dt_secs: f32, cx: &mut Cx<'_>) -> Update {
         let mut update = Update::None;
+        // Accessibility panel: armed by navigation/props changes. The
+        // first armed frame only keeps the loop alive (the arena still
+        // holds the pre-change tree); the second recomputes the panel
+        // from the tree the previous frame mounted and rebuilds once so
+        // the new words paint. Frontends that sleep when idle therefore
+        // still converge — a view-side fix-up frame might never run.
+        if self.a11y.stale {
+            if self.a11y.second {
+                if let Some(label) = self.a11y.query.clone() {
+                    let (role, state) = template::read_panel(cx, &label);
+                    self.a11y.role = role;
+                    self.a11y.state = state;
+                }
+                self.a11y.stale = false;
+                self.a11y.second = false;
+            } else {
+                self.a11y.second = true;
+            }
+            update = Update::Rebuild;
+        }
         if !self.switch_spring.is_settled() {
             let _ = self.switch_spring.step(dt_secs);
             update = Update::Rebuild;

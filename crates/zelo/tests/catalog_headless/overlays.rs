@@ -158,8 +158,8 @@ fn the_accessibility_tree_carries_the_catalog_state() -> Result<(), Box<dyn std:
     agent.wait_until_quiescent(8)?;
     assert_eq!(
         access_summary(&agent).disabled,
-        1,
-        "only the disabled variant announces disabled"
+        2,
+        "the disabled variant and the empty forward history announce disabled"
     );
     Ok(())
 }

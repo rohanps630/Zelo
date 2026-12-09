@@ -12,11 +12,12 @@
   <body>
     <canvas id="zelo-canvas"></canvas>
     <script type="module">
-      // Build with:
-      //   cargo build --target wasm32-unknown-unknown -p zelo-web
-      //   wasm-bindgen target/wasm32-unknown-unknown/debug/zelo_web.wasm \
-      //     --target web --out-dir crates/zelo-web/www
-      // then serve this directory statically.
+      // Build the catalog into this directory with the repo script
+      // (wasm-pack, --features catalog; without that feature this page
+      // mounts nothing):
+      //   scripts/build_web.sh
+      // then serve this directory statically, e.g.
+      //   python3 -m http.server --directory crates/zelo-web/www 8000
       import init from "./zelo_web.js";
       init();
     </script>

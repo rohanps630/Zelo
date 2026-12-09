@@ -57,7 +57,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
             stage::prop(theme, "Mounted nodes", &format!("{}", cx.arena.len())),
             stage::prop(theme, "Pages", &format!("{}", PageId::ALL.len())),
             stage::prop(theme, "Layout", layout),
-            stage::prop(theme, "Search", super::super::shell::shortcut_hint()),
+            stage::prop(theme, "Search", &super::super::shell::shortcut_hint()),
         ]),
     );
     let intro = text(

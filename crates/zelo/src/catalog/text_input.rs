@@ -16,6 +16,7 @@ pub(super) enum Field {
     Filter,
     Name,
     Notes,
+    ButtonLabel,
 }
 
 impl Catalog {
@@ -25,6 +26,7 @@ impl Catalog {
             labels::FILTER => Some(Field::Filter),
             labels::INPUT => Some(Field::Name),
             labels::AREA => Some(Field::Notes),
+            labels::BUTTON_TEXT_FIELD => Some(Field::ButtonLabel),
             _ => None,
         }
     }
@@ -34,6 +36,7 @@ impl Catalog {
             Field::Filter => &mut self.filter,
             Field::Name => &mut self.input,
             Field::Notes => &mut self.area,
+            Field::ButtonLabel => &mut self.btn_text,
         }
     }
 

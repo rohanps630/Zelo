@@ -208,9 +208,17 @@ fn worker_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
         .child(stage::prop(theme, "Status", status))
         .child(stage::caption(
             theme,
-            "The worker is a real std::thread: it reports through Cx::wakeup_sender, the platform \
-             waker wakes the sleeping loop, and App::on_message folds each message in. Nothing \
-             polls, so an idle catalog wakes the CPU zero times.",
+            if super::super::platform::worker_capability()
+                == super::super::platform::WorkerCapability::Thread
+            {
+                "The worker is a real std::thread: it reports through Cx::wakeup_sender, the platform \
+                 waker wakes the sleeping loop, and App::on_message folds each message in. Nothing \
+                 polls, so an idle catalog wakes the CPU zero times."
+            } else {
+                "Threads are unavailable in the browser, so this demo drives the same steps with \
+                 cx.after timers instead of std::thread::spawn (which would panic on wasm). \
+                 App::on_message folds each message in exactly as on native."
+            },
         ));
     stage::page(theme, PageId::Worker, [card(theme, "Worker wakeup", body)])
 }
