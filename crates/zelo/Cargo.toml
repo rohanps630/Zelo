@@ -16,7 +16,7 @@ workspace = true
 # leaks into a default build.
 default = []
 harness = ["dep:zelo-harness"]
-catalog = []
+catalog = ["zelo-cpu/bundled-font"]
 gpu = ["dep:zelo-gpu"]
 menu-bar = ["zelo-platform/menu-bar"]
 
