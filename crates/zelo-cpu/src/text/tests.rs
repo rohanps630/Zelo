@@ -231,3 +231,12 @@ fn a_dirty_repaint_of_overflowing_text_matches_a_full_repaint() {
         "the dirty repaint redraws the overflowing glyphs"
     );
 }
+
+#[test]
+fn unwrapped_centered_text_never_breaks_at_frame_width() {
+    // Regression: centered (button) labels broke at frame width even
+    // with wrap=false, spilling a second line out of the pill.
+    assert_eq!(super::break_width(false, 120.0), None);
+    assert_eq!(super::break_width(true, 120.0), Some(120.0));
+    assert_eq!(super::break_width(true, 0.0), None);
+}
