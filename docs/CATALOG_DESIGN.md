@@ -257,3 +257,30 @@ are exercised by the TextInput page playground and the Settings sample.
 Explicitly not in Phase 1: palette overlay, migration of the other 22
 pages, Overview samples, per-page journey tests, hover-rebuild perf test
 (Phase 5).
+
+## 11. Findings carried forward (measured during Phases 2–5)
+
+- **Zero-rebuild-on-hover everywhere is blocked by the kit API.** Most
+  kit widgets take an `InteractionState` parameter (`checkbox`,
+  `slider`, `select`, text fields, …) with no declarative `*_auto`
+  variants, and the runtime's fast path is global per view: one
+  state-reading control makes every hover rebuild the whole view
+  (measured: catalog `view_calls` +1 per hover transition on every
+  page, including Button). The Toggle & Switch page is the labelled
+  exception demo. Removing this needs `*_auto` variants in `zelo-kit`
+  (framework feature work, not a fault fix); until then hover cost is
+  reconcile-reuse only — `perf_budgets` shows a Button hover still
+  repaints a single region (0.26% of the viewport).
+- **Mac-browser primary modifier:** the keymap binds Ctrl on wasm even
+  in Mac browsers (compile-time `cfg!(target_os)`); labels follow what
+  works (`Ctrl+K`). Fixed only when the keymap learns a runtime
+  browser-platform answer.
+- **Browser clipboard** is in-memory only in `zelo-platform`; the code
+  panel's Copy says "(in-app)" on web instead of lying. An async
+  `navigator.clipboard` path in `zelo-web` is the follow-up.
+- **No monospace font family** in the text engine, so code blocks use
+  the regular sans at `font_sm` (noted in the code panel's caption
+  area by omission — visual only).
+- **Overview "Mounted nodes"** reads `arena.len()` during `view()`
+  (previous frame's tree); it converges after the first rebuild cycle.
+  Cosmetic, catalog-side.

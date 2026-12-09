@@ -177,8 +177,22 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         "Lines",
         &format!("{}", catalog.area.text().lines().count().max(1)),
     ));
+    let max140 = zelo_kit::max_len(140);
+    let area_rules: Vec<&dyn Fn(&str) -> zelo_kit::FieldResult> = vec![&max140];
+    let area_err = zelo_kit::first_error(catalog.area.text(), &area_rules);
+    let area_status = area_err.map_or_else(
+        || {
+            text("Within the 140-character limit (max_len).")
+                .font_size(theme.font_xs)
+                .fg(theme.text_muted)
+        },
+        |error| text(error).font_size(theme.font_xs).fg(theme.danger),
+    );
     let demo_email = TextEdit::single_line().with_placeholder("you@example.com");
     let demo_name = TextEdit::single_line().with_text("ab");
+    let min3 = zelo_kit::min_len(3);
+    let username_rules: Vec<&dyn Fn(&str) -> zelo_kit::FieldResult> = vec![&min3];
+    let username_err = zelo_kit::first_error(demo_name.text(), &username_rules);
     let field_demo = col()
         .gap(theme.space_md)
         .child(stage::label(theme, "Field helper"))
@@ -196,7 +210,7 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             true,
             demo_name.view_state(theme, InteractionState::IDLE),
             None,
-            Some("Use at least 3 characters."),
+            username_err.as_deref(),
         ))
         .child(stage::caption(
             theme,
@@ -219,6 +233,7 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                 .font_size(theme.font_xs)
                 .fg(theme.text_muted),
         )
+        .child(area_status)
         .child(field_demo)
         .child(stage::caption(
             theme,

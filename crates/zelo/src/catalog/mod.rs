@@ -193,6 +193,8 @@ pub struct Catalog {
     a11y: template::A11yPanel,
     /// Last snippet a template page rendered; the Copy handler reads it.
     copy_snippet: String,
+    /// Total `view()` calls (perf tests measure hover rebuilds with it).
+    view_calls: u32,
     code_panel: template::CodePanel,
     /// (height, pointer-y) captured when a code-panel resize drag starts.
     code_drag_start: (f32, f32),
@@ -314,6 +316,7 @@ impl Catalog {
                 ..template::A11yPanel::default()
             },
             copy_snippet: String::new(),
+            view_calls: 0,
             code_panel: template::CodePanel::default(),
             code_drag_start: (0.0, 0.0),
             palette_open: false,
@@ -368,6 +371,12 @@ impl Catalog {
         changed || scrolled
     }
 
+    /// How many times `view()` has run (perf measurement).
+    #[must_use]
+    pub fn view_calls(&self) -> u32 {
+        self.view_calls
+    }
+
     /// Query the sidebar filter currently holds.
     #[must_use]
     pub fn filter_query(&self) -> &str {
@@ -411,6 +420,7 @@ impl App for Catalog {
     }
 
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        self.view_calls = self.view_calls.saturating_add(1);
         let theme = self.theme();
         let metrics = Metrics::compute(cx.viewport, self.split.ratio(), &theme);
         self.metrics = metrics;

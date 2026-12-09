@@ -9,7 +9,7 @@
 use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole, TextAlign};
 use zelo_kit::{
     ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, button_styled, col,
-    dialog, menu, row, scrollbar_interactive, select_menu, split_pane, text, toast, tooltip,
+    dialog, menu, row, scrollbar_interactive, select_menu, split_pane, text, toast_styled, tooltip,
 };
 
 use super::metrics::Metrics;
@@ -453,7 +453,11 @@ impl Catalog {
                 ]),
             ));
         } else if let Some(message) = self.toast.clone() {
-            root = root.child(toast(theme, &message));
+            root = root.child(toast_styled(
+                theme,
+                &message,
+                cx.state_of(labels::DISMISS_TOAST),
+            ));
         }
         root
     }

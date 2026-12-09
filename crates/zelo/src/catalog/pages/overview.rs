@@ -37,25 +37,39 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
     } else {
         "Split pane"
     };
+    // Live state laid out on the kit `grid` primitive: label/value cells.
+    let meta_cell = |label: &str, value: String| {
+        [
+            text(label.to_owned())
+                .font_size(theme.font_sm)
+                .fg(theme.text_muted)
+                .text_wrap(false),
+            text(value).font_size(theme.font_sm).fg(theme.text),
+        ]
+    };
+    let mut cells: Vec<El> = Vec::new();
+    for pair in [
+        meta_cell(
+            "Theme",
+            if catalog.is_dark() { "Dark" } else { "Light" }.to_owned(),
+        ),
+        meta_cell("Scale", format!("{:.1}x", cx.scale_factor)),
+        meta_cell("Viewport", format!("{:.0} × {:.0}", m.width, m.height)),
+        meta_cell("Pages", format!("{}", PageId::ALL.len())),
+        meta_cell("Layout", layout.to_owned()),
+        meta_cell("Search", super::super::shell::shortcut_hint()),
+    ] {
+        cells.extend(pair);
+    }
     let metadata = template::panel_el(
         theme,
         "Live state",
-        col().gap(6.0).children([
-            stage::prop(
-                theme,
-                "Theme",
-                if catalog.is_dark() { "Dark" } else { "Light" },
-            ),
-            stage::prop(theme, "Scale", &format!("{:.1}x", cx.scale_factor)),
-            stage::prop(
-                theme,
-                "Viewport",
-                &format!("{:.0} × {:.0}", m.width, m.height),
-            ),
-            stage::prop(theme, "Pages", &format!("{}", PageId::ALL.len())),
-            stage::prop(theme, "Layout", layout),
-            stage::prop(theme, "Search", &super::super::shell::shortcut_hint()),
-        ]),
+        zelo_kit::grid(vec![
+            zelo_core::GridTrack::Px(112.0),
+            zelo_core::GridTrack::Fr(1.0),
+        ])
+        .gap(theme.space_xs)
+        .children(cells),
     );
     stage::page(
         theme,

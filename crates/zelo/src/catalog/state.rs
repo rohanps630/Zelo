@@ -66,8 +66,10 @@ impl Catalog {
         }
         match label {
             "Save settings" => {
-                self.ov_name_err =
-                    zelo_kit::first_error(self.ov_name.text(), &[&zelo_kit::required]);
+                let min_name = zelo_kit::min_len(2);
+                let name_rules: Vec<&dyn Fn(&str) -> zelo_kit::FieldResult> =
+                    vec![&zelo_kit::required, &min_name];
+                self.ov_name_err = zelo_kit::first_error(self.ov_name.text(), &name_rules);
                 let email_rules: [&dyn Fn(&str) -> zelo_kit::FieldResult; 2] =
                     [&zelo_kit::required, &zelo_kit::email_basic];
                 self.ov_email_err = zelo_kit::first_error(self.ov_email.text(), &email_rules);
