@@ -28,7 +28,8 @@
   presenter-injection seam in `zelo-platform`.
 - `zelo-web` presents only cropped dirty rows, clamps canvas dimensions,
   handles window resize, logs present/schedule failures, and no longer forces
-  the catalog on consumers (`catalog` is now its own default feature).
+  the catalog on consumers (`default = []`; the browser demo opts in with
+  `--features catalog`).
 - The `menu-bar` feature is forwarded by the facade; the Windows `unsafe`
   menu init was removed (workspace denies `unsafe_code`); overlay closing
   restores focus on every catalog path.
