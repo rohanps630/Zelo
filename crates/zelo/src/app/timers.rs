@@ -165,9 +165,20 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Public event entry for non-platform frontends (e.g. the web canvas):
     /// dispatches like `PlatformApp::on_event` and reports whether a redraw
     /// is now needed, without linking a windowing backend.
+    ///
+    /// Key events route through `handle_key` exactly like the native
+    /// platform path — keymap chords, Tab traversal, activation, and
+    /// range stepping all work; dispatching raw `KeyDown` to the app
+    /// would skip every one of them (the web keyboard was dead).
     pub fn handle_app_event(&mut self, event: AppEvent) -> bool {
-        let update = self.dispatch(event);
-        self.apply(update)
+        match event {
+            AppEvent::KeyDown { key } => self.handle_key(key, true),
+            AppEvent::KeyUp { key } => self.handle_key(key, false),
+            other => {
+                let update = self.dispatch(other);
+                self.apply(update)
+            }
+        }
     }
 
     /// True while another frame is needed: pending animations, timers, or

@@ -191,6 +191,27 @@ fn the_code_panel_resizes_by_drag_and_keyboard() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
+fn the_web_event_entry_routes_keymap_chords() -> Result<(), Box<dyn std::error::Error>> {
+    // Regression: `Runtime::handle_app_event` (the entry non-platform
+    // frontends like zelo-web use) dispatched raw KeyDown events to the
+    // app, bypassing `handle_key` — so keymap chords (Primary+K), Tab
+    // traversal, and range stepping never fired on web. Native
+    // frontends call `handle_key` directly and were unaffected.
+    use zelo::app::AppEvent;
+    use zelo_core::KeyChord;
+    let mut runtime = Runtime::new(zelo::catalog::Catalog::new(), Size::new(900.0, 700.0));
+    let opened = runtime.handle_app_event(AppEvent::KeyDown {
+        key: KeyChord::primary(Key::Character('k')),
+    });
+    assert!(opened, "the chord schedules a redraw (palette opens)");
+    assert!(
+        runtime.app().palette_is_open(),
+        "Primary+K reaches the keymap through the web entry"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_sidebar_filter_still_filters_the_page_list() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(1.0);
     agent.wait_until_quiescent(8)?;
