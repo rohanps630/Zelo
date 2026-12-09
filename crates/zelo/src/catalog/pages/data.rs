@@ -1,7 +1,9 @@
 //! Data pages: a sortable Table, the 100,000-row VirtualList, and Tree.
 
 use zelo_core::{AlignItems, Overflow, TextAlign};
-use zelo_kit::{El, TableColumn, Theme, TreeNode, button_auto, col, row, table, text, tree};
+use zelo_kit::{
+    El, TableColumn, Theme, TreeNode, button_auto, col, row, table_auto, text, tree_auto,
+};
 
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
@@ -56,7 +58,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 }
 
 /// Sortable columns, row selection, and a scrolling, striped body.
-fn table_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let inner = (m.content_w - theme.space_lg * 2.0).max(120.0);
     let columns = [
         TableColumn::new(labels::COLUMNS[0], inner * 0.44).sortable(),
@@ -66,15 +68,8 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
         TableColumn::new(labels::COLUMNS[2], inner * 0.32).sortable(),
     ];
     let rows = catalog.sorted_rows();
-    let grid = table(
-        theme,
-        &columns,
-        &rows,
-        &mut catalog.table,
-        TABLE_BODY_H,
-        |index| cx.state_of(&format!("{}{index}", labels::TABLE_ROW_PREFIX)),
-    )
-    .label(labels::TABLE);
+    let grid =
+        table_auto(theme, &columns, &rows, &mut catalog.table, TABLE_BODY_H).label(labels::TABLE);
     let sort = catalog
         .table
         .sort
@@ -122,7 +117,7 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
             preview,
             labels::TABLE.to_owned(),
             playground,
-            "table(theme, &columns, &rows, &mut state, height, |i| state_of(i))".to_owned(),
+            "table_auto(theme, &columns, &rows, &mut state, height)".to_owned(),
             &[
                 "Arrows — walk row selection",
                 "Enter on a column header — toggle its sort",
@@ -225,14 +220,14 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
 }
 
 /// Expandable branches; playground buttons expand/collapse every branch.
-fn tree_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn tree_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let preview = col()
         .gap(theme.space_md)
-        .child(tree(
+        .child(tree_auto(
             theme,
             &tree_roots(),
             &catalog.stateful_tree,
-            |label| cx.state_of(label),
+            true,
         ))
         .child(stage::caption(
             theme,
@@ -249,7 +244,7 @@ fn tree_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview,
             "src".to_owned(),
             playground,
-            "tree(theme, &roots, &state, |label| state_of(label))".to_owned(),
+            "tree_auto(theme, &roots, &state, true)".to_owned(),
             &["Enter / Space on a branch — expand or collapse it"],
         ),
         &mut catalog.a11y,

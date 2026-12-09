@@ -7,11 +7,11 @@ use zelo_kit::{
     divider_vertical, image, progress, row, text,
 };
 
+use super::super::Catalog;
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
 use super::super::stage;
 use super::super::template::{self, PageSpec};
-use super::super::{Catalog, labels};
 use crate::app::Cx;
 
 pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
@@ -27,7 +27,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 
 /// The type scale, the four weights, alignment, and wrapping. The sample
 /// copy is a playground prop: typing rewrites every row live.
-fn text_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn text_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let sample = {
         let text = catalog.pg_sample.text().trim();
         if text.is_empty() {
@@ -124,11 +124,7 @@ fn text_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         );
     let playground = col()
         .gap(theme.space_sm)
-        .child(
-            catalog
-                .pg_sample
-                .view_state(theme, cx.state_of(labels::SAMPLE_TEXT)),
-        )
+        .child(catalog.pg_sample.view_auto(theme, true))
         .child(stage::caption(
             theme,
             "The sample copy above is this field's text, at every step of the type scale.",

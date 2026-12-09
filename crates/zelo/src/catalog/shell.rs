@@ -9,8 +9,8 @@
 use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
 use zelo_kit::{
     ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, col, dialog,
-    menu_auto, row, scrollbar_interactive, select_menu_auto, split_pane, text, toast_styled,
-    tooltip,
+    menu_auto, row, scrollbar_interactive_auto, select_menu_auto, split_pane_auto, text,
+    toast_auto, tooltip,
 };
 
 use super::metrics::Metrics;
@@ -141,14 +141,13 @@ impl Catalog {
             .h(m.body_h)
             .overflow(Overflow::Hidden)
             .child(
-                split_pane(
+                split_pane_auto(
                     theme,
                     SplitOrientation::Horizontal,
                     labels::SIDEBAR_DIVIDER,
                     &self.split,
                     sidebar,
                     stage,
-                    cx.state_of(labels::SIDEBAR_DIVIDER),
                 )
                 .w(m.width)
                 .h(m.body_h),
@@ -178,11 +177,10 @@ impl Catalog {
                     .child(list.scroll_offset(-offset)),
             );
         if self.sidebar_scroll.is_scrollable() {
-            nav_row = nav_row.child(scrollbar_interactive(
+            nav_row = nav_row.child(scrollbar_interactive_auto(
                 theme,
                 m.sidebar_view.height,
                 &self.sidebar_scroll,
-                cx.state_of(labels::SIDEBAR_SCROLLBAR),
                 labels::SIDEBAR_SCROLLBAR,
             ));
         }
@@ -319,11 +317,10 @@ impl Catalog {
                     .child(content),
             );
         if self.stage_scroll.is_scrollable() {
-            layout = layout.child(scrollbar_interactive(
+            layout = layout.child(scrollbar_interactive_auto(
                 theme,
                 m.body_h,
                 &self.stage_scroll,
-                cx.state_of(labels::PAGE_SCROLLBAR),
                 labels::PAGE_SCROLLBAR,
             ));
         }
@@ -379,11 +376,10 @@ impl Catalog {
             ));
         }
         if self.context_menu.is_open() {
-            root = root.child(zelo_kit::context_menu(
+            root = root.child(zelo_kit::context_menu_auto(
                 theme,
                 &MENU_ITEMS,
                 &self.context_menu,
-                |label| cx.state_of(label),
             ));
         }
         if self.select_open {
@@ -430,11 +426,7 @@ impl Catalog {
                 ]),
             ));
         } else if let Some(message) = self.toast.clone() {
-            root = root.child(toast_styled(
-                theme,
-                &message,
-                cx.state_of(labels::DISMISS_TOAST),
-            ));
+            root = root.child(toast_auto(theme, &message, true));
         }
         root
     }

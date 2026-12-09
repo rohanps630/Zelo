@@ -217,3 +217,18 @@ fn combobox_and_context_menu_autos() -> Result<(), PhaseError> {
     let _ = (FlexDirection::Column, FontFamily::Sans, TextAlign::Start);
     Ok(())
 }
+
+#[test]
+fn toast_auto_pill_declares_its_focus_ring() -> Result<(), PhaseError> {
+    let theme = Theme::dark();
+    let (arena, root) = mount(zelo_kit::toast_auto(&theme, "Saved", true))?;
+    let pill = node_at(&arena, child(&arena, root, 0));
+    assert_eq!(pill.role, SemanticRole::Button);
+    assert_eq!(
+        styles(&pill).focus_border_color,
+        Some(theme.focus_ring),
+        "dismiss pill ring is declarative"
+    );
+    assert_eq!(pill.border_color, theme.border, "resting hairline");
+    Ok(())
+}

@@ -29,7 +29,7 @@ pub use advanced::{
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
     card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, tabs,
-    tabs_auto, toast, toast_styled,
+    tabs_auto, toast, toast_auto, toast_styled,
 };
 pub use controls::{
     ButtonVariant, button_auto, button_styled, checkbox, radio, slider, switch, toggle,

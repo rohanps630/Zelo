@@ -273,12 +273,15 @@ pages, Overview samples, per-page journey tests, hover-rebuild perf test
   focus vs pointer — not the whole view). Measured after: hovering
   the Toggle & Switch demo and the Button preview costs zero view
   rebuilds (`perf_budgets`, `hovering_the_toggle_demo_is_paint_only`),
-  dirty fraction unchanged at 0.26%. Still state-reading by design
-  (their views genuinely depend on interaction state, and now only
-  their own hovers rebuild): table/tree rows, split handles,
-  scrollbars, accordion/collapsible headers, number-input steppers,
-  range slider, combobox, colour picker, context menu, toast — the
-  remaining `*_auto` candidates if zero-everywhere is ever wanted.
+  dirty fraction unchanged at 0.26%. The rest followed in the same
+  pass: table/tree rows, split handles, scrollbars,
+  accordion/collapsible headers, number-input steppers, range slider,
+  combobox, colour picker, context menu, and toast all have `*_auto`
+  variants now, and the catalog is migrated throughout — the only
+  remaining `state_of` read in catalog *view* code is the Button
+  page's variant-demo row, which exists to show the styled form
+  (including its disabled palette). Hovering anywhere else in the
+  catalog is paint-only.
 - **Mac-browser primary modifier + browser clipboard: resolved.**
   `zelo-platform::primary_modifier()` probes `navigator.platform` on
   wasm (Mac → Cmd); the runtime installs it into the keymap before

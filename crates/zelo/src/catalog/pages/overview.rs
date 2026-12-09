@@ -6,7 +6,7 @@
 use zelo_core::{AlignItems, FlexWrap, Overflow, TextAlign};
 use zelo_kit::{
     ButtonVariant, El, SplitOrientation, TableColumn, Theme, badge, button_auto, col, field_with,
-    progress, row, select_auto, split_pane, tabs_auto, text, toggle_auto, tree,
+    progress, row, select_auto, split_pane_auto, tabs_auto, text, toggle_auto, tree_auto,
 };
 
 use super::super::metrics::Metrics;
@@ -160,10 +160,8 @@ fn table_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
         TableColumn::new(labels::COLUMNS[2], inner * SAMPLE_COLS[2]).sortable(),
     ];
     let rows = catalog.sorted_rows();
-    let grid = zelo_kit::table(theme, &columns, &rows, &mut catalog.table, 150.0, |index| {
-        cx.state_of(&format!("{}{index}", labels::TABLE_ROW_PREFIX))
-    })
-    .label(labels::TABLE);
+    let grid = zelo_kit::table_auto(theme, &columns, &rows, &mut catalog.table, 150.0)
+        .label(labels::TABLE);
     let detail_text = catalog
         .table
         .selected
@@ -227,13 +225,13 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
                 ]),
         )
         .child(text(copy).font_size(theme.font_sm).fg(theme.text_secondary));
-    let tree_el = col().flex_grow(1.0).child(tree(
+    let tree_el = col().flex_grow(1.0).child(tree_auto(
         theme,
         &tree_roots(),
         &catalog.stateful_tree,
-        |label| cx.state_of(label),
+        true,
     ));
-    let split = split_pane(
+    let split = split_pane_auto(
         theme,
         if m.compact {
             SplitOrientation::Vertical
@@ -244,7 +242,6 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
         &catalog.split_outer,
         tree_el,
         right,
-        cx.state_of(labels::SPLIT_OUTER),
     );
     let body = col()
         .gap(theme.space_md)

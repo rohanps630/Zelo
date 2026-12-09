@@ -4,8 +4,8 @@
 use zelo_core::AlignItems;
 use zelo_kit::{
     ButtonVariant, El, InteractionState, TextEdit, Theme, button_auto, checkbox_auto, col,
-    field_with, number_input_styled, range_slider, row, select, select_auto, slider, slider_auto,
-    text,
+    field_with, number_input_auto, range_slider, range_slider_auto, row, select, select_auto,
+    slider, slider_auto, text,
 };
 
 use super::super::metrics::Metrics;
@@ -95,16 +95,16 @@ fn slider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
 }
 
 /// A clamped, snapped range value driven by its state struct.
-fn range_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn range_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let preview = col()
         .gap(theme.space_md)
-        .child(range_slider(
+        .child(range_slider_auto(
             theme,
             labels::STATEFUL_RANGE,
             &catalog.stateful_range,
             width,
-            cx.state_of(labels::STATEFUL_RANGE),
+            true,
         ))
         .child(stage::prop(
             theme,
@@ -147,7 +147,7 @@ fn range_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
             playground,
             states,
             snippet: format!(
-                "range_slider(theme, \"Range\", &state, width, state)\n// value: {}",
+                "range_slider_auto(theme, \"Range\", &state, width, true)\n// value: {}",
                 catalog.stateful_range.value()
             ),
             keyboard: &["Arrows — step by 1", "Home / End — jump to min / max"],
@@ -261,17 +261,15 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 }
 
 /// A numeric field with steppers; presets set the value and sync the text.
-fn number_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn number_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let preview = col()
         .gap(theme.space_md)
-        .child(number_input_styled(
+        .child(number_input_auto(
             theme,
             labels::STATEFUL_NUMBER,
             &catalog.stateful_number,
             &catalog.stateful_number_edit,
-            cx.state_of(labels::STATEFUL_NUMBER),
-            cx.state_of(&format!("{} decrease", labels::STATEFUL_NUMBER)),
-            cx.state_of(&format!("{} increase", labels::STATEFUL_NUMBER)),
+            true,
         ))
         .child(stage::prop(
             theme,
@@ -291,7 +289,7 @@ fn number_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             labels::STATEFUL_NUMBER.to_owned(),
             playground,
             format!(
-                "number_input_styled(theme, \"Quantity\", &state, &edit, ..)\n// value: {}",
+                "number_input_auto(theme, \"Quantity\", &state, &edit, true)\n// value: {}",
                 catalog.stateful_number.value()
             ),
             &[
@@ -386,17 +384,16 @@ fn select_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 }
 
 /// A combobox: select field + in-flow option panel, playground chooses.
-fn combobox_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn combobox_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let preview = col()
         .gap(theme.space_md)
-        .child(zelo_kit::combobox_styled(
+        .child(zelo_kit::combobox_auto(
             theme,
             labels::STATEFUL_COMBO_PLACEHOLDER,
             &labels::STATEFUL_COMBO_OPTIONS,
             220.0,
             &catalog.stateful_combobox,
-            cx.state_of(labels::STATEFUL_COMBO_PLACEHOLDER),
-            |option| cx.state_of(option),
+            true,
         ))
         .child(stage::prop(
             theme,
@@ -423,7 +420,7 @@ fn combobox_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview,
             labels::STATEFUL_COMBO_PLACEHOLDER.to_owned(),
             playground,
-            "combobox_styled(theme, \"Pick a framework\", &options, 220.0, &state, ..)".to_owned(),
+            "combobox_auto(theme, \"Pick a framework\", &options, 220.0, &state, true)".to_owned(),
             &[
                 "Enter / Space — toggle the panel",
                 "Arrows — move through options",
@@ -436,16 +433,16 @@ fn combobox_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// Hue/saturation/value editing with hue chips in the playground.
-fn color_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn color_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let preview = col()
         .gap(theme.space_md)
-        .child(zelo_kit::color_picker(
+        .child(zelo_kit::color_picker_auto(
             theme,
             labels::STATEFUL_COLOR,
             &catalog.stateful_color,
             width,
-            cx.state_of(labels::STATEFUL_COLOR),
+            true,
         ))
         .child(stage::prop(
             theme,

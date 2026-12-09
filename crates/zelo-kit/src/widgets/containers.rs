@@ -281,6 +281,50 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
             ])])
 }
 
+/// State-free [`toast`]: the dismiss pill paints its focus ring
+/// declaratively. Matches [`toast_styled`]'s palette exactly.
+#[must_use]
+pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
+    crate::col()
+        .overlay()
+        .pointer_events(false)
+        .justify(JustifyContent::End)
+        .align(AlignItems::Center)
+        .p(theme.space_xl)
+        .children([crate::row()
+            .role(SemanticRole::Button)
+            .live(zelo_core::Live::Polite)
+            .focusable(enabled)
+            .disabled(!enabled)
+            .label("Dismiss toast")
+            .gap(theme.space_sm)
+            .align(AlignItems::Center)
+            .px(theme.space_lg, theme.space_sm)
+            .h(TOAST_HEIGHT)
+            .bg(theme.surface_elevated)
+            .border(theme.border_hairline, theme.border)
+            .focus_border_width(theme.border_thick)
+            .focus_border_color(theme.focus_ring)
+            .radius(theme.radius_full)
+            .shadow(theme.shadow_md)
+            .children([
+                El::new()
+                    .w(TOAST_DOT)
+                    .h(TOAST_DOT)
+                    .bg(theme.accent)
+                    .radius(theme.radius_full),
+                crate::text(message)
+                    .font_size(theme.font_md)
+                    .fg(theme.text)
+                    .text_align(TextAlign::Center),
+                El::new()
+                    .w(TOAST_DOT * 2.0)
+                    .h(TOAST_DOT * 2.0)
+                    .fg(theme.text_muted)
+                    .icon(IconKind::Close),
+            ])])
+}
+
 /// Crisp 1px horizontal hairline separating groups of content.
 ///
 /// It never shrinks, so a hairline stays exactly one pixel inside a squeezed
