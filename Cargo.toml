@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"  # MSRV-aware: `cargo update` keeps rust-version 1.88 buildable
 members = [
     "crates/zelo-core",
     "crates/zelo-paint",
