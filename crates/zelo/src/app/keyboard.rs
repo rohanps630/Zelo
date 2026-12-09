@@ -133,11 +133,11 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if moved {
             // O(1) focus fast path when neither the old nor the new focus
             // holder was read by the last view: repaint them only.
-            let focus_was_read = before.is_some_and(|id| self.node_was_read(id))
+            let focus_was_read = before.is_some_and(|id| self.node_focus_was_read(id))
                 || self
                     .arena
                     .focused()
-                    .is_some_and(|id| self.node_was_read(id));
+                    .is_some_and(|id| self.node_focus_was_read(id));
             if focus_was_read {
                 self.needs_rebuild = true;
             } else {

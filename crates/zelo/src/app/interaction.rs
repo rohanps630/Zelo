@@ -254,11 +254,11 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                     .pressed()
                     .is_some_and(|t| self.target_was_read(t))))
             || (focus_changed
-                && (old_focused.is_some_and(|id| self.node_was_read(id))
+                && (old_focused.is_some_and(|id| self.node_focus_was_read(id))
                     || self
                         .arena
                         .focused()
-                        .is_some_and(|id| self.node_was_read(id))));
+                        .is_some_and(|id| self.node_focus_was_read(id))));
         if (changed || focus_changed) && update == Update::None && !change_was_read {
             self.mark_interaction_paint(
                 old_hovered,
@@ -304,6 +304,15 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.arena.get(id).is_some_and(|node| {
             self.view_reads
                 .covers(node.key.as_ref(), node.label.as_deref())
+        })
+    }
+
+    /// Focus-channel variant of [`Self::node_was_read`]: also true when
+    /// the view registered a focus-following read.
+    pub(super) fn node_focus_was_read(&self, id: NodeId) -> bool {
+        self.arena.get(id).is_some_and(|node| {
+            self.view_reads
+                .covers_focus(node.key.as_ref(), node.label.as_deref())
         })
     }
 

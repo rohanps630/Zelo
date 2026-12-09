@@ -406,15 +406,12 @@ fn the_theme_toggle_swaps_the_ramp_both_ways() -> Result<(), Box<dyn std::error:
     Ok(())
 }
 
-/// The Toggle & Switch page is the catalog's one labelled state-reading
-/// demo (its switch thumb springs from interaction state): hovering it
-/// rebuilds the view, unlike the declarative `perf_budgets` hover path.
-/// Removing the exception everywhere else needs `*_auto` kit variants
-/// (see docs/CATALOG_DESIGN.md findings); until then this locks in the
-/// documented behavior so a silent change is noticed.
+/// The Toggle & Switch page used to be the catalog's one labelled
+/// state-reading demo. With `toggle_auto`/`switch_auto` (and per-control
+/// read tracking in the runtime), hovering its controls is paint-only:
+/// no view rebuild, exactly like the declarative `perf_budgets` path.
 #[test]
-fn the_toggle_demo_is_the_labelled_state_reading_exception()
--> Result<(), Box<dyn std::error::Error>> {
+fn hovering_the_toggle_demo_is_paint_only() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = at_page(PageId::Toggles, true, Size::new(1280.0, 900.0), 1.0);
     agent.wait_until_quiescent(8)?;
     let before = agent.target().app().view_calls();
@@ -423,9 +420,10 @@ fn the_toggle_demo_is_the_labelled_state_reading_exception()
         .ok_or_else(|| missing("Switch"))?;
     agent.target_mut().pointer_move(switch);
     let _ = agent.frame();
-    assert!(
-        agent.target().app().view_calls() > before,
-        "hovering the state-reading switch demo rebuilds the view"
+    assert_eq!(
+        agent.target().app().view_calls(),
+        before,
+        "hovering the declarative switch demo must not rebuild the view"
     );
     Ok(())
 }

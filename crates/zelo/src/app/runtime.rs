@@ -30,14 +30,25 @@ pub const RESUME_DT: f32 = 1.0 / 120.0;
 /// state-reading controls with declarative ones.
 #[derive(Debug, Clone, Default)]
 pub(super) struct InteractionReads {
-    global: bool,
+    /// An aggregate pointer-channel read (`hovered_label()`, `clicks()`, …):
+    /// its result depends on the pointer target, so hover/press changes
+    /// must rebuild — focus changes on unread controls stay free.
+    point: bool,
+    /// A focus-following read (`scroll_focused_into_view`): its result
+    /// depends on *which* control holds focus, so any focus change must
+    /// rebuild — but hover/press changes on unread controls stay free.
+    focus: bool,
     labels: Vec<String>,
     keys: Vec<NodeKey>,
 }
 
 impl InteractionReads {
-    pub(super) fn mark_global(&mut self) {
-        self.global = true;
+    pub(super) fn mark_point(&mut self) {
+        self.point = true;
+    }
+
+    pub(super) fn mark_focus(&mut self) {
+        self.focus = true;
     }
 
     pub(super) fn mark_label(&mut self, label: &str) {
@@ -55,8 +66,18 @@ impl InteractionReads {
     /// True when a control identified by key/label was read (or the view
     /// read interaction state wholesale).
     pub(super) fn covers(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
-        self.global
-            || key.is_some_and(|key| self.keys.contains(key))
+        self.point || self.reads_control(key, label)
+    }
+
+    /// Like [`Self::covers`], plus focus-following reads: a focus change
+    /// anywhere must rebuild so the follower can scroll the new holder
+    /// into view.
+    pub(super) fn covers_focus(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
+        self.focus || self.reads_control(key, label)
+    }
+
+    fn reads_control(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
+        key.is_some_and(|key| self.keys.contains(key))
             || label.is_some_and(|label| self.labels.iter().any(|read| read == label))
     }
 }

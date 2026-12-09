@@ -140,8 +140,8 @@ impl Cx<'_> {
     /// Aggregate reads (whole-snapshot getters) opt the whole view out of
     /// the per-control fast path; per-control reads register just that
     /// control via `mark_label_read` / `mark_key_read`.
-    fn mark_interaction_read(&self) {
-        self.interaction_read.borrow_mut().mark_global();
+    fn mark_point_read(&self) {
+        self.interaction_read.borrow_mut().mark_point();
     }
 
     fn mark_label_read(&self, label: &str) {
@@ -152,52 +152,56 @@ impl Cx<'_> {
         self.interaction_read.borrow_mut().mark_key(key);
     }
 
+    fn mark_focus_read(&self) {
+        self.interaction_read.borrow_mut().mark_focus();
+    }
+
     /// Label of the element that held keyboard focus at frame start.
     #[must_use]
     pub fn focused_label(&self) -> Option<String> {
-        self.mark_interaction_read();
+        self.mark_focus_read();
         self.focused_label.clone()
     }
 
     /// Stable key of the element that held keyboard focus at frame start.
     #[must_use]
     pub fn focused_key(&self) -> Option<NodeKey> {
-        self.mark_interaction_read();
+        self.mark_focus_read();
         self.focused_key
     }
 
     /// Label of the interactive control under the pointer.
     #[must_use]
     pub fn hovered_label(&self) -> Option<String> {
-        self.mark_interaction_read();
+        self.mark_point_read();
         self.hovered_label.clone()
     }
 
     /// Stable key of the interactive control under the pointer.
     #[must_use]
     pub fn hovered_key(&self) -> Option<NodeKey> {
-        self.mark_interaction_read();
+        self.mark_point_read();
         self.hovered_key
     }
 
     /// Label of the interactive control under the pointer press.
     #[must_use]
     pub fn pressed_label(&self) -> Option<String> {
-        self.mark_interaction_read();
+        self.mark_point_read();
         self.pressed_label.clone()
     }
 
     /// Stable key of the interactive control under the pointer press.
     #[must_use]
     pub fn pressed_key(&self) -> Option<NodeKey> {
-        self.mark_interaction_read();
+        self.mark_point_read();
         self.pressed_key
     }
 
     /// Click count of the current press: `2` is a double click.
     #[must_use]
     pub fn clicks(&self) -> u32 {
-        self.mark_interaction_read();
+        self.mark_point_read();
         self.clicks
     }
 
@@ -292,9 +296,10 @@ impl Cx<'_> {
     /// the app's own scroll state follows here during `view`.
     pub fn scroll_focused_into_view(&self, state: &mut ScrollState, view: Rect) -> bool {
         // Reads the focused node directly from the arena, bypassing the
-        // tracked accessors — mark explicitly so focus-following views keep
-        // rebuilding on Tab instead of taking the paint-only fast path.
-        self.mark_interaction_read();
+        // tracked accessors — mark the focus channel explicitly so
+        // focus-following views keep rebuilding on Tab (but hover/press
+        // on unread controls stays on the paint-only fast path).
+        self.mark_focus_read();
         let Some(focused) = self.arena.focused() else {
             return false;
         };
