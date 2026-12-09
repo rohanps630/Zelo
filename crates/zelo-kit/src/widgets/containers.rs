@@ -339,6 +339,210 @@ pub fn select_menu(
         .children(items)
 }
 
+/// State-free tab strip: each tab paints hover/press/focus declaratively.
+/// `enabled` applies to every tab (the styled [`tabs`] resolves it per
+/// tab through its state closure). Matches [`tabs`]' palette.
+#[must_use]
+pub fn tabs_auto(theme: &Theme, labels: &[&str], selected: usize, enabled: bool) -> El {
+    let tabs: Vec<El> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let active = index == selected;
+            let (fill, hover_fill, active_fill) = if active {
+                (
+                    theme.surface_elevated,
+                    theme.surface_elevated,
+                    theme.surface_elevated,
+                )
+            } else {
+                (
+                    Color::TRANSPARENT,
+                    theme.surface_hover,
+                    theme.surface_active,
+                )
+            };
+            let (bg, fg) = if !enabled {
+                (fill, theme.text_muted)
+            } else if active {
+                (fill, theme.text)
+            } else {
+                (fill, theme.text_secondary)
+            };
+            let mut tab = El::new()
+                .role(SemanticRole::Tab)
+                .focusable(enabled)
+                .disabled(!enabled)
+                .checked(active)
+                .label(*label)
+                .text_display(label)
+                .text_align(TextAlign::Center)
+                .center_vertical(true)
+                .px(TAB_PAD_X, theme.space_sm - 2.0)
+                .h(TAB_HEIGHT)
+                .bg(bg)
+                .fg(fg)
+                .hover_bg(hover_fill)
+                .hover_fg(theme.text)
+                .active_bg(active_fill)
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring)
+                .font_size(theme.font_sm)
+                .font_weight(if active {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                })
+                .radius(theme.radius_sm);
+            if active {
+                tab = if theme.dark {
+                    tab.border(theme.border_hairline, theme.border_strong)
+                } else {
+                    tab.shadow(theme.shadow_sm)
+                };
+            }
+            tab
+        })
+        .collect();
+
+    crate::row()
+        .gap(TAB_INSET)
+        .p(TAB_INSET)
+        .align(AlignItems::Center)
+        .align_self(zelo_core::AlignSelf::Start)
+        .bg(theme.input_bg)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .children(tabs)
+}
+
+/// State-free select field: the row paints hover/press/focus
+/// declaratively and the chevron (a part) inherits the row's hover.
+/// Matches [`select`]'s palette exactly.
+#[must_use]
+pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, enabled: bool) -> El {
+    let label = selected.unwrap_or(placeholder);
+    let text_color = if selected.is_some() && enabled {
+        theme.text
+    } else {
+        theme.text_muted
+    };
+    let fill = if enabled {
+        theme.input_bg
+    } else {
+        theme.surface
+    };
+
+    crate::row()
+        .role(SemanticRole::ComboBox)
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .h(FIELD_HEIGHT)
+        .px(theme.space_md, 0.0)
+        .bg(fill)
+        .hover_bg(theme.surface_hover)
+        .active_bg(theme.surface_active)
+        .hover_border_color(theme.border_strong)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(theme.focus_ring)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_sm)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .label(label)
+        .children([
+            crate::text(label)
+                .font_size(theme.font_md)
+                .fg(text_color)
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .min_w(0.0)
+                .text_wrap(false),
+            El::new()
+                .w(CHEVRON_SIZE)
+                .h(CHEVRON_SIZE)
+                .flex_shrink(0.0)
+                .fg(theme.text_muted)
+                .hover_fg(theme.text)
+                .active_fg(theme.text)
+                .icon(IconKind::ChevronDown),
+        ])
+}
+
+/// State-free dropdown panel for a [`select_auto`] field: option rows
+/// paint hover/press/focus declaratively. Matches [`select_menu`].
+#[must_use]
+pub fn select_menu_auto(theme: &Theme, options: &[&str], selected: Option<&str>, width: f32) -> El {
+    let items: Vec<El> = options
+        .iter()
+        .map(|option| {
+            let active = Some(*option) == selected;
+            let (fill, hover_fill, active_fill) = if active {
+                (
+                    theme.accent_subtle,
+                    theme.accent_subtle,
+                    theme.accent_subtle,
+                )
+            } else {
+                (
+                    Color::TRANSPARENT,
+                    theme.surface_hover,
+                    theme.surface_active,
+                )
+            };
+            let mut row = crate::row()
+                .role(SemanticRole::MenuItem)
+                .focusable(true)
+                .checked(active)
+                .label(*option)
+                .gap(theme.space_sm)
+                .align(AlignItems::Center)
+                .h(OPTION_HEIGHT)
+                .px(theme.space_sm, 0.0)
+                .bg(fill)
+                .hover_bg(hover_fill)
+                .active_bg(active_fill)
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring)
+                .radius(theme.radius_sm)
+                .child(
+                    crate::text(*option)
+                        .font_size(theme.font_md)
+                        .font_weight(if active {
+                            FontWeight::Medium
+                        } else {
+                            FontWeight::Regular
+                        })
+                        .fg(theme.text)
+                        .flex_grow(1.0),
+                );
+            if active {
+                row = row.child(
+                    El::new()
+                        .w(CHEVRON_SIZE)
+                        .h(CHEVRON_SIZE)
+                        .flex_shrink(0.0)
+                        .fg(theme.accent)
+                        .icon(IconKind::Check),
+                );
+            }
+            row
+        })
+        .collect();
+
+    crate::col()
+        .role(SemanticRole::Menu)
+        .w(width.max(120.0))
+        .p(theme.space_xs)
+        .gap(theme.space_xs * 0.5)
+        .bg(theme.surface_elevated)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .shadow(theme.shadow_md)
+        .overflow(Overflow::Hidden)
+        .children(items)
+}
+
 /// Modal dialog layer: a darkened scrim plus an elevated card with a title,
 /// body, and right-aligned actions.
 #[must_use]

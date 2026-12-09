@@ -105,6 +105,65 @@ impl TextEdit {
             .text_display(self.display_text())
     }
 
+    /// Builds the input element state-free: hover/press/focus borders
+    /// paint declaratively, so focus moves never rebuild the view. The
+    /// caret (a collapsed selection at the cursor) is set unconditionally
+    /// and gated on effective focus at emission, matching [`Self::view_state`]
+    /// in every other respect.
+    #[must_use]
+    pub fn view_auto(&self, theme: &Theme, enabled: bool) -> El {
+        let placeholder = self.is_placeholder();
+        let color: Color = if placeholder {
+            theme.text_muted
+        } else {
+            theme.text
+        };
+        let height = if self.multiline {
+            96.0
+        } else {
+            theme.control_h
+        };
+        let fill = if enabled {
+            theme.input_bg
+        } else {
+            theme.surface
+        };
+        let caret_pos = if placeholder { 0 } else { self.cursor };
+        let selection_or_caret = self.paint_selection().or(Some((caret_pos, caret_pos)));
+        El::new()
+            .role(SemanticRole::TextInput)
+            .focusable(enabled)
+            .disabled(!enabled)
+            .focused(false)
+            .label(
+                self.label
+                    .clone()
+                    .unwrap_or_else(|| self.placeholder.clone()),
+            )
+            .text_align(TextAlign::Start)
+            .text_wrap(self.multiline)
+            .center_vertical(!self.multiline)
+            .font_size(self.font_size)
+            .bg(fill)
+            .fg(color)
+            .hover_border_color(theme.border_strong)
+            .active_border_color(theme.border_strong)
+            .focus_border_width(theme.border_thick)
+            .focus_border_color(theme.focus_ring)
+            .border(theme.border_hairline, theme.border)
+            .radius(theme.radius_sm)
+            .overflow(Overflow::Hidden)
+            .padding(Edges {
+                left: PADDING.left - self.scroll_x,
+                right: PADDING.right + self.scroll_x,
+                top: PADDING.top,
+                bottom: PADDING.bottom,
+            })
+            .h(height)
+            .selection(selection_or_caret)
+            .text_display(self.display_text())
+    }
+
     /// Mounts the input element into `arena`, returning its node id.
     pub fn mount(&self, arena: &mut Arena, theme: &Theme) -> Result<NodeId, PhaseError> {
         self.view_focused(theme, false).mount(arena)

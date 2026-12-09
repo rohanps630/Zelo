@@ -123,6 +123,83 @@ pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> Inter
         .children(rows)
 }
 
+/// State-free floating command menu: rows paint hover/press/focus
+/// declaratively. Matches [`menu`]'s palette exactly.
+#[must_use]
+pub fn menu_auto(theme: &Theme, items: &[MenuItem<'_>]) -> El {
+    let rows: Vec<El> = items
+        .iter()
+        .copied()
+        .map(|item| {
+            if item.is_divider() {
+                crate::divider(theme)
+            } else {
+                menu_row_auto(theme, item)
+            }
+        })
+        .collect();
+
+    crate::col()
+        .role(SemanticRole::Menu)
+        .w(MENU_WIDTH)
+        .p(theme.space_xs)
+        .gap(theme.space_xs * 0.5)
+        .bg(theme.surface_elevated)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .shadow(theme.shadow_md)
+        .overflow(Overflow::Hidden)
+        .children(rows)
+}
+
+/// One command row, state-free: label, optional shortcut, declarative
+/// hover/press/focus fills.
+fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
+    let enabled = !item.disabled;
+    let fg = if !enabled {
+        theme.text_muted
+    } else if item.destructive {
+        theme.danger
+    } else {
+        theme.text
+    };
+
+    let mut row = crate::row()
+        .role(SemanticRole::MenuItem)
+        .focusable(enabled)
+        .pointer_events(enabled)
+        .disabled(!enabled)
+        .label(item.label)
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .h(MENU_ROW_HEIGHT)
+        .px(MENU_ROW_PAD, 0.0)
+        .bg(Color::TRANSPARENT)
+        .hover_bg(theme.surface_hover)
+        .active_bg(theme.surface_active)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(theme.focus_ring)
+        .radius(theme.radius_sm)
+        .child(
+            crate::text(item.label)
+                .font_size(theme.font_sm)
+                .font_weight(FontWeight::Regular)
+                .fg(fg)
+                .flex_grow(1.0)
+                .text_wrap(false),
+        );
+    if let Some(shortcut) = item.shortcut {
+        row = row.child(
+            crate::text(shortcut)
+                .font_size(theme.font_xs)
+                .font_weight(FontWeight::Regular)
+                .fg(theme.text_muted)
+                .text_wrap(false),
+        );
+    }
+    row
+}
+
 /// One command row: label, optional right-aligned shortcut, and its states.
 fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
     let enabled = !item.disabled;

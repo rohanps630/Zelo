@@ -25,10 +25,11 @@ pub use advanced::{
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
     card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, select,
-    select_menu, tabs, toast, toast_styled,
+    select_auto, select_menu, select_menu_auto, tabs, tabs_auto, toast, toast_styled,
 };
 pub use controls::{
-    ButtonVariant, button_auto, button_styled, checkbox, radio, slider, switch, toggle,
+    ButtonVariant, button_auto, button_styled, checkbox, checkbox_auto, radio, radio_auto, slider,
+    slider_auto, switch, switch_auto, toggle, toggle_auto,
 };
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,
@@ -37,7 +38,7 @@ pub use data::{
 pub use field::{
     FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
-pub use menus::{MenuItem, menu, tooltip};
+pub use menus::{MenuItem, menu, menu_auto, tooltip};
 pub use meters::{badge, progress};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
