@@ -76,7 +76,7 @@ impl Catalog {
                                 .flex_shrink(1.0)
                                 .min_w(0.0),
                         )
-                        .child(badge(theme, "v0.3.0", true)),
+                        .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true)),
                 )
                 .child(
                     row()
@@ -123,7 +123,7 @@ impl Catalog {
                             ),
                     )
                     .child(keycap(theme, shortcut_hint()))
-                    .child(badge(theme, "v0.3.0", true))
+                    .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
                     .child(
                         button_styled(theme, mode, ButtonVariant::Primary, cx.state_of(mode))
                             .flex_shrink(0.0),
@@ -458,7 +458,8 @@ fn nav_height(groups: &[(Category, Vec<PageId>)]) -> f32 {
         }
         height += NAV_GROUP_H;
         height += pages.len() as f32 * NAV_ITEM_H;
-        height += (pages.len().saturating_sub(1)) as f32 * NAV_GAP;
+        // Each group column has 1 heading + pages.len() items, so pages.len() gaps.
+        height += pages.len() as f32 * NAV_GAP;
     }
     height
 }
