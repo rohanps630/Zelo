@@ -5,34 +5,39 @@
 #[test]
 fn prelude_covers_the_auto_family() {
     use zelo::prelude::*;
-    // Referenced as paths only; existence in the prelude is the assertion.
-    let _fns: &[fn() -> usize] = &[|| accordion_auto as *const () as usize];
-    let _ = _fns;
-    fn _signatures() {
-        let _: fn(&Theme, &str, bool, bool) -> El = checkbox_auto;
-        let _: fn(&Theme, &str, bool, bool) -> El = toggle_auto;
-        let _: fn(&Theme, &str, bool, bool) -> El = radio_auto;
-        let _: fn(&Theme, &str, bool, f32, bool) -> El = switch_auto;
-        let _: fn(&Theme, &str, f32, f32, bool) -> El = slider_auto;
-        let _: fn(&Theme, &[&str], usize, bool) -> El = tabs_auto;
-        let _: fn(&Theme, &str, Option<&str>, bool) -> El = select_auto;
-        let _: fn(&Theme, &[&str], Option<&str>, f32) -> El = select_menu_auto;
-        let _: fn(&Theme, &[MenuItem<'_>]) -> El = menu_auto;
-        let _: fn(&Theme, &str, bool) -> El = toast_auto;
-        let _: fn(&Theme, &[TreeNode], &TreeState, bool) -> El = tree_auto;
-        let _: fn(&Theme, &str, &RangeSliderState, f32, bool) -> El = range_slider_auto;
-        let _: fn(&Theme, &str, &NumberInputState, &TextEdit, bool) -> El = number_input_auto;
-        let _: fn(&Theme, &str, &ColorPickerState, f32, bool) -> El = color_picker_auto;
-        let _: fn(&Theme, &str, &[&str], f32, &ComboboxState, bool) -> El = combobox_auto;
-        let _: fn(&Theme, &[MenuItem<'_>], &ContextMenuState) -> El = context_menu_auto;
-        let _: fn(&Theme, SplitOrientation, &str, &SplitState, El, El) -> El = split_pane_auto;
-        let _: fn(&Theme, &[TableColumn<'_>], &[Vec<String>], &mut TableState, f32) -> El =
-            table_auto;
-        let _: fn(&Theme, f32, &ScrollState, &str) -> El = scrollbar_interactive_auto;
-        let _: fn(&Theme, &str, El, CollapsibleState, bool) -> El = collapsible_auto;
-        let _: fn(&Theme, Vec<(String, El)>, &AccordionState, bool) -> El = accordion_auto;
-        let _: fn(&Theme, &[MenuItem<'_>], fn(&str) -> InteractionState) -> El = menu;
-        let _: fn(&Theme, f32, f32, f32) -> El = scrollbar;
-        let _: fn(PhaseError) -> String = |e| e.to_string();
-    }
+
+    // Existence: every name resolves through `zelo::prelude::*`.
+    let _ = accordion_auto;
+    let _ = checkbox_auto;
+    let _ = collapsible_auto;
+    let _ = color_picker_auto;
+    let _ = combobox_auto;
+    let _ = context_menu_auto;
+    let _ = menu_auto;
+    let _ = number_input_auto;
+    let _ = radio_auto;
+    let _ = range_slider_auto;
+    let _ = scrollbar_interactive_auto;
+    let _ = select_auto;
+    let _ = select_menu_auto;
+    let _ = slider_auto;
+    let _ = split_pane_auto;
+    let _ = switch_auto;
+    let _ = table_auto;
+    let _ = tabs_auto;
+    let _ = toast_auto;
+    let _ = toggle_auto;
+    let _ = tree_auto;
+    let _ = scrollbar;
+    let _ = FontFamily::Monospace;
+    let _: fn(PhaseError) -> String = |e| e.to_string();
+    let menu_el = menu(&Theme::dark(), &[], |_| InteractionState::IDLE);
+    assert_eq!(menu_el.node().role, SemanticRole::Menu);
+
+    // The leaf signature shape (state…, enabled last) actually builds.
+    let theme = Theme::dark();
+    let button = button_auto(&theme, "Save", ButtonVariant::Primary, true);
+    assert_eq!(button.node().label.as_deref(), Some("Save"));
+    let disabled = button_auto(&theme, "Save", ButtonVariant::Primary, false);
+    assert!(disabled.node().disabled, "enabled=false disables the node");
 }

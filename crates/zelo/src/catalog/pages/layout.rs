@@ -59,6 +59,7 @@ fn cards_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         theme,
         "Next tab",
         ButtonVariant::Secondary,
+        true,
     )]);
     template::page(
         theme,
@@ -173,8 +174,8 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
              Space jumps back to the top.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Scroll to top", ButtonVariant::Secondary),
-        button_auto(theme, "Scroll to end", ButtonVariant::Secondary),
+        button_auto(theme, "Scroll to top", ButtonVariant::Secondary, true),
+        button_auto(theme, "Scroll to end", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,
@@ -238,9 +239,9 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
              split to its bounds.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Split 25%", ButtonVariant::Secondary),
-        button_auto(theme, "Split 50%", ButtonVariant::Secondary),
-        button_auto(theme, "Split 75%", ButtonVariant::Secondary),
+        button_auto(theme, "Split 25%", ButtonVariant::Secondary, true),
+        button_auto(theme, "Split 50%", ButtonVariant::Secondary, true),
+        button_auto(theme, "Split 75%", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,
@@ -288,10 +289,12 @@ fn pane(theme: &Theme, title: &str) -> El {
 fn worker_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let running = catalog.worker.running;
-    let mut trigger = button_auto(theme, labels::START_WORKER, ButtonVariant::Primary);
-    if running {
-        trigger = trigger.disabled(true);
-    }
+    let trigger = button_auto(
+        theme,
+        labels::START_WORKER,
+        ButtonVariant::Primary,
+        !running,
+    );
     let status = if catalog.worker.running {
         "running"
     } else if catalog.worker.finished {
@@ -368,6 +371,7 @@ fn collapsible_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         theme,
         "Toggle section",
         ButtonVariant::Secondary,
+        true,
     )]);
     template::page(
         theme,
@@ -417,8 +421,8 @@ fn accordion_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             stage::toggle_word(catalog.stateful_accordion.is_open(0)),
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Open Shipping", ButtonVariant::Secondary),
-        button_auto(theme, "Open Returns", ButtonVariant::Secondary),
+        button_auto(theme, "Open Shipping", ButtonVariant::Secondary, true),
+        button_auto(theme, "Open Returns", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,

@@ -87,7 +87,7 @@ fn links(theme: &Theme, _cx: &Cx<'_>, pages: &[PageId]) -> El {
         .iter()
         .map(|page| {
             let label = format!("{}{}", labels::OPEN_PREFIX, page.title());
-            button_auto(theme, &label, ButtonVariant::Secondary)
+            button_auto(theme, &label, ButtonVariant::Secondary, true)
         })
         .collect();
     stage::chip_row(chips)
@@ -137,8 +137,8 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                 .gap(theme.space_sm)
                 .align(AlignItems::Center)
                 .children([
-                    button_auto(theme, "Save settings", ButtonVariant::Primary),
-                    button_auto(theme, "Discard", ButtonVariant::Ghost),
+                    button_auto(theme, "Save settings", ButtonVariant::Primary, true),
+                    button_auto(theme, "Discard", ButtonVariant::Ghost, true),
                 ]),
         )
         .child(links(
@@ -220,8 +220,8 @@ fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
                 .align(AlignItems::Center)
                 .wrap(FlexWrap::Wrap)
                 .children([
-                    button_auto(theme, "New file", ButtonVariant::Primary),
-                    button_auto(theme, "Refresh files", ButtonVariant::Secondary),
+                    button_auto(theme, "New file", ButtonVariant::Primary, true),
+                    button_auto(theme, "Refresh files", ButtonVariant::Secondary, true),
                 ]),
         )
         .child(text(copy).font_size(theme.font_sm).fg(theme.text_secondary));

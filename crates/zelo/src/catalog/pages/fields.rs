@@ -45,9 +45,9 @@ fn slider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
              the value to the middle of its range.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Set 0%", ButtonVariant::Secondary),
-        button_auto(theme, "Set 50%", ButtonVariant::Secondary),
-        button_auto(theme, "Set 100%", ButtonVariant::Secondary),
+        button_auto(theme, "Set 0%", ButtonVariant::Secondary, true),
+        button_auto(theme, "Set 50%", ButtonVariant::Secondary, true),
+        button_auto(theme, "Set 100%", ButtonVariant::Secondary, true),
     ]);
     let states = vec![
         (
@@ -112,9 +112,9 @@ fn range_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
             &format!("{}", catalog.stateful_range.value()),
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Range 0", ButtonVariant::Secondary),
-        button_auto(theme, "Range 40", ButtonVariant::Secondary),
-        button_auto(theme, "Range 100", ButtonVariant::Secondary),
+        button_auto(theme, "Range 0", ButtonVariant::Secondary, true),
+        button_auto(theme, "Range 40", ButtonVariant::Secondary, true),
+        button_auto(theme, "Range 100", ButtonVariant::Secondary, true),
     ]);
     let states = vec![
         (
@@ -236,8 +236,8 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
              word, Option+Backspace deletes one, and undo, redo, copy, cut, and paste all work.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Fill sample", ButtonVariant::Secondary),
-        button_auto(theme, "Clear fields", ButtonVariant::Secondary),
+        button_auto(theme, "Fill sample", ButtonVariant::Secondary, true),
+        button_auto(theme, "Clear fields", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,
@@ -277,9 +277,9 @@ fn number_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             &format!("{}", catalog.stateful_number.value()),
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Set quantity 0", ButtonVariant::Secondary),
-        button_auto(theme, "Set quantity 2", ButtonVariant::Secondary),
-        button_auto(theme, "Set quantity 9", ButtonVariant::Secondary),
+        button_auto(theme, "Set quantity 0", ButtonVariant::Secondary, true),
+        button_auto(theme, "Set quantity 2", ButtonVariant::Secondary, true),
+        button_auto(theme, "Set quantity 9", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,
@@ -336,6 +336,7 @@ fn select_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             theme,
             "Clear selection",
             ButtonVariant::Secondary,
+            true,
         )]))
         .child(checkbox_auto(
             theme,
@@ -410,7 +411,14 @@ fn combobox_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         ));
     let chips: Vec<El> = labels::STATEFUL_COMBO_OPTIONS
         .iter()
-        .map(|option| button_auto(theme, format!("Choose {option}"), ButtonVariant::Secondary))
+        .map(|option| {
+            button_auto(
+                theme,
+                format!("Choose {option}"),
+                ButtonVariant::Secondary,
+                true,
+            )
+        })
         .collect();
     let playground = stage::chip_row(chips);
     template::page(
@@ -450,9 +458,9 @@ fn color_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
             &format!("{:.0}°", catalog.stateful_color.hue()),
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "0°", ButtonVariant::Secondary),
-        button_auto(theme, "120°", ButtonVariant::Secondary),
-        button_auto(theme, "240°", ButtonVariant::Secondary),
+        button_auto(theme, "0°", ButtonVariant::Secondary, true),
+        button_auto(theme, "120°", ButtonVariant::Secondary, true),
+        button_auto(theme, "240°", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,

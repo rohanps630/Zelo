@@ -142,6 +142,7 @@ mod tests {
             &Theme::dark(),
             "Orientation: Vertical",
             ButtonVariant::Secondary,
+            true,
         );
         assert!(!auto.node().wrap, "button_auto labels must not wrap");
     }
@@ -150,7 +151,7 @@ mod tests {
     fn button_hover_and_press_have_tactile_border_response() {
         let theme = Theme::dark();
         // Declarative path: hover/press borders are set.
-        let auto = button_auto(&theme, "Save", ButtonVariant::Secondary);
+        let auto = button_auto(&theme, "Save", ButtonVariant::Secondary, true);
         let styles = auto.node().interaction_styles.as_deref();
         assert!(
             styles.is_some_and(|s| s

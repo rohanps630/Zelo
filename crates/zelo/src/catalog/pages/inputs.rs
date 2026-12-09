@@ -29,10 +29,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metr
 fn button_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let label = catalog.button_preview_label();
     let variant = BUTTON_VARIANTS[catalog.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
-    let mut preview = button_auto(theme, label.clone(), variant);
-    if catalog.btn_disabled {
-        preview = preview.disabled(true);
-    }
+    let preview = button_auto(theme, label.clone(), variant, !catalog.btn_disabled);
     let preview = row()
         .gap(theme.space_sm)
         .align(AlignItems::Center)
@@ -49,7 +46,7 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let mut chip = button_auto(theme, *name, ButtonVariant::Secondary);
+            let mut chip = button_auto(theme, *name, ButtonVariant::Secondary, true);
             if catalog.btn_variant == index {
                 chip = chip.bg(theme.accent).fg(theme.accent_text);
             }
@@ -185,8 +182,8 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let playground = col()
         .gap(theme.space_sm)
         .child(stage::chip_row(vec![
-            button_auto(theme, "Both on", ButtonVariant::Secondary),
-            button_auto(theme, "Both off", ButtonVariant::Secondary),
+            button_auto(theme, "Both on", ButtonVariant::Secondary, true),
+            button_auto(theme, "Both off", ButtonVariant::Secondary, true),
         ]))
         .child(checkbox_auto(
             theme,
@@ -287,6 +284,7 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             theme,
             "Select Radio C",
             ButtonVariant::Secondary,
+            true,
         )]))
         .child(checkbox_auto(
             theme,
@@ -331,7 +329,10 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             preview_label: "Checkbox".to_owned(),
             playground,
             states,
-            snippet: format!("checkbox(theme, \"Checkbox\", {}, state)", catalog.checked),
+            snippet: format!(
+                "checkbox_auto(theme, \"Checkbox\", {}, true)",
+                catalog.checked
+            ),
             keyboard: &[
                 "Space — toggle the focused checkbox",
                 "Arrows — move within the radio group",

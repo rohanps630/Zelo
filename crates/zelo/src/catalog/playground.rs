@@ -185,14 +185,11 @@ impl Catalog {
     /// The `El` snippet that produces the current Button preview.
     pub(super) fn button_snippet(&self) -> String {
         let variant = BUTTON_VARIANT_NAMES[self.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
-        let mut snippet = format!(
-            "button_auto(theme, \"{}\", ButtonVariant::{variant})",
-            self.button_preview_label()
-        );
-        if self.btn_disabled {
-            snippet.push_str("\n    .disabled(true)");
-        }
-        snippet
+        format!(
+            "button_auto(theme, \"{}\", ButtonVariant::{variant}, {})",
+            self.button_preview_label(),
+            !self.btn_disabled
+        )
     }
 
     /// Steps the worker demo has finished.

@@ -207,9 +207,9 @@ fn progress_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics
         .child(progress(theme, catalog.progress, width))
         .child(stage::prop(theme, "Value", &percent));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Less", ButtonVariant::Secondary),
-        button_auto(theme, "More", ButtonVariant::Secondary),
-        button_auto(theme, "Reset", ButtonVariant::Secondary),
+        button_auto(theme, "Less", ButtonVariant::Secondary, true),
+        button_auto(theme, "More", ButtonVariant::Secondary, true),
+        button_auto(theme, "Reset", ButtonVariant::Secondary, true),
     ]);
     template::page(
         theme,
@@ -350,11 +350,11 @@ fn divider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             "divider(theme)",
         )
     };
-    let mut horizontal = button_auto(theme, "Horizontal", ButtonVariant::Secondary);
+    let mut horizontal = button_auto(theme, "Horizontal", ButtonVariant::Secondary, true);
     if !catalog.divider_vertical {
         horizontal = horizontal.border(theme.border_thick, theme.focus_ring);
     }
-    let mut vertical = button_auto(theme, "Vertical", ButtonVariant::Secondary);
+    let mut vertical = button_auto(theme, "Vertical", ButtonVariant::Secondary, true);
     if catalog.divider_vertical {
         vertical = vertical.border(theme.border_thick, theme.focus_ring);
     }

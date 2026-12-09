@@ -184,13 +184,15 @@ Measured on this machine (Apple silicon, `--release`) with
 | Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
 
 The hover row is the catalog's Button page (~30 nodes). Hover, press, and
-focus transitions are O(1) *repaints* when the app's view never reads
-interaction state: styles declared with `El::hover_bg`/`active_bg`/
-`focus_border_*` (or widgets built on them, like `button_auto`) resolve at
-emission, and the runtime repaints only the nodes whose state changed —
-no `view()`, no reconcile, and layout is skipped when nothing geometric
-changed. Views that call `Cx::state_of`/`hovered_*`/`focused_*` keep the
-full rebuild path. Measured full hover frames (`--release`, 1.0 DPR,
+focus transitions are *repaints, not rebuilds*, for every control the
+view never read interaction state for: styles declared with
+`El::hover_bg`/`active_bg`/`focus_border_*` (or widgets built on them,
+like `button_auto`) resolve at emission, and the runtime repaints only
+the nodes whose state changed — no `view()`, no reconcile, and layout
+is skipped when nothing geometric changed. The fast path is per
+control: a control whose state the view *did* read via
+`Cx::state_of`/`hovered_*`/`focused_*` still rebuilds on its own
+transitions, and nothing else pays for it. Measured full hover frames (`--release`, 1.0 DPR,
 same machine, a column of N buttons):
 
 | Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
@@ -207,8 +209,8 @@ the earlier cold/scroll rows were measured at 1.0 paint scale with mount
 excluded, which understated them — the bench now uses the harness `Agent`
 at the stated DPR and times construction through the first frame.
 
-`zelo check` sweeps all 23 catalog pages at 320, 800, and 1280 px wide, in both themes, at
-1.0/1.5/2.0 DPR (1242 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
+`zelo check` sweeps all 32 catalog pages at 320, 800, and 1280 px wide, in both themes, at
+1.0/1.5/2.0 DPR (1728 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
 reports geometry violations and the AccessKit state each page builds. Headless text always
 uses the bundled Inter font (`zelo-cpu`'s opt-in `bundled-font` feature, enabled by
 `zelo-harness`), so pixels and metrics are identical on every machine and OS — the golden
