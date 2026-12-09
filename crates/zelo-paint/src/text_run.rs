@@ -1,6 +1,6 @@
 //! Declarative text-run description recorded into a [`PaintList`](crate::PaintList).
 
-use zelo_core::{Color, FontWeight, Point, Size, TextAlign, TextSpan};
+use zelo_core::{Color, FontFamily, FontWeight, Point, Size, TextAlign, TextSpan};
 
 /// Declarative description of one text run emitted into a [`PaintList`](crate::PaintList).
 ///
@@ -12,6 +12,7 @@ pub struct TextRunSpec<'a> {
     pub text: &'a str,
     pub font_size: f32,
     pub weight: FontWeight,
+    pub family: FontFamily,
     pub color: Color,
     /// Content box the text is laid out inside (logical pixels).
     pub frame: Size,
@@ -32,6 +33,7 @@ impl<'a> TextRunSpec<'a> {
             text,
             font_size,
             weight: FontWeight::Regular,
+            family: FontFamily::Sans,
             color,
             frame: Size::ZERO,
             wrap: false,
@@ -51,6 +53,12 @@ impl<'a> TextRunSpec<'a> {
     #[must_use]
     pub const fn weight(mut self, weight: FontWeight) -> Self {
         self.weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn family(mut self, family: FontFamily) -> Self {
+        self.family = family;
         self
     }
 

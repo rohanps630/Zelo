@@ -13,7 +13,8 @@ use parley::style::FontWeight as ParleyWeight;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
 use parley::{Alignment, FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
 use zelo_core::{
-    Color, FontWeight, Point, Size, TextAlign, TextHitRequest, TextHitTest, TextMeasure, TextSpan,
+    Color, FontFamily as TextFamily, FontWeight, Point, Size, TextAlign, TextHitRequest,
+    TextHitTest, TextMeasure, TextSpan,
 };
 
 use crate::{DrawContext, SurfaceBuffer};
@@ -26,6 +27,7 @@ pub struct TextDraw<'a> {
     pub text: &'a str,
     pub font_size: f32,
     pub weight: FontWeight,
+    pub family: TextFamily,
     pub color: Color,
     /// Content box in logical pixels (used for alignment and vertical centering).
     pub frame: Size,
@@ -127,6 +129,20 @@ impl TextEngine {
         }
     }
 
+    /// Registers embedded font bytes as the monospace generic family.
+    pub fn register_mono_font_data(&mut self, data: Vec<u8>) {
+        let families: Vec<_> = self
+            .font_cx
+            .collection
+            .register_fonts(parley::fontique::Blob::from(data), None)
+            .iter()
+            .map(|(id, _fonts)| *id)
+            .collect();
+        self.font_cx
+            .collection
+            .set_generic_families(GenericFamily::Monospace, families.iter().copied());
+    }
+
     /// Letter spacing for one type-scale step: headings tighten, captions open.
     #[must_use]
     pub fn tracking(font_size: f32) -> f32 {
@@ -157,16 +173,21 @@ impl TextEngine {
         text: &str,
         font_size: f32,
         weight: FontWeight,
+        family: TextFamily,
         scale: f32,
         max_width: Option<f32>,
         spans: &[TextSpan],
     ) -> parley::Layout<[u8; 4]> {
         let font_size = font_size.max(1.0);
+        let generic = match family {
+            TextFamily::Sans => GenericFamily::SystemUi,
+            TextFamily::Monospace => GenericFamily::Monospace,
+        };
         let mut builder =
             self.layout_cx
                 .ranged_builder(&mut self.font_cx, text, scale.max(1.0), true);
         builder.push_default(StyleProperty::FontFamily(FontFamily::Single(
-            FontFamilyName::Generic(GenericFamily::SystemUi),
+            FontFamilyName::Generic(generic),
         )));
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::FontWeight(ParleyWeight::new(weight.value())));
@@ -233,11 +254,25 @@ impl TextEngine {
         max_width: Option<f32>,
         dpr: f32,
     ) -> Size {
+        self.measure_text_family(text, font_size, weight, TextFamily::Sans, max_width, dpr)
+    }
+
+    /// Shapes `text` at `weight` in `family` and returns its extent.
+    #[must_use]
+    pub fn measure_text_family(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        weight: FontWeight,
+        family: TextFamily,
+        max_width: Option<f32>,
+        dpr: f32,
+    ) -> Size {
         if text.is_empty() {
             return Size::ZERO;
         }
         let scale = dpr.max(1.0);
-        let layout = self.build_layout(text, font_size, weight, scale, max_width, &[]);
+        let layout = self.build_layout(text, font_size, weight, family, scale, max_width, &[]);
         Size::new(layout.width() / scale, layout.height() / scale)
     }
 
@@ -268,6 +303,7 @@ impl TextEngine {
             draw.text,
             draw.font_size,
             draw.weight,
+            draw.family,
             scale,
             break_width,
             draw.spans,
@@ -422,6 +458,7 @@ impl TextHitTest for TextEngine {
             request.text,
             request.font_size,
             request.weight,
+            request.family,
             scale,
             request.max_width,
             &[],
@@ -479,5 +516,17 @@ impl TextMeasure for EngineMeasure<'_> {
     ) -> Size {
         self.engine
             .measure_text_styled(text, font_size, weight, max_width, self.dpr)
+    }
+
+    fn measure_text_family(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        weight: FontWeight,
+        family: TextFamily,
+        max_width: Option<f32>,
+    ) -> Size {
+        self.engine
+            .measure_text_family(text, font_size, weight, family, max_width, self.dpr)
     }
 }

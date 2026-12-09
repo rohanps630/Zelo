@@ -145,6 +145,7 @@ fn run<'a>(origin: Point, text: &'a str, frame: Size, wrap: bool) -> TextDraw<'a
         text,
         font_size: 14.0,
         weight: FontWeight::Regular,
+        family: TextFamily::Sans,
         color: Color::WHITE,
         frame,
         wrap,
@@ -239,4 +240,45 @@ fn unwrapped_centered_text_never_breaks_at_frame_width() {
     assert_eq!(super::break_width(false, 120.0), None);
     assert_eq!(super::break_width(true, 120.0), Some(120.0));
     assert_eq!(super::break_width(true, 0.0), None);
+}
+
+#[test]
+fn monospace_runs_measure_with_equal_advances() {
+    // In a monospace face every glyph advances the same amount, so
+    // narrow and wide characters measure identically per char; in the
+    // sans face they do not. Code blocks rely on the mono property for
+    // column alignment.
+    let mut engine = super::TextEngine::new();
+    let narrow = engine.measure_text_family(
+        "iiiiii",
+        16.0,
+        FontWeight::Regular,
+        zelo_core::FontFamily::Monospace,
+        None,
+        1.0,
+    );
+    let wide = engine.measure_text_family(
+        "WWWWWW",
+        16.0,
+        FontWeight::Regular,
+        zelo_core::FontFamily::Monospace,
+        None,
+        1.0,
+    );
+    assert!(
+        (narrow.width - wide.width).abs() < 0.5,
+        "mono advances match: {narrow:?} vs {wide:?}"
+    );
+    let sans_narrow = engine.measure_text_family(
+        "iiiiii",
+        16.0,
+        FontWeight::Regular,
+        zelo_core::FontFamily::Sans,
+        None,
+        1.0,
+    );
+    assert!(
+        (sans_narrow.width - narrow.width).abs() > 1.0,
+        "sans differs from mono: {sans_narrow:?} vs {narrow:?}"
+    );
 }

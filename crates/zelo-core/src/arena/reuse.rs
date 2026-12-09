@@ -87,6 +87,7 @@ impl Node {
             || self.live != next.live
             || self.interaction_styles != next.interaction_styles
             || self.pointer_events != next.pointer_events
+            || self.font_family != next.font_family
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical
     }

@@ -38,6 +38,9 @@ pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
 /// text shaping/rendering identical on every machine and OS.
 #[cfg(feature = "bundled-font")]
 pub const BUNDLED_SANS: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+/// Embedded IBM Plex Mono (OFL, see `assets/IBMPlexMono-OFL.txt`), registered
+/// as the monospace generic so code renders identically on every OS.
+pub const BUNDLED_MONO: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
 
 /// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`] and [`TextEngine`].
 #[derive(Debug)]
@@ -95,15 +98,16 @@ impl CpuRenderer {
             .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
     }
 
-    /// Registers the bundled Inter font as the sans/generic family, so text
-    /// renders identically everywhere (headless verification, web). Requires
+    /// Registers the bundled Inter font as the sans/generic family and
+    /// IBM Plex Mono as the monospace generic, so text renders
+    /// identically everywhere (headless verification, web). Requires
     /// the `bundled-font` feature; without it this method does not exist and
     /// host system fonts are used.
     #[cfg(feature = "bundled-font")]
     pub fn use_bundled_font(&mut self) {
-        self.resources
-            .text_engine_mut()
-            .register_font_data(BUNDLED_SANS.to_vec());
+        let engine = self.resources.text_engine_mut();
+        engine.register_font_data(BUNDLED_SANS.to_vec());
+        engine.register_mono_font_data(BUNDLED_MONO.to_vec());
     }
 
     /// Capacities of the reused clip and transform stacks.
@@ -322,6 +326,7 @@ impl CpuRenderer {
                     text,
                     font_size,
                     weight,
+                    family,
                     color,
                     frame,
                     wrap,
@@ -336,6 +341,7 @@ impl CpuRenderer {
                         text,
                         font_size,
                         weight,
+                        family,
                         color,
                         frame,
                         wrap,
