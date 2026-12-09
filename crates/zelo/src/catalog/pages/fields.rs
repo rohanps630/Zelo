@@ -1,7 +1,9 @@
 //! Field pages: Slider, TextInput & Textarea, and Select.
 
 use zelo_core::AlignItems;
-use zelo_kit::{El, Theme, card, col, row, select, slider, text};
+use zelo_kit::{
+    El, InteractionState, TextEdit, Theme, card, col, field_with, row, select, slider, text,
+};
 
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
@@ -62,6 +64,34 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         "Click to place the caret, drag to select, double click a word. Option+Arrow jumps by word, \
          Option+Backspace deletes one, and undo, redo, copy, cut, and paste all work.",
     );
+    let demo_email = TextEdit::single_line().with_placeholder("you@example.com");
+    let demo_name = TextEdit::single_line().with_text("ab");
+    let field_demo = card(
+        theme,
+        "Field helper",
+        col()
+            .gap(theme.space_md)
+            .child(field_with(
+                theme,
+                "Email",
+                true,
+                demo_email.view_state(theme, InteractionState::IDLE),
+                Some("We never share your address."),
+                None,
+            ))
+            .child(field_with(
+                theme,
+                "Username",
+                true,
+                demo_name.view_state(theme, InteractionState::IDLE),
+                None,
+                Some("Use at least 3 characters."),
+            ))
+            .child(stage::caption(
+                theme,
+                "field_with composes label + control + helper/error; validators are pure                  functions in zelo-kit (required, min_len, email_basic, ...).",
+            )),
+    );
     stage::page(
         theme,
         PageId::TextFields,
@@ -86,6 +116,7 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                     .fg(theme.text_muted),
                 ),
             ),
+            field_demo,
             help,
         ],
     )

@@ -12,6 +12,7 @@ pub mod color;
 pub mod containers;
 pub mod controls;
 pub mod data;
+pub mod field;
 pub mod menus;
 pub mod stateful;
 pub mod tree;
@@ -31,6 +32,9 @@ pub use controls::{
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,
     split_pane, table,
+};
+pub use field::{
+    FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
 pub use menus::{MenuItem, menu, tooltip};
 pub use stateful::{
