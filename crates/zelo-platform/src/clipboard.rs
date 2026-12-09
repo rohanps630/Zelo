@@ -24,6 +24,7 @@ pub fn primary_modifier() -> Modifiers {
 
 /// Maps a `navigator.platform` string to a primary modifier. Pure so both
 /// branches are testable on any host.
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn primary_for_platform_string(platform: &str) -> Modifiers {
     if platform.contains("Mac") {
         Modifiers::META

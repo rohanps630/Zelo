@@ -227,7 +227,7 @@ pub(super) fn brand_mark(theme: &Theme) -> El {
 
 /// Top-bar search trigger: an input-shaped button that opens the command
 /// palette, with the platform shortcut keycap at its right edge.
-pub(super) fn search_trigger(theme: &Theme, window_w: f32) -> El {
+pub(super) fn search_trigger(theme: &Theme, window_w: f32, mac_primary: bool) -> El {
     let width = (window_w * 0.3).clamp(180.0, 320.0);
     row()
         .role(SemanticRole::Button)
@@ -256,7 +256,7 @@ pub(super) fn search_trigger(theme: &Theme, window_w: f32) -> El {
                 .flex_shrink(1.0)
                 .min_w(0.0),
         )
-        .child(keycap(theme, &shortcut_hint()))
+        .child(keycap(theme, &shortcut_hint(mac_primary)))
 }
 
 /// Keycap pill hinting the keyboard shortcut that focuses the filter.
@@ -279,8 +279,8 @@ pub(super) fn keycap(theme: &Theme, hint: &str) -> El {
 }
 
 /// The platform's shortcut for focusing the sidebar filter.
-pub(super) fn shortcut_hint() -> String {
-    super::platform::shortcut_hint("K")
+pub(super) fn shortcut_hint(mac_primary: bool) -> String {
+    super::platform::shortcut_hint("K", mac_primary)
 }
 
 #[cfg(test)]

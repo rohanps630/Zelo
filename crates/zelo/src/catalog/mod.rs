@@ -114,6 +114,9 @@ enum Drag {
 #[derive(Debug)]
 pub struct Catalog {
     dark: bool,
+    /// Runtime-resolved primary modifier (Cmd vs Ctrl), set from the
+    /// keymap in `init` before the first view; labels read it.
+    mac_primary: bool,
     page: PageId,
     filter: TextEdit,
     sidebar_open: bool,
@@ -226,6 +229,7 @@ impl Catalog {
         list.set_viewport_height(LIST_VIEW_H);
         Self {
             dark,
+            mac_primary: platform::is_mac_primary(),
             page,
             filter: TextEdit::single_line().with_placeholder(labels::FILTER),
             sidebar_open: false,
@@ -409,6 +413,7 @@ impl Default for Catalog {
 
 impl App for Catalog {
     fn init(&mut self, cx: &mut Cx<'_>) {
+        self.mac_primary = cx.keymap.primary().meta;
         cx.keymap
             .bind(None, KeyChord::primary(Key::Character('k')), FOCUS_SEARCH);
         cx.keymap
