@@ -192,6 +192,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // no-op otherwise), so a frontend that enables the feature gets
         // identical shaping on every OS before the first view mounts.
         runtime.renderer.use_bundled_font();
+        // Runtime-detected primary modifier (Cmd in a Mac browser, where
+        // the compile-time const says Ctrl) must land before init binds
+        // any primary() shortcuts.
+        runtime
+            .keymap
+            .set_primary(zelo_platform::primary_modifier());
         // Startup work runs once before the first view mounts so keybindings
         // initialized here are visible on frame 1.
         runtime.with_cx(|app, cx| app.init(cx));
