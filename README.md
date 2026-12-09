@@ -49,7 +49,7 @@ cargo run -p zelo-cli -- check --png-dir /tmp/zelo-png
 are opt-in, so a consumer never links demo or verification code:
 
 ```toml
-zelo = { version = "0.6.0", features = ["catalog", "harness"] }
+zelo = { version = "0.7.0", features = ["catalog", "harness"] }
 ```
 
 ## A minimal app

@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-Post-release brutal-audit fixes across the 0.3.x–0.6.0 work:
+- `zelo-gpu`: direct swapchain present for `run_gpu` — one shared
+  surface-compatible device, GPU-side blit to the swapchain, zero per-frame
+  CPU readback/staging. Swapchain formats negotiated RGBA-first then BGRA
+  (non-sRGB preferred; sRGB via in-shader decode). Headless mirror readback
+  unchanged for `RenderBackend::surface()`/parity tests.
+- `zelo-kit`: composable form fields — `field`/`field_with` (label + control
+  + helper/error) with pure validators (`required`, `min_len`, `max_len`,
+  `email_basic`, `first_error`); catalog gains the demo on the TextFields page.
+- Post-release brutal-audit fixes across the 0.3.x–0.6.0 work:
 
 - Activation now runs exactly one reducer (`on_action` for `.action(..)`
   nodes, `Activate` otherwise) instead of double-dispatching; the runtime's
