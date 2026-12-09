@@ -31,22 +31,18 @@ pub struct Cx<'a> {
     pub wakeup: WakeupSender,
     /// Renderer-owned text hit tester, or [`None`] when the runtime has none.
     pub text: Option<&'a mut dyn TextHitTest>,
-    /// Label of the element that held keyboard focus when this frame started.
-    ///
-    /// Views use it to draw focus rings without tracking focus themselves.
-    pub focused_label: Option<String>,
-    /// Stable key of the element that held keyboard focus this frame.
-    pub focused_key: Option<NodeKey>,
-    /// Label of the interactive control under the pointer (runtime-owned).
-    pub hovered_label: Option<String>,
-    /// Stable key of the interactive control under the pointer.
-    pub hovered_key: Option<NodeKey>,
-    /// Label of the interactive control the pointer pressed (runtime-owned).
-    pub pressed_label: Option<String>,
-    /// Stable key of the interactive control the pointer pressed.
-    pub pressed_key: Option<NodeKey>,
-    /// Click count of the current press: `2` is a double click.
-    pub clicks: u32,
+    /// Snapshot fields are read through the tracked accessors below
+    /// (`focused_label()`, `hovered_key()`, …): reading any of them (or
+    /// `state_of*`/`is_*`) marks this view as interaction-reading, which
+    /// opts the app out of the O(1) hover/focus paint fast path.
+    pub(super) focused_label: Option<String>,
+    pub(super) focused_key: Option<NodeKey>,
+    pub(super) hovered_label: Option<String>,
+    pub(super) hovered_key: Option<NodeKey>,
+    pub(super) pressed_label: Option<String>,
+    pub(super) pressed_key: Option<NodeKey>,
+    pub(super) clicks: u32,
+    pub(super) interaction_read: &'a std::cell::Cell<bool>,
     /// Deferred message queue; apps schedule through [`Cx::after`].
     pub(super) timers: &'a mut TimerQueue,
     /// Runtime motion registry; reduced-motion is toggled through [`Cx::set_reduced_motion`].
@@ -139,6 +135,59 @@ impl Cx<'_> {
         Rect::new(0.0, 0.0, self.viewport.width, self.viewport.height)
     }
 
+    fn mark_interaction_read(&self) {
+        self.interaction_read.set(true);
+    }
+
+    /// Label of the element that held keyboard focus at frame start.
+    #[must_use]
+    pub fn focused_label(&self) -> Option<String> {
+        self.mark_interaction_read();
+        self.focused_label.clone()
+    }
+
+    /// Stable key of the element that held keyboard focus at frame start.
+    #[must_use]
+    pub fn focused_key(&self) -> Option<NodeKey> {
+        self.mark_interaction_read();
+        self.focused_key
+    }
+
+    /// Label of the interactive control under the pointer.
+    #[must_use]
+    pub fn hovered_label(&self) -> Option<String> {
+        self.mark_interaction_read();
+        self.hovered_label.clone()
+    }
+
+    /// Stable key of the interactive control under the pointer.
+    #[must_use]
+    pub fn hovered_key(&self) -> Option<NodeKey> {
+        self.mark_interaction_read();
+        self.hovered_key
+    }
+
+    /// Label of the interactive control under the pointer press.
+    #[must_use]
+    pub fn pressed_label(&self) -> Option<String> {
+        self.mark_interaction_read();
+        self.pressed_label.clone()
+    }
+
+    /// Stable key of the interactive control under the pointer press.
+    #[must_use]
+    pub fn pressed_key(&self) -> Option<NodeKey> {
+        self.mark_interaction_read();
+        self.pressed_key
+    }
+
+    /// Click count of the current press: `2` is a double click.
+    #[must_use]
+    pub fn clicks(&self) -> u32 {
+        self.mark_interaction_read();
+        self.clicks
+    }
+
     /// Hover, press, and focus state of the control labelled `label`.
     ///
     /// One call replaces the per-app `ControlStates` struct every catalog-style
@@ -146,6 +195,7 @@ impl Cx<'_> {
     /// render from.
     #[must_use]
     pub fn state_of(&self, label: &str) -> InteractionState {
+        self.mark_interaction_read();
         let mut state = InteractionState::IDLE;
         if self.hovered_label.as_deref() == Some(label) {
             state = state.hover();
@@ -166,6 +216,7 @@ impl Cx<'_> {
     /// changes the other.
     #[must_use]
     pub fn state_of_key(&self, key: NodeKey) -> InteractionState {
+        self.mark_interaction_read();
         let mut state = InteractionState::IDLE;
         if self.hovered_key == Some(key) {
             state = state.hover();
@@ -227,6 +278,10 @@ impl Cx<'_> {
     /// This is the app-side half of Tab traversal: the runtime moves focus,
     /// the app's own scroll state follows here during `view`.
     pub fn scroll_focused_into_view(&self, state: &mut ScrollState, view: Rect) -> bool {
+        // Reads the focused node directly from the arena, bypassing the
+        // tracked accessors — mark explicitly so focus-following views keep
+        // rebuilding on Tab instead of taking the paint-only fast path.
+        self.mark_interaction_read();
         let Some(focused) = self.arena.focused() else {
             return false;
         };

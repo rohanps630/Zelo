@@ -5,19 +5,16 @@ type ClockInstant = std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 type ClockInstant = web_time::Instant;
 
-use zelo_core::{
-    ActionId, Arena, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Point, SemanticRole,
-    Size, hit_interactive_key,
-};
+use zelo_core::{Arena, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Size};
 use zelo_cpu::{CpuRenderer, EngineMeasure, RenderBackend};
-use zelo_paint::{DirtyRegions, PaintArena, emit_arena};
+use zelo_paint::{DirtyRegions, PaintArena, emit_arena_with_interaction};
 use zelo_platform::{Clipboard, CursorIcon};
 
-use super::interaction::{Interaction, cursor_at};
+use super::interaction::Interaction;
 use super::reconcile::{ReconcileStats, reconcile};
 use super::timers::TimerQueue;
 use super::wakeup::WakeupQueue;
-use super::{App, AppEvent, Cx, Update, WakeupSender};
+use super::{App, Update, WakeupSender};
 
 /// Longest step the frame loop simulates, so a stall never teleports an animation.
 const MAX_DT: f32 = 1.0 / 30.0;
@@ -29,25 +26,25 @@ pub const RESUME_DT: f32 = 1.0 / 120.0;
 /// The runtime drives the strict three-phase loop for you: input mutations run in
 /// `InputMutation`, layout flushes in `LayoutFlush`, and paint is strictly
 /// read-only. It also owns pointer interaction, so hover, press, and focus come
-/// from [`Cx::state_of`] instead of per-app bookkeeping.
+/// from `Cx::state_of` instead of per-app bookkeeping.
 pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
-    app: A,
+    pub(super) app: A,
     pub(super) arena: Arena,
     pub(super) keymap: Keymap,
     pub(super) motion: MotionRegistry,
     layout: zelo_core::LayoutEngine,
     paint: PaintArena,
-    renderer: R,
-    clipboard: Clipboard,
+    pub(super) renderer: R,
+    pub(super) clipboard: Clipboard,
     pub(super) cursor_icon: CursorIcon,
     pub(super) wakeups: WakeupQueue,
     pub(super) timers: TimerQueue,
-    viewport: Size,
-    scale_factor: f32,
-    root: Option<NodeId>,
+    pub(super) viewport: Size,
+    pub(super) scale_factor: f32,
+    pub(super) root: Option<NodeId>,
     root_key: Option<NodeKey>,
     last_stats: ReconcileStats,
-    interaction: Interaction,
+    pub(super) interaction: Interaction,
     pub(super) last_tick: Option<ClockInstant>,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
@@ -57,6 +54,15 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_dirty: DirtyRegions,
     last_commands: usize,
     pub(super) last_error: Option<String>,
+    /// Set by `Cx` accessors while a view runs; captured into
+    /// `view_reads_interaction` after each rebuild. When false, hover/press/
+    /// focus transitions skip `view`+reconcile and only repaint the affected
+    /// nodes (declarative interaction styles resolve at emission).
+    pub(super) interaction_read: std::cell::Cell<bool>,
+    pub(super) view_reads_interaction: bool,
+    /// `(viewport, scale, layout_epoch)` of the last completed layout, for
+    /// skipping Phase 2 when nothing that could change geometry did.
+    last_layout: Option<(Size, f32, u64)>,
 }
 
 impl<A: App, R: RenderBackend> std::fmt::Debug for Runtime<A, R> {
@@ -117,6 +123,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_dirty: DirtyRegions::new(),
             last_commands: 0,
             last_error: None,
+            interaction_read: std::cell::Cell::new(false),
+            view_reads_interaction: false,
+            last_layout: None,
         };
         // Startup work runs once before the first view mounts so keybindings
         // initialized here are visible on frame 1.
@@ -277,7 +286,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub fn rebuild(&mut self) {
         // Focus and motion follow the same keyed element across the rebuild.
         let focused_key = self.focused_key();
+        self.interaction_read.set(false);
         let el = self.with_cx(|app, cx| app.view(cx));
+        self.view_reads_interaction = self.interaction_read.get();
         let plan = el.into_plan();
         self.root_key = Some(plan.key);
 
@@ -374,20 +385,28 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if self.needs_rebuild {
             self.rebuild();
         }
-        // Phase 2 — layout flush.
+        // Phase 2 — layout flush. Skipped entirely when viewport, scale and
+        // the arena layout epoch are all unchanged since the last compute:
+        // nothing that could move a node did (font registration happens
+        // before the first frame in every supported frontend).
         self.enter_phase(FramePhase::LayoutFlush);
         if let Some(root) = self.root {
-            let mut measure = EngineMeasure::new(
-                self.renderer.resources().text_engine_mut(),
-                self.scale_factor,
-            );
-            let laid_out = self.layout.compute_with_measure(
-                &mut self.arena,
-                root,
-                self.viewport,
-                &mut measure,
-            );
-            let _ = self.note("layout", laid_out);
+            let epoch = self.arena.layout_epoch();
+            let fresh = self.last_layout == Some((self.viewport, self.scale_factor, epoch));
+            if !fresh {
+                let mut measure = EngineMeasure::new(
+                    self.renderer.resources().text_engine_mut(),
+                    self.scale_factor,
+                );
+                let laid_out = self.layout.compute_with_measure(
+                    &mut self.arena,
+                    root,
+                    self.viewport,
+                    &mut measure,
+                );
+                let _ = self.note("layout", laid_out);
+                self.last_layout = Some((self.viewport, self.scale_factor, epoch));
+            }
         }
 
         // Phase 3 — strictly read-only paint emission.
@@ -414,7 +433,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         } else {
             let mut list = self.paint.begin_frame(self.scale_factor);
             if let Some(root) = self.root {
-                emit_arena(&self.arena, root, &mut list, &mut self.last_dirty);
+                let hovered = self.interaction.hovered().map(|target| target.node);
+                let pressed = self.interaction.pressed().map(|target| target.node);
+                emit_arena_with_interaction(
+                    &self.arena,
+                    root,
+                    &mut list,
+                    &mut self.last_dirty,
+                    hovered,
+                    pressed,
+                );
                 self.last_dirty.coalesce();
             }
             if !self.surface_valid || !self.last_dirty.is_empty() {
@@ -440,98 +468,5 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let cleared = self.arena.clear_all_dirty();
         let _ = self.note("clear_all_dirty", cleared);
         self.needs_redraw = was_animating || self.motion.is_active() || app_animating;
-    }
-
-    /// Folds a pointer or focus event into the runtime-owned interaction state.
-    ///
-    /// Returns `true` when the hover or press snapshot changed, so the app is
-    /// rebuilt exactly when a control's state actually differs instead of on
-    /// every pixel of pointer movement.
-    fn sync_interaction(&mut self, event: &AppEvent) -> bool {
-        self.interaction.sync(&self.arena, event)
-    }
-
-    pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
-        let release_target = match event {
-            AppEvent::PointerUp { position, .. } => self
-                .interaction
-                .pressed()
-                .map(|target| (target.key, position)),
-            _ => None,
-        };
-        let changed = self.sync_interaction(&event);
-        let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
-        if let Some((pressed_key, position)) = release_target
-            && let Some((key, node)) = hit_interactive_key(&self.arena, position)
-            && key == pressed_key
-            && let Some(target) = self.arena.get(node)
-            && !matches!(
-                target.role,
-                SemanticRole::TextInput | SemanticRole::Slider | SemanticRole::Dialog
-            )
-        {
-            let label = target.label.clone();
-            let act = self.activate_with_action(node, key, label);
-            if act {
-                update = Update::Rebuild;
-            }
-        }
-        if changed { Update::Rebuild } else { update }
-    }
-
-    /// Dispatches an event and schedules the resulting rebuild.
-    #[cfg(any(test, feature = "harness"))]
-    pub(crate) fn send(&mut self, event: AppEvent) -> bool {
-        let update = self.dispatch(event);
-        self.apply(update)
-    }
-
-    pub(crate) fn dispatch_action(&mut self, action: ActionId) -> Update {
-        self.with_cx(|app, cx| app.on_action(action, cx))
-    }
-
-    /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
-    pub(super) fn with_cx<Out>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> Out) -> Out {
-        let focused_label = self.focused_label();
-        let focused_key = self.focused_key();
-        let wakeup = self.wakeups.sender();
-        let (text, images, paths) = self.renderer.resources().split_mut();
-        let mut cx = Cx {
-            arena: &mut self.arena,
-            keymap: &mut self.keymap,
-            clipboard: &mut self.clipboard,
-            images,
-            paths,
-            wakeup,
-            text: Some(text),
-            focused_label,
-            focused_key,
-            hovered_label: self.interaction.hovered_label().map(str::to_owned),
-            hovered_key: self.interaction.hovered().map(|target| target.key),
-            pressed_label: self.interaction.pressed_label().map(str::to_owned),
-            pressed_key: self.interaction.pressed().map(|target| target.key),
-            clicks: self.interaction.clicks(),
-            timers: &mut self.timers,
-            motion: &mut self.motion,
-            viewport: self.viewport,
-            scale_factor: self.scale_factor,
-        };
-        f(&mut self.app, &mut cx)
-    }
-
-    pub(super) fn update_cursor(&mut self, position: Point) {
-        self.cursor_icon = match self.root {
-            Some(root) => cursor_at(&self.arena, root, position),
-            None => CursorIcon::Default,
-        };
-    }
-
-    pub(crate) fn apply(&mut self, update: Update) -> bool {
-        if update == Update::Rebuild {
-            self.needs_rebuild = true;
-            self.needs_redraw = true;
-            return true;
-        }
-        false
     }
 }

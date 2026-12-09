@@ -39,6 +39,39 @@ pub enum SemanticRole {
     ComboBox,
 }
 
+/// Declarative paint overrides for interaction states, resolved at emission
+/// against the arena's current hovered/pressed/focused node — so a hover or
+/// focus transition repaints two nodes instead of rebuilding the whole view.
+/// Every slot is optional; unset slots fall back to the node's base paint and
+/// then to less-specific states (active > hover > focus > base, per property).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct InteractionStyles {
+    /// Fill while hovered.
+    pub hover_bg: Option<crate::geometry::Color>,
+    /// Text/icon colour while hovered.
+    pub hover_fg: Option<crate::geometry::Color>,
+    /// Border width while hovered.
+    pub hover_border_width: Option<f32>,
+    /// Border colour while hovered.
+    pub hover_border_color: Option<crate::geometry::Color>,
+    /// Fill while pressed (pointer down on the node).
+    pub active_bg: Option<crate::geometry::Color>,
+    /// Text/icon colour while pressed.
+    pub active_fg: Option<crate::geometry::Color>,
+    /// Border width while pressed.
+    pub active_border_width: Option<f32>,
+    /// Border colour while pressed.
+    pub active_border_color: Option<crate::geometry::Color>,
+    /// Fill while keyboard-focused.
+    pub focus_bg: Option<crate::geometry::Color>,
+    /// Text/icon colour while keyboard-focused.
+    pub focus_fg: Option<crate::geometry::Color>,
+    /// Border width while keyboard-focused (the classic focus ring).
+    pub focus_border_width: Option<f32>,
+    /// Border colour while keyboard-focused.
+    pub focus_border_color: Option<crate::geometry::Color>,
+}
+
 /// Live-region politeness for transient/status content: assistive technology
 /// announces changes to the node's text without moving focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

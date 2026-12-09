@@ -100,6 +100,7 @@ fn every_prelude_name_resolves() {
     let _ = badge;
     let _: fn(String) -> El = button;
     let _: fn(&Theme, String, ButtonVariant, InteractionState) -> El = button_styled;
+    let _: fn(&Theme, String, ButtonVariant) -> El = button_auto;
     let _ = card;
     let _ = checkbox;
     let _ = col;

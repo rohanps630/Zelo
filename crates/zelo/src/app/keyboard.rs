@@ -128,9 +128,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
     /// Moves focus by one Tab stop, trapping it inside an open dialog.
     fn traverse_focus(&mut self, reverse: bool) -> bool {
+        let before = self.arena.focused();
         let moved = traverse(&mut self.arena, reverse);
         if moved {
-            self.needs_rebuild = true;
+            // O(1) focus fast path for views that never read interaction
+            // state: repaint the old and new focus holders only.
+            if self.view_reads_interaction {
+                self.needs_rebuild = true;
+            } else {
+                self.mark_interaction_paint(None, None, None, None, before, self.arena.focused());
+            }
             self.needs_redraw = true;
             // Scrolling the focused control into view is the app-owned
             // ScrollState's job (see `Cx::scroll_focused_into_view`): the

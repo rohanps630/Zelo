@@ -21,7 +21,7 @@ pub(super) enum Field {
 impl Catalog {
     /// Field holding keyboard focus, if any.
     pub(super) fn focused_field(&self, cx: &Cx<'_>) -> Option<Field> {
-        match cx.focused_label.as_deref()? {
+        match cx.focused_label().as_deref()? {
             labels::FILTER => Some(Field::Filter),
             labels::INPUT => Some(Field::Name),
             labels::AREA => Some(Field::Notes),

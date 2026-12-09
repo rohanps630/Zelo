@@ -2,7 +2,7 @@
 
 pub mod access;
 mod emit;
-pub use emit::{emit_arena, emit_arena_regions};
+pub use emit::{emit_arena, emit_arena_regions, emit_arena_with_interaction};
 mod text_run;
 
 pub use text_run::TextRunSpec;

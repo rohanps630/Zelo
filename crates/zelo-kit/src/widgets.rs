@@ -27,7 +27,8 @@ pub use containers::{
     select_menu, tabs, toast, toast_styled,
 };
 pub use controls::{
-    ButtonVariant, badge, button_styled, checkbox, progress, radio, slider, switch, toggle,
+    ButtonVariant, badge, button_auto, button_styled, checkbox, progress, radio, slider, switch,
+    toggle,
 };
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,

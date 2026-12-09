@@ -55,7 +55,7 @@ impl Catalog {
             return rebuild_if(self.toggle_menu_overlay(
                 self.select_open,
                 (!self.select_open).then_some(OverlayKind::Menu),
-                cx.focused_key,
+                cx.focused_key(),
                 &mut *cx.arena,
             ));
         }
@@ -141,7 +141,7 @@ impl Catalog {
             }
             labels::OPEN_DIALOG => {
                 self.dialog_open = true;
-                if let Some(trigger) = cx.focused_key {
+                if let Some(trigger) = cx.focused_key() {
                     self.overlays.open_dialog_for(trigger);
                 } else {
                     self.overlays.open_dialog();
@@ -167,7 +167,7 @@ impl Catalog {
                 return rebuild_if(self.toggle_menu_overlay(
                     self.menu_open,
                     (!self.menu_open).then_some(OverlayKind::Menu),
-                    cx.focused_key,
+                    cx.focused_key(),
                     &mut *cx.arena,
                 ));
             }
@@ -273,11 +273,11 @@ impl Catalog {
     /// rightly reports as an off-screen focus. It runs only when the focused key
     /// changes, so wheel scrolling never fights the pointer.
     pub(super) fn ensure_focus_visible(&mut self, cx: &Cx<'_>) {
-        if cx.focused_key == self.last_focus {
+        if cx.focused_key() == self.last_focus {
             return;
         }
-        self.last_focus = cx.focused_key;
-        let Some(key) = cx.focused_key else {
+        self.last_focus = cx.focused_key();
+        let Some(key) = cx.focused_key() else {
             return;
         };
         let Some(bounds) = cx

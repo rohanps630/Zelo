@@ -134,6 +134,62 @@ pub fn button_styled(
     el
 }
 
+/// State-free button: hover/press/focus paint through declarative interaction
+/// styles resolved at emission, so transitions repaint this node only —
+/// no `view()` rebuild — provided the app's view never reads interaction
+/// state (see `Cx::state_of`). Matches `button_styled`'s palette exactly.
+#[must_use]
+pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVariant) -> El {
+    let (rest, hover, active, rest_fg) = match variant {
+        ButtonVariant::Primary => (
+            theme.accent,
+            theme.accent_hover,
+            theme.accent_active,
+            theme.accent_text,
+        ),
+        ButtonVariant::Secondary => (
+            theme.surface,
+            theme.surface_hover,
+            theme.surface_active,
+            theme.text,
+        ),
+        ButtonVariant::Ghost => (
+            Color::TRANSPARENT,
+            theme.surface_hover,
+            theme.surface_active,
+            theme.text_secondary,
+        ),
+    };
+    let live_fg = if matches!(variant, ButtonVariant::Ghost) {
+        theme.text
+    } else {
+        rest_fg
+    };
+    let ring = if matches!(variant, ButtonVariant::Primary) {
+        theme.accent_text
+    } else {
+        theme.focus_ring
+    };
+    let mut el = crate::button(label)
+        .px(theme.space_lg, theme.space_sm)
+        .h(theme.control_h)
+        .bg(rest)
+        .fg(rest_fg)
+        .hover_bg(hover)
+        .hover_fg(live_fg)
+        .active_bg(active)
+        .active_fg(live_fg)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(ring)
+        .font_size(theme.font_md)
+        .font_weight(FontWeight::Medium)
+        .radius(theme.radius_sm);
+    if matches!(variant, ButtonVariant::Secondary) {
+        el = el.border(theme.border_hairline, theme.border);
+    }
+    el
+}
+
 /// Pill toggle used as an on/off switch chip.
 #[must_use]
 pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> El {

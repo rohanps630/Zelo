@@ -183,12 +183,18 @@ Measured on this machine (Apple silicon, `--release`) with
 | 100k-row virtual list scroll frame | 1.0 ms, 41 mounted nodes |
 | Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
 
-The hover row is the catalog's Button page (~30 nodes). Any hover, press, or
-focus change re-runs `App::view` for the whole app and reconciles it, so that
-cost grows with the view. A probe of N keyed buttons (`--release`, 2.0 DPR,
-same machine) measured a full hover frame (rebuild + layout + paint) of
-0.35 ms at 100 nodes, 4.1 ms at 1,000, 18.8 ms at 4,000, and 48 ms at 10,000.
-Keep hot views to a few thousand nodes, or virtualize them.
+The hover row is the catalog's Button page (~30 nodes). Hover, press, and
+focus transitions are O(1) *repaints* when the app's view never reads
+interaction state: styles declared with `El::hover_bg`/`active_bg`/
+`focus_border_*` (or widgets built on them, like `button_auto`) resolve at
+emission, and the runtime repaints only the nodes whose state changed —
+no `view()`, no reconcile, and layout is skipped when nothing geometric
+changed. Views that call `Cx::state_of`/`hovered_*`/`focused_*` keep the
+full rebuild path. Measured full hover frames (`--release`, 1.0 DPR,
+same machine, declarative rows): 0.014 ms at 100 nodes, 0.066 ms at 1,000,
+0.24 ms at 4,000, and 0.61 ms at 10,000 — the remaining growth is the
+unavoidable tree walk/hit-test, not rebuilds (the rebuild path measured
+18.8 ms at 4,000 nodes).
 
 These measure the headless surface path (render, not window presentation):
 the earlier cold/scroll rows were measured at 1.0 paint scale with mount

@@ -50,7 +50,7 @@ impl Catalog {
         let Some((_, node)) = cx.hit_key(position) else {
             let closed = self.select_open || self.menu_open;
             self.close_transient(&mut *cx.arena);
-            let had_focus = cx.focused_label.is_some();
+            let had_focus = cx.focused_label().is_some();
             cx.focus_node(None);
             return rebuild_if(closed || had_focus);
         };
@@ -72,7 +72,7 @@ impl Catalog {
         match role {
             SemanticRole::TextInput => {
                 let index = cx.hit_test_text(node, position);
-                let clicks = cx.clicks;
+                let clicks = cx.clicks();
                 if let Some(index) = index {
                     match label.as_str() {
                         labels::FILTER => self.filter.pointer_down(index, clicks),
@@ -310,7 +310,7 @@ impl Catalog {
         if self.focused_field(cx).is_some() {
             return self.type_into_focus(&AppEvent::KeyDown { key }, cx);
         }
-        let Some(label) = cx.focused_label.clone() else {
+        let Some(label) = cx.focused_label().clone() else {
             return Update::None;
         };
         let Some(index) = label

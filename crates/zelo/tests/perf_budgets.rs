@@ -369,3 +369,142 @@ fn the_frame_loop_passes_measured_time_to_the_app() {
         "steps never exceed wall time: {simulated:.4} vs {wall:.4}"
     );
 }
+
+/// A grid whose rows paint hover purely from declarative interaction styles:
+/// the view never reads interaction state, so hover/press/focus transitions
+/// must repaint the affected rows only — zero rebuilds at any scale.
+struct HoverGrid {
+    count: usize,
+    views: u32,
+}
+
+impl App for HoverGrid {
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        self.views = self.views.saturating_add(1);
+        col().children((0..self.count).map(|index| {
+            button(format!("Row {index}"))
+                .h(20.0)
+                .bg(Color::rgb(30, 32, 38))
+                .hover_bg(Color::rgb(52, 58, 70))
+                .focus_bg(Color::rgb(52, 58, 70))
+                .focus_border_width(2.0)
+                .focus_border_color(Color::rgb(110, 168, 254))
+        }))
+    }
+
+    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        Update::None
+    }
+}
+
+fn row_center(index: usize) -> Point {
+    Point::new(20.0, index as f32 * 20.0 + 10.0)
+}
+
+#[test]
+fn hover_transitions_skip_rebuilds_at_every_scale() -> Result<(), Box<dyn std::error::Error>> {
+    for count in [100_usize, 1_000, 4_000, 10_000] {
+        let mut agent = Agent::new(
+            Runtime::new(HoverGrid { count, views: 0 }, Size::new(400.0, 800.0)),
+            1.0,
+        );
+        agent.wait_until_quiescent(8)?;
+        let settled_views = agent.target().app().views;
+
+        // Hover in: exactly the entered row repaints, no rebuild.
+        agent.target_mut().pointer_move(row_center(5));
+        assert!(agent.frame(), "hover-in repaints the row");
+        assert_eq!(
+            agent.target().app().views,
+            settled_views,
+            "{count} nodes: hover-in must not rebuild the view"
+        );
+        assert!(
+            agent.target().last_dirty().as_slice().len() <= 1,
+            "{count} nodes: hover-in dirties one region, got {:?}",
+            agent.target().last_dirty().as_slice()
+        );
+
+        // Hover across: old + new rows only, still no rebuild.
+        agent.target_mut().pointer_move(row_center(6));
+        assert!(agent.frame(), "hover-across repaints both rows");
+        assert_eq!(
+            agent.target().app().views,
+            settled_views,
+            "{count} nodes: hover-across must not rebuild the view"
+        );
+        assert!(
+            agent.target().last_dirty().as_slice().len() <= 2,
+            "{count} nodes: hover-across dirties at most two regions"
+        );
+
+        // Timed alternating hovers (steady-state cost per transition).
+        let samples = 20_u32;
+        let start = Instant::now();
+        for step in 0..samples {
+            let row = if step % 2 == 0 { 5 } else { 6 };
+            agent.target_mut().pointer_move(row_center(row));
+            let _ = agent.frame();
+        }
+        let per_frame = start.elapsed() / samples;
+        println!(
+            "hover_scale count={count} per_frame_ms={:.3}",
+            per_frame.as_secs_f64() * 1.0e3
+        );
+        assert_eq!(
+            agent.target().app().views,
+            settled_views,
+            "{count} nodes: no hover ever rebuilt the view"
+        );
+        let budget = if cfg!(debug_assertions) {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_micros(16_600)
+        };
+        assert!(
+            per_frame <= budget,
+            "{count} nodes: hover frame {per_frame:?} exceeds {budget:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A view that *does* read interaction state keeps the full rebuild path.
+struct StateReader {
+    views: u32,
+}
+
+impl App for StateReader {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        self.views = self.views.saturating_add(1);
+        let state = cx.state_of("Only");
+        let bg = if state.is_hovered() {
+            Color::rgb(52, 58, 70)
+        } else {
+            Color::rgb(30, 32, 38)
+        };
+        col().child(button("Only").h(20.0).bg(bg))
+    }
+
+    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        Update::None
+    }
+}
+
+#[test]
+fn views_that_read_interaction_state_still_rebuild_on_hover()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = Agent::new(
+        Runtime::new(StateReader { views: 0 }, Size::new(400.0, 200.0)),
+        1.0,
+    );
+    agent.wait_until_quiescent(8)?;
+    let settled = agent.target().app().views;
+    agent.target_mut().pointer_move(Point::new(20.0, 10.0));
+    assert!(agent.frame(), "hover repaints through the rebuild path");
+    assert!(
+        agent.target().app().views > settled,
+        "state-reading views rebuild on hover (backwards compatibility)"
+    );
+    Ok(())
+}

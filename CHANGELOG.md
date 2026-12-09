@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Hover/press/focus transitions no longer rebuild the view for apps that
+  never read interaction state: declarative `El::hover_bg`/`active_bg`/
+  `focus_border_*` styles (boxed `InteractionStyles` on `Node`) resolve at
+  paint emission, `Cx` tracks whether the last `view()` read dynamic state,
+  and the runtime repaints only affected nodes (`PAINT` dirty) — 0.24 ms at
+  4,000 nodes vs 18.8 ms before. Phase 2 layout is also skipped when
+  viewport/scale/layout-epoch are unchanged. `button_auto` is the state-free
+  button built on this; the tracked `Cx` snapshots are now methods
+  (`focused_label()`, `hovered_key()`, `clicks()`, …).
 - Removed the unused reactive layer (`Entity`, `EntityId`, `EntityStore`,
   `SubscriptionId`, arena scoped subscriptions, `Cx::entities`): Zelo is a
   retained-tree Elm-style engine and now says so everywhere; app state lives

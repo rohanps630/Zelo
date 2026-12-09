@@ -11,7 +11,7 @@ use crate::layout::LayoutStyle;
 use crate::text::{FontWeight, TextAlign};
 
 pub use crate::geometry::IconKind;
-pub use crate::semantic::{Live, NumericValue, SemanticRole};
+pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
 mod reuse;
 
@@ -87,6 +87,9 @@ pub struct Node {
     pub description: Option<String>,
     /// Live-region politeness for status content (`None` = not a live region).
     pub live: Option<Live>,
+    /// Declarative hover/active/focus paint overrides, resolved at emission
+    /// (boxed so plain nodes pay only a pointer).
+    pub interaction_styles: Option<Box<InteractionStyles>>,
     /// Declarative action dispatched to `App::on_action` when this node activates.
     pub action: Option<ActionId>,
     pub label: Option<String>,
@@ -147,6 +150,7 @@ impl Default for Node {
             required: false,
             description: None,
             live: None,
+            interaction_styles: None,
             action: None,
             label: None,
             text: None,

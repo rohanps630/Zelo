@@ -13,7 +13,10 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
-use super::AppEvent;
+use zelo_core::{ActionId, DirtyFlags};
+use zelo_cpu::RenderBackend;
+
+use super::{App, AppEvent, Cx, Runtime, Update};
 
 /// Presses inside this distance of the previous one count as repeated clicks.
 pub(super) const CLICK_SLOP: f32 = 4.0;
@@ -186,6 +189,149 @@ pub(super) fn cursor_at(arena: &Arena, root: NodeId, point: Point) -> CursorIcon
         cursor = node.parent;
     }
     CursorIcon::Default
+}
+
+impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// Folds a pointer or focus event into the runtime-owned interaction state.
+    ///
+    /// Returns `true` when the hover or press snapshot changed, so the app is
+    /// rebuilt exactly when a control's state actually differs instead of on
+    /// every pixel of pointer movement.
+    fn sync_interaction(&mut self, event: &AppEvent) -> bool {
+        self.interaction.sync(&self.arena, event)
+    }
+
+    pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
+        let release_target = match event {
+            AppEvent::PointerUp { position, .. } => self
+                .interaction
+                .pressed()
+                .map(|target| (target.key, position)),
+            _ => None,
+        };
+        let old_hovered = self.interaction.hovered().map(|target| target.node);
+        let old_pressed = self.interaction.pressed().map(|target| target.node);
+        let old_focused = self.arena.focused();
+        let changed = self.sync_interaction(&event);
+        let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
+        if let Some((pressed_key, position)) = release_target
+            && let Some((key, node)) = hit_interactive_key(&self.arena, position)
+            && key == pressed_key
+            && let Some(target) = self.arena.get(node)
+            && !matches!(
+                target.role,
+                SemanticRole::TextInput | SemanticRole::Slider | SemanticRole::Dialog
+            )
+        {
+            let label = target.label.clone();
+            let act = self.activate_with_action(node, key, label);
+            if act {
+                update = Update::Rebuild;
+            }
+        }
+        // O(1) interaction fast path: a pure hover/press/focus change whose
+        // handler returned `None`, in an app whose last view never read
+        // interaction state, repaints only the affected nodes (their
+        // declarative styles resolve at emission) instead of rebuilding
+        // the whole tree. Reading views keep the full rebuild below.
+        let focus_changed = self.arena.focused() != old_focused;
+        if (changed || focus_changed) && update == Update::None && !self.view_reads_interaction {
+            self.mark_interaction_paint(
+                old_hovered,
+                self.interaction.hovered().map(|target| target.node),
+                old_pressed,
+                self.interaction.pressed().map(|target| target.node),
+                old_focused,
+                self.arena.focused(),
+            );
+            self.needs_redraw = true;
+            return Update::None;
+        }
+        if changed { Update::Rebuild } else { update }
+    }
+
+    /// Marks the before/after nodes of an interaction transition `PAINT`.
+    pub(super) fn mark_interaction_paint(
+        &mut self,
+        old_hovered: Option<NodeId>,
+        new_hovered: Option<NodeId>,
+        old_pressed: Option<NodeId>,
+        new_pressed: Option<NodeId>,
+        old_focused: Option<NodeId>,
+        new_focused: Option<NodeId>,
+    ) {
+        for id in [
+            old_hovered,
+            new_hovered,
+            old_pressed,
+            new_pressed,
+            old_focused,
+            new_focused,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let marked = self.arena.mark_dirty(id, DirtyFlags::PAINT);
+            let _ = self.note("interaction paint", marked);
+        }
+    }
+
+    /// Dispatches an event and schedules the resulting rebuild.
+    #[cfg(any(test, feature = "harness"))]
+    pub(crate) fn send(&mut self, event: AppEvent) -> bool {
+        let update = self.dispatch(event);
+        self.apply(update)
+    }
+
+    pub(crate) fn dispatch_action(&mut self, action: ActionId) -> Update {
+        self.with_cx(|app, cx| app.on_action(action, cx))
+    }
+
+    /// Builds a borrowed [`Cx`] and runs `f` against the app and the context.
+    pub(super) fn with_cx<Out>(&mut self, f: impl FnOnce(&mut A, &mut Cx<'_>) -> Out) -> Out {
+        let focused_label = self.focused_label();
+        let focused_key = self.focused_key();
+        let wakeup = self.wakeups.sender();
+        let (text, images, paths) = self.renderer.resources().split_mut();
+        let mut cx = Cx {
+            arena: &mut self.arena,
+            keymap: &mut self.keymap,
+            clipboard: &mut self.clipboard,
+            images,
+            paths,
+            wakeup,
+            text: Some(text),
+            focused_label,
+            focused_key,
+            hovered_label: self.interaction.hovered_label().map(str::to_owned),
+            hovered_key: self.interaction.hovered().map(|target| target.key),
+            pressed_label: self.interaction.pressed_label().map(str::to_owned),
+            pressed_key: self.interaction.pressed().map(|target| target.key),
+            clicks: self.interaction.clicks(),
+            timers: &mut self.timers,
+            motion: &mut self.motion,
+            interaction_read: &self.interaction_read,
+            viewport: self.viewport,
+            scale_factor: self.scale_factor,
+        };
+        f(&mut self.app, &mut cx)
+    }
+
+    pub(super) fn update_cursor(&mut self, position: Point) {
+        self.cursor_icon = match self.root {
+            Some(root) => cursor_at(&self.arena, root, position),
+            None => CursorIcon::Default,
+        };
+    }
+
+    pub(crate) fn apply(&mut self, update: Update) -> bool {
+        if update == Update::Rebuild {
+            self.needs_rebuild = true;
+            self.needs_redraw = true;
+            return true;
+        }
+        false
+    }
 }
 
 #[cfg(test)]
