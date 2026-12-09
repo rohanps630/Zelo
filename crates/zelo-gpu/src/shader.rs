@@ -21,7 +21,7 @@ struct Uniforms {
     stop_count: f32,
     viewport_w: f32,
     viewport_h: f32,
-    _pad: f32,
+    srgb_output: f32,   // 1.0 when the render target is an sRGB format
     stops: array<vec4<f32>, 32>,
     offsets: array<vec4<f32>, 32>,
     quad: vec4<f32>,           // geometry rect (may exceed `rect` for shadows)
@@ -101,8 +101,26 @@ fn sample_stops(t: f32) -> vec4<f32> {
     return u.stops[count - 1];
 }
 
+// Paint values arrive sRGB-encoded (the CPU rasterizer's byte space). For
+// an sRGB render target the hardware re-encodes on store, so fragments must
+// be linear: decode here (the exact inverse of `srgb_to_linear` on the CPU
+// side, also used for the clear colour).
+fn encoded_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let hi = pow(max((c + 0.055) / 1.055, vec3<f32>(0.0)), vec3<f32>(2.4));
+    let lo = c / 12.92;
+    return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
 @fragment
 fn fs(@location(0) p: vec2<f32>) -> @location(0) vec4<f32> {
+    let color = shade(p);
+    if u.srgb_output > 0.5 {
+        return vec4<f32>(encoded_to_linear(color.rgb), color.a);
+    }
+    return color;
+}
+
+fn shade(p: vec2<f32>) -> vec4<f32> {
     let clipped = clip_coverage(p);
     if clipped <= 0.0 {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);

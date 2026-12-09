@@ -4,14 +4,42 @@
 use super::*;
 
 impl GpuRenderer {
-    pub(crate) fn ensure_target(&mut self, width: u32, height: u32) {
+    pub(crate) fn ensure_target(&mut self, width: u32, height: u32, format: wgpu::TextureFormat) {
         let Some(gpu) = self.device.as_mut() else {
             return;
         };
-        if gpu.target_size != (width, height) {
-            gpu.target = make_target(&gpu.device, width, height);
+        if gpu.target_size != (width, height) || gpu.target_format != format {
+            gpu.target = make_target(&gpu.device, width, height, format);
             gpu.target_size = (width, height);
+            gpu.target_format = format;
         }
+    }
+
+    /// Adopts the shared present device once the presenter has populated it
+    /// (direct-present mode). Returns `true` when a device is available.
+    pub(crate) fn adopt_shared(&mut self) -> bool {
+        if self.device.is_some() {
+            return true;
+        }
+        let Some((device, queue, format)) =
+            self.shared.as_ref().and_then(|shared| shared.device_pair())
+        else {
+            return false;
+        };
+        let (width, height) = (self.mirror.width().max(1), self.mirror.height().max(1));
+        self.device = Some(build_gpu_device(device, queue, format, width, height));
+        true
+    }
+
+    /// The format frames should render into this tick: the negotiated
+    /// swapchain format in direct-present mode, else the current target's.
+    pub(crate) fn render_format(&self) -> wgpu::TextureFormat {
+        if let Some(format) = self.shared.as_ref().and_then(|s| s.format()) {
+            return format;
+        }
+        self.device
+            .as_ref()
+            .map_or(wgpu::TextureFormat::Rgba8Unorm, |gpu| gpu.target_format)
     }
 
     pub(crate) fn upload_texture(
@@ -154,6 +182,11 @@ impl GpuRenderer {
             return Ok(());
         };
         let (width, height) = gpu.target_size;
+        // BGRA targets store B,G,R,A; the mirror is RGBA — swizzle on copy.
+        let bgra = matches!(
+            gpu.target_format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
         let padded_row = (width * 4).next_multiple_of(256).max(256);
         let needed = u64::from(padded_row) * u64::from(height);
         let buffer = match gpu.readback_buffer.take() {
@@ -218,6 +251,11 @@ impl GpuRenderer {
                 self.mirror.pixels_mut().get_mut(dst..dst + row_bytes),
             ) {
                 dst_slice.copy_from_slice(src_slice);
+                if bgra {
+                    for pixel in dst_slice.as_chunks_mut::<4>().0 {
+                        pixel.swap(0, 2);
+                    }
+                }
             }
         }
         drop(mapped);

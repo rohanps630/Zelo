@@ -214,3 +214,86 @@ fn gpu_cpu_parity_covers_gradients_beyond_eight_stops() {
         );
     }
 }
+
+/// Builds a direct-present renderer on a pre-installed shared device at
+/// `format`, or `None` when this environment has no adapter (or the strict
+/// test gate demands one — see `try_gpu_or_report`).
+fn shared_renderer(
+    format: wgpu::TextureFormat,
+) -> Option<(GpuRenderer, std::sync::Arc<SharedGpu>)> {
+    try_gpu_or_report()?;
+    let (device, queue) = create_device()?;
+    let shared = std::sync::Arc::new(SharedGpu::new());
+    shared.install(device, queue, format);
+    Some((GpuRenderer::with_shared(shared.clone(), 200, 140), shared))
+}
+
+#[test]
+fn gpu_cpu_parity_direct_present_bgra_matches_headless() {
+    let Some((mut gpu, shared)) = shared_renderer(wgpu::TextureFormat::Bgra8Unorm) else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    {
+        let list = scene(&mut arena, None);
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let Some(source) = shared.take_source() else {
+        assert!(
+            shared.take_source().is_none(),
+            "direct mode hands over its target"
+        );
+        return;
+    };
+    assert_eq!(source.format(), wgpu::TextureFormat::Bgra8Unorm);
+    assert!(
+        shared.take_source().is_none(),
+        "presenter drains the source exactly once"
+    );
+    // Manual readback (the headless diagnostic path) swizzles BGRA→RGBA.
+    assert_eq!(gpu.readback(), Ok(()));
+    assert_eq!(
+        gpu.surface().pixel_at(50, 30),
+        Some(Color::rgb(40, 120, 240)),
+        "BGRA target reads back as the CPU blue"
+    );
+    assert_eq!(gpu.surface().pixel_at(2, 2), Some(Color::WHITE));
+}
+
+#[test]
+fn gpu_cpu_parity_direct_present_srgb_matches_headless() {
+    let Some((mut gpu, shared)) = shared_renderer(wgpu::TextureFormat::Rgba8UnormSrgb) else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    {
+        let list = scene(&mut arena, None);
+        // Dark clear colour exercises the linear clear conversion.
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::rgb(20, 20, 24)),
+            Ok(())
+        );
+    }
+    assert!(
+        shared.take_source().is_some(),
+        "direct mode hands over its target"
+    );
+    assert_eq!(gpu.readback(), Ok(()));
+    let corner = gpu.surface().pixel_at(2, 2).unwrap_or(Color::TRANSPARENT);
+    assert!(
+        (i32::from(corner.r) - 20).abs() <= 2
+            && (i32::from(corner.g) - 20).abs() <= 2
+            && (i32::from(corner.b) - 24).abs() <= 2,
+        "sRGB clear converts round-trip: {corner:?}"
+    );
+    let fill = gpu.surface().pixel_at(50, 30).unwrap_or(Color::TRANSPARENT);
+    assert!(
+        (i32::from(fill.r) - 40).abs() <= 3
+            && (i32::from(fill.g) - 120).abs() <= 3
+            && (i32::from(fill.b) - 240).abs() <= 3,
+        "sRGB shaded fill matches CPU bytes: {fill:?}"
+    );
+}

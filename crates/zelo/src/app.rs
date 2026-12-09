@@ -185,18 +185,31 @@ pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformErr
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        use zelo_gpu::GpuRenderer;
+        use std::sync::Arc;
+
+        use zelo_gpu::{GpuRenderer, SharedGpu, WgpuPresenter};
 
         let width = (options.size.width).round().max(1.0) as u32;
         let height = (options.size.height).round().max(1.0) as u32;
+        // Probe for an adapter first (the live device is then created
+        // surface-compatibly by the presenter factory and shared with the
+        // renderer, so the windowed path presents GPU-side with a single
+        // device). No adapter -> the CPU `run` fallback, as before.
         match GpuRenderer::try_new(width, height) {
-            Some(renderer) => {
+            Some(_) => {
+                let shared = Arc::new(SharedGpu::new());
+                let renderer = GpuRenderer::with_shared(shared.clone(), width, height);
                 let runtime = Runtime::with_backend(app, options.size, renderer);
                 zelo_platform::run_winit_app_with_presenter(
                     options,
                     runtime,
-                    |window, physical_width, physical_height| {
-                        zelo_gpu::WgpuPresenter::new(window, physical_width, physical_height)
+                    move |window, physical_width, physical_height| {
+                        WgpuPresenter::new_with_shared(
+                            shared.clone(),
+                            window,
+                            physical_width,
+                            physical_height,
+                        )
                     },
                 )
             }

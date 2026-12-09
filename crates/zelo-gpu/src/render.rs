@@ -24,6 +24,9 @@ impl GpuRenderer {
         dirty: &DirtyRegions,
         clear_color: Color,
     ) -> Result<(), String> {
+        // Direct-present mode: adopt the presenter's device on first use
+        // (populated at window creation, before the first frame).
+        self.adopt_shared();
         if self.device.is_none() {
             // Share this renderer's resources with the fallback face so
             // images, paths, and fonts registered through the runtime are
@@ -52,7 +55,8 @@ impl GpuRenderer {
         }
         let scale = paint.scale_factor();
         let (width, height) = (self.mirror.width().max(1), self.mirror.height().max(1));
-        self.ensure_target(width, height);
+        let format = self.render_format();
+        self.ensure_target(width, height, format);
 
         self.clip_stack.clear();
         self.clip_stack.push((

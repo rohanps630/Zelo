@@ -14,12 +14,18 @@ impl GpuRenderer {
         };
         // Pack uniforms (defaulting the geometry quad to the shading rect)
         // into the pooled buffer; capacity is retained across frames.
+        // sRGB targets need the shader's encoded→linear decode (hardware
+        // re-encodes on store; flagged per draw via the first pad slot) so
+        // stored bytes match
+        // the CPU rasterizer's encoded values.
+        let srgb_output = format_is_srgb(gpu.target_format);
         let mut packed = std::mem::take(&mut self.packed_pool);
         packed.clear();
         for draw in &draws {
             let mut uniforms = match draw {
                 Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => *u,
             };
+            uniforms._pad1[0] = if srgb_output { 1.0 } else { 0.0 };
             if uniforms.quad == [0.0; 4] {
                 uniforms.quad = uniforms.rect;
             }
@@ -75,6 +81,10 @@ impl GpuRenderer {
             });
             gpu.shaded_groups.push(group);
         }
+        let (pipeline, textured_pipeline) = {
+            let pair = gpu.pipelines_for(gpu.target_format);
+            (pair.0.clone(), pair.1.clone())
+        };
         let target_view = gpu
             .target
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -85,6 +95,16 @@ impl GpuRenderer {
             });
         {
             let c = rgba(clear_color);
+            let c = if srgb_output {
+                [
+                    srgb_to_linear(c[0]),
+                    srgb_to_linear(c[1]),
+                    srgb_to_linear(c[2]),
+                    c[3],
+                ]
+            } else {
+                c
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("zelo-gpu pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -106,14 +126,14 @@ impl GpuRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&gpu.pipeline);
+            pass.set_pipeline(&pipeline);
             let mut textured_active = false;
             for (index, draw) in draws.iter().enumerate() {
                 let dynamic = u32::try_from(index as u64 * DRAW_STRIDE).unwrap_or(u32::MAX);
                 match draw {
                     Draw::Shaded(_) => {
                         if textured_active {
-                            pass.set_pipeline(&gpu.pipeline);
+                            pass.set_pipeline(&pipeline);
                             textured_active = false;
                         }
                         if let Some(group) = gpu.shaded_groups.get(index) {
@@ -122,7 +142,7 @@ impl GpuRenderer {
                     }
                     Draw::Textured { view, .. } => {
                         if !textured_active {
-                            pass.set_pipeline(&gpu.textured_pipeline);
+                            pass.set_pipeline(&textured_pipeline);
                             textured_active = true;
                         }
                         // Cached by view identity: steady-state frames create
@@ -173,6 +193,16 @@ impl GpuRenderer {
         }
         gpu.queue.submit(Some(encoder.finish()));
         self.packed_pool = packed;
+        // Direct-present mode (shared swapchain format registered): hand
+        // the finished target to the presenter for a GPU-side blit and
+        // skip the CPU mirror readback entirely. Headless mode reads back.
+        let direct = self.shared.as_ref().is_some_and(|s| s.format().is_some());
+        if direct {
+            if let (Some(shared), Some(gpu)) = (&self.shared, &self.device) {
+                shared.set_source(gpu.target.clone());
+            }
+            return Ok(draws);
+        }
         self.readback()?;
         Ok(draws)
     }
