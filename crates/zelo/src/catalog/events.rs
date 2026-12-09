@@ -85,6 +85,8 @@ impl Catalog {
                         labels::SAMPLE_TEXT => self.pg_sample.pointer_down(index, clicks),
                         labels::BADGE_TEXT => self.pg_badge.pointer_down(index, clicks),
                         labels::TOAST_MSG => self.pg_toast.pointer_down(index, clicks),
+                        labels::OV_NAME | "Full name" => self.ov_name.pointer_down(index, clicks),
+                        labels::OV_EMAIL | "Email" => self.ov_email.pointer_down(index, clicks),
                         _ => self.area.pointer_down(index, clicks),
                     }
                 }

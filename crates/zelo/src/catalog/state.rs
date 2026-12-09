@@ -65,6 +65,20 @@ impl Catalog {
             return update;
         }
         match label {
+            "Save settings" => {
+                self.ov_name_err =
+                    zelo_kit::first_error(self.ov_name.text(), &[&zelo_kit::required]);
+                let email_rules: [&dyn Fn(&str) -> zelo_kit::FieldResult; 2] =
+                    [&zelo_kit::required, &zelo_kit::email_basic];
+                self.ov_email_err = zelo_kit::first_error(self.ov_email.text(), &email_rules);
+                if self.ov_name_err.is_some() {
+                    super::util::focus_label(cx, "Full name");
+                } else if self.ov_email_err.is_some() {
+                    super::util::focus_label(cx, "Email");
+                } else {
+                    self.show_toast("Settings saved");
+                }
+            }
             labels::OPEN_POPOVER => {
                 self.popover.toggle();
             }

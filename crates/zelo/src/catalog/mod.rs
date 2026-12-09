@@ -184,6 +184,11 @@ pub struct Catalog {
     divider_vertical: bool,
     tooltip_hint_text: String,
     scroll_demo: ScrollState,
+    ov_name: TextEdit,
+    ov_email: TextEdit,
+    ov_name_err: Option<String>,
+    ov_email_err: Option<String>,
+    ov_notify: bool,
     /// Template accessibility-panel state (see `template::A11yPanel`).
     a11y: template::A11yPanel,
     /// Last snippet a template page rendered; the Copy handler reads it.
@@ -260,6 +265,11 @@ impl Catalog {
             table_rows: table_rows(),
             scroll_view: ScrollState::new(scroll_content_height()),
             scroll_demo: ScrollState::new(220.0),
+            ov_name: TextEdit::single_line().with_placeholder(labels::OV_NAME),
+            ov_email: TextEdit::single_line().with_placeholder(labels::OV_EMAIL),
+            ov_name_err: None,
+            ov_email_err: None,
+            ov_notify: true,
             split_outer: SplitState::new(0.55).with_bounds(0.2, 0.8),
             split_inner: SplitState::new(0.5).with_bounds(0.15, 0.85),
             worker: WorkerDemo::default(),
@@ -356,36 +366,6 @@ impl Catalog {
         self.page = page;
         let scrolled = self.stage_scroll.scroll_to_start();
         changed || scrolled
-    }
-
-    /// True when there is a page to go back to.
-    #[must_use]
-    pub(super) fn can_back(&self) -> bool {
-        !self.history_back.is_empty()
-    }
-
-    /// True when there is a page to go forward to.
-    #[must_use]
-    pub(super) fn can_forward(&self) -> bool {
-        !self.history_forward.is_empty()
-    }
-
-    /// Steps back in history; `true` when the page changed.
-    pub(super) fn go_back(&mut self) -> bool {
-        let Some(page) = self.history_back.pop() else {
-            return false;
-        };
-        self.history_forward.push(self.page);
-        self.show_page(page)
-    }
-
-    /// Steps forward in history; `true` when the page changed.
-    pub(super) fn go_forward(&mut self) -> bool {
-        let Some(page) = self.history_forward.pop() else {
-            return false;
-        };
-        self.history_back.push(self.page);
-        self.show_page(page)
     }
 
     /// Query the sidebar filter currently holds.

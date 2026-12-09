@@ -221,9 +221,9 @@ fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error
     agent.wait_until_quiescent(8)?;
     for (chip, page) in [
         ("Go to Table", PageId::Table),
-        ("Go to Dialog", PageId::Dialog),
-        ("Go to Worker Wakeup", PageId::Worker),
-        ("Go to Divider", PageId::Divider),
+        ("Go to TextInput & Textarea", PageId::TextFields),
+        ("Go to Tree", PageId::Tree),
+        ("Go to Progress", PageId::Progress),
     ] {
         // Chips near the bottom of the (now longer) overview may sit
         // below the fold; scroll the stage until the chip is on screen.
@@ -251,6 +251,45 @@ fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error
         agent.target_mut().rebuild();
         agent.wait_until_quiescent(8)?;
     }
+    Ok(())
+}
+
+#[test]
+fn the_overview_settings_sample_validates_and_focuses_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = at_page(PageId::Overview, true, Size::new(1280.0, 900.0), 1.0);
+    agent.wait_until_quiescent(8)?;
+    // Empty submit: both fields invalid, focus lands on the first.
+    agent.click_label("Save settings")?;
+    assert_eq!(focused_label(&agent).as_deref(), Some("Full name"));
+    let name_invalid = agent.arena().iter().any(|(_, node)| {
+        node.visible && node.label.as_deref() == Some("Full name") && node.invalid
+    });
+    assert!(name_invalid, "empty name is invalid after submit");
+    // Fix the name, leave a bad email: focus moves to Email.
+    agent.type_text("Ada Lovelace")?;
+    agent.click_label("Email")?;
+    agent.type_text("not-an-email")?;
+    agent.click_label("Save settings")?;
+    assert_eq!(focused_label(&agent).as_deref(), Some("Email"));
+    let email_invalid = agent
+        .arena()
+        .iter()
+        .any(|(_, node)| node.visible && node.label.as_deref() == Some("Email") && node.invalid);
+    assert!(email_invalid, "bad email is invalid after submit");
+    // Fix the email: saved toast.
+    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
+    agent.type_text("ada@example.com")?;
+    agent.click_label("Save settings")?;
+    assert!(
+        agent.arena().iter().any(|(_, node)| node.visible
+            && node
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("Settings saved"))),
+        "valid submit confirms"
+    );
+    assert_clean(&agent, "overview settings journey");
     Ok(())
 }
 

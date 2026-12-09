@@ -29,6 +29,26 @@ impl Catalog {
             return Some(Update::Rebuild);
         }
         match page {
+            PageId::Overview if label == "Discard" => {
+                self.ov_name.set_text("");
+                self.ov_email.set_text("");
+                self.ov_name_err = None;
+                self.ov_email_err = None;
+            }
+            PageId::Overview if label == "Email notifications" => {
+                self.ov_notify = !self.ov_notify;
+            }
+            PageId::Overview if label == "New file" => {
+                self.show_toast("New file created in the browser sample");
+            }
+            PageId::Overview if label == "Refresh files" => {
+                self.show_toast("File list refreshed");
+            }
+            PageId::Overview if label.starts_with("Sample sort: ") => {
+                let column = &label["Sample sort: ".len()..];
+                let index = labels::COLUMNS.iter().position(|name| *name == column)?;
+                self.table.toggle_sort(index);
+            }
             PageId::Cards if label == "Next tab" => {
                 self.tab = (self.tab + 1) % labels::TABS.len();
             }
@@ -191,5 +211,35 @@ impl Catalog {
     #[must_use]
     pub fn clicks(&self) -> u32 {
         self.clicks
+    }
+
+    /// True when there is a page to go back to.
+    #[must_use]
+    pub(super) fn can_back(&self) -> bool {
+        !self.history_back.is_empty()
+    }
+
+    /// True when there is a page to go forward to.
+    #[must_use]
+    pub(super) fn can_forward(&self) -> bool {
+        !self.history_forward.is_empty()
+    }
+
+    /// Steps back in history; `true` when the page changed.
+    pub(super) fn go_back(&mut self) -> bool {
+        let Some(page) = self.history_back.pop() else {
+            return false;
+        };
+        self.history_forward.push(self.page);
+        self.show_page(page)
+    }
+
+    /// Steps forward in history; `true` when the page changed.
+    pub(super) fn go_forward(&mut self) -> bool {
+        let Some(page) = self.history_forward.pop() else {
+            return false;
+        };
+        self.history_back.push(self.page);
+        self.show_page(page)
     }
 }

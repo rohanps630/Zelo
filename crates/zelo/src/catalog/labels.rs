@@ -122,6 +122,10 @@ pub(super) const TOAST_MSG: &str = "Toast message…";
 pub(super) const CODE_SNIPPET: &str = "Code snippet";
 /// Label of the code panel's resize handle.
 pub(super) const CODE_RESIZE: &str = "Code resize handle";
+/// Overview settings sample: name field placeholder.
+pub(super) const OV_NAME: &str = "Full name…";
+/// Overview settings sample: email field placeholder.
+pub(super) const OV_EMAIL: &str = "Email address…";
 
 /// Prefix of the overview's page chips, so a chip never collides with a page's
 /// own trigger (a chip reads `Go to Table`, a dialog trigger reads `Open dialog`).
