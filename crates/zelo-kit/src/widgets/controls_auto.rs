@@ -13,8 +13,8 @@ use super::controls::{
 use crate::{El, Theme};
 
 /// State-free pill toggle: hover/press/focus paint declaratively (see
-/// [`button_auto`]), so transitions never rebuild the view. Matches
-/// [`toggle`]'s palette exactly.
+/// [`super::controls::button_auto`]), so transitions never rebuild the view. Matches
+/// [`super::controls::toggle`]'s palette exactly.
 #[must_use]
 pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
     let (bg, fg, border) = if !enabled {
@@ -66,7 +66,7 @@ pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
 
 /// State-free checkbox: the box (a part of the row control) carries the
 /// declarative hover/press/focus styles and inherits the row's target
-/// state at emission. Matches [`checkbox`]'s palette exactly.
+/// state at emission. Matches [`super::controls::checkbox`]'s palette exactly.
 #[must_use]
 pub fn checkbox_auto(theme: &Theme, label: &str, checked: bool, enabled: bool) -> El {
     let (box_bg, mark, edge, hover_edge) = if checked && enabled {
@@ -124,7 +124,7 @@ pub fn checkbox_auto(theme: &Theme, label: &str, checked: bool, enabled: bool) -
 }
 
 /// State-free radio: the ring carries the declarative border styles and
-/// inherits the row's target state at emission. Matches [`radio`].
+/// inherits the row's target state at emission. Matches [`super::controls::radio`].
 #[must_use]
 pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> El {
     let ring = if !enabled {
@@ -182,7 +182,7 @@ pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> 
 
 /// State-free switch: the track paints hover/press/focus declaratively;
 /// `thumb` stays app state (typically a spring), so animating it still
-/// rebuilds — only pointer transitions are free. Matches [`switch`].
+/// rebuilds — only pointer transitions are free. Matches [`super::controls::switch`].
 #[must_use]
 pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bool) -> El {
     let position = thumb.clamp(0.0, 1.0);
@@ -233,7 +233,7 @@ pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bo
 
 /// State-free slider: fill, thumb edge, focus ring, and the pressed halo
 /// are declarative parts inheriting the lane's target state. The halo
-/// always exists (transparent until pressed). Matches [`slider`].
+/// always exists (transparent until pressed). Matches [`super::controls::slider`].
 #[must_use]
 pub fn slider_auto(theme: &Theme, label: &str, value: f32, width: f32, enabled: bool) -> El {
     let value = value.clamp(0.0, 1.0);
