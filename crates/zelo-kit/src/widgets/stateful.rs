@@ -9,10 +9,10 @@ use crate::{El, InteractionState, TextEdit, Theme};
 
 /// Height of an accordion header row.
 /// Width of a number-input stepper button.
-const STEPPER_WIDTH: f32 = 34.0;
+pub(super) const STEPPER_WIDTH: f32 = 34.0;
 /// Height of a number-input row.
 /// Diameter of an accordion disclosure icon.
-const DISCLOSURE_SIZE: f32 = 16.0;
+pub(super) const DISCLOSURE_SIZE: f32 = 16.0;
 
 /// Open/closed state of one collapsible section.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -7,11 +7,11 @@ use zelo_core::{
 use crate::{El, InteractionState, ScrollState, Theme, divider, scroll_view_stateful};
 
 /// Thickness of a draggable split-pane divider handle in logical pixels.
-const HANDLE_THICKNESS: f32 = 6.0;
+pub(super) const HANDLE_THICKNESS: f32 = 6.0;
 /// Height of a table header row.
-const TABLE_HEADER_HEIGHT: f32 = 32.0;
+pub(super) const TABLE_HEADER_HEIGHT: f32 = 32.0;
 /// Height of a table body row.
-const TABLE_ROW_HEIGHT: f32 = 28.0;
+pub(super) const TABLE_ROW_HEIGHT: f32 = 28.0;
 
 /// Split axis of a [`split_pane`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

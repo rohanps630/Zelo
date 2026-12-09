@@ -5,11 +5,11 @@ use zelo_core::{AlignItems, Color, IconKind, SemanticRole};
 use crate::{El, InteractionState, Theme};
 
 /// Height of one tree row.
-const TREE_ROW_HEIGHT: f32 = 28.0;
+pub(super) const TREE_ROW_HEIGHT: f32 = 28.0;
 /// Indent per tree depth level.
-const TREE_INDENT: f32 = 18.0;
+pub(super) const TREE_INDENT: f32 = 18.0;
 /// Diameter of a tree disclosure icon.
-const DISCLOSURE_SIZE: f32 = 14.0;
+pub(super) const DISCLOSURE_SIZE: f32 = 14.0;
 
 /// One node of a [`tree`] forest.
 #[derive(Debug, Clone, PartialEq)]
