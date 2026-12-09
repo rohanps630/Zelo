@@ -102,17 +102,21 @@ pub fn button_styled(
     } else {
         theme.focus_ring
     };
+    // Tactile response mirroring `button_auto`: hover and press thicken
+    // the border in the ring colour on top of the fill step.
     let border = if !state.is_enabled() {
         Some((theme.border_hairline, theme.border))
-    } else if state.is_focused() {
+    } else if state.is_focused() || state.is_pressed() {
         Some((theme.border_thick, ring))
-    } else if matches!(variant, ButtonVariant::Secondary) {
-        let hairline = if state.is_hovered() {
-            theme.border_strong
+    } else if state.is_hovered() {
+        let hover_ring = if matches!(variant, ButtonVariant::Primary) {
+            ring
         } else {
-            theme.border
+            theme.border_strong
         };
-        Some((theme.border_hairline, hairline))
+        Some((theme.border_thick, hover_ring))
+    } else if matches!(variant, ButtonVariant::Secondary) {
+        Some((theme.border_hairline, theme.border))
     } else {
         None
     };
@@ -170,6 +174,9 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
     } else {
         theme.focus_ring
     };
+    // Tactile response: hover and press thicken the border (in the ring
+    // colour) on top of the fill step, so a click reads at a glance and
+    // at arm's length — a fill-only nudge was effectively invisible.
     let mut el = crate::button(label)
         .px(theme.space_lg, theme.space_sm)
         .h(theme.control_h)
@@ -177,8 +184,12 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
         .fg(rest_fg)
         .hover_bg(hover)
         .hover_fg(live_fg)
+        .hover_border_width(theme.border_thick)
+        .hover_border_color(ring)
         .active_bg(active)
         .active_fg(live_fg)
+        .active_border_width(theme.border_thick)
+        .active_border_color(ring)
         .focus_border_width(theme.border_thick)
         .focus_border_color(ring)
         .font_size(theme.font_md)

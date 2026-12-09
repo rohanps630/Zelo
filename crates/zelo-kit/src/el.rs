@@ -87,11 +87,15 @@ impl El {
     }
 
     /// Focusable button label centered inside its own bounds.
+    ///
+    /// The label never wraps: a button that runs out of width clips its
+    /// label instead of spilling a second line outside its fixed height.
     #[must_use]
     pub fn button(label: impl Into<String>) -> Self {
         let s = label.into();
         let mut el = Self::new();
         el.node.role = SemanticRole::Button;
+        el.node.wrap = false;
         el.node.focusable = true;
         el.node.label = Some(s.clone());
         el.node.text = Some(s);

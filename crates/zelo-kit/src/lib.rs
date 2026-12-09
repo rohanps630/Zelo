@@ -114,4 +114,60 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn button_labels_never_wrap_out_of_the_pill() {
+        // A button whose label wraps spills a second line outside its
+        // fixed height (observed in the catalog at narrow widths).
+        let el = button("Orientation: Vertical");
+        assert!(!el.node().wrap, "button labels must not wrap");
+        let auto = button_auto(
+            &Theme::dark(),
+            "Orientation: Vertical",
+            ButtonVariant::Secondary,
+        );
+        assert!(!auto.node().wrap, "button_auto labels must not wrap");
+    }
+
+    #[test]
+    fn button_hover_and_press_have_tactile_border_response() {
+        let theme = Theme::dark();
+        // Declarative path: hover/press borders are set.
+        let auto = button_auto(&theme, "Save", ButtonVariant::Secondary);
+        let styles = auto.node().interaction_styles.as_deref();
+        assert!(
+            styles.is_some_and(|s| s
+                .hover_border_width
+                .is_some_and(|w| w >= theme.border_thick)),
+            "button_auto hover thickens the border"
+        );
+        assert!(
+            styles.is_some_and(|s| s
+                .active_border_width
+                .is_some_and(|w| w >= theme.border_thick)),
+            "button_auto press thickens the border"
+        );
+        // Stateful path: a hovered/pressed styled button carries the
+        // thick border too, not just a fill nudge.
+        let hovered = button_styled(
+            &theme,
+            "Save",
+            ButtonVariant::Secondary,
+            InteractionState::IDLE.hover(),
+        );
+        assert!(
+            hovered.node().border_width >= theme.border_thick,
+            "button_styled hover thickens the border"
+        );
+        let pressed = button_styled(
+            &theme,
+            "Save",
+            ButtonVariant::Primary,
+            InteractionState::IDLE.press(),
+        );
+        assert!(
+            pressed.node().border_width >= theme.border_thick,
+            "button_styled press thickens the border"
+        );
+    }
 }
