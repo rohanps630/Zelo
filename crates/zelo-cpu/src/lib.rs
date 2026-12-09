@@ -105,9 +105,7 @@ impl CpuRenderer {
     /// host system fonts are used.
     #[cfg(feature = "bundled-font")]
     pub fn use_bundled_font(&mut self) {
-        let engine = self.resources.text_engine_mut();
-        engine.register_font_data(BUNDLED_SANS.to_vec());
-        engine.register_mono_font_data(BUNDLED_MONO.to_vec());
+        register_bundled_fonts(self.resources.text_engine_mut());
     }
 
     /// Capacities of the reused clip and transform stacks.
@@ -468,4 +466,12 @@ impl Renderer for CpuRenderer {
         self.dirty_scratch = regions;
         Ok(())
     }
+}
+
+/// Registers the bundled sans + monospace faces on `engine` (idempotent:
+/// re-registering the same faces just re-points the generics).
+#[cfg(feature = "bundled-font")]
+pub(crate) fn register_bundled_fonts(engine: &mut TextEngine) {
+    engine.register_font_data(BUNDLED_SANS.to_vec());
+    engine.register_mono_font_data(BUNDLED_MONO.to_vec());
 }

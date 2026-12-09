@@ -315,16 +315,6 @@ impl Rect {
     }
 
     #[must_use]
-    pub fn inflate(self, amount: f32) -> Self {
-        Self::new(
-            self.x - amount,
-            self.y - amount,
-            self.width + 2.0 * amount,
-            self.height + 2.0 * amount,
-        )
-    }
-
-    #[must_use]
     pub fn union(self, other: Self) -> Self {
         if self.is_empty() {
             return other;

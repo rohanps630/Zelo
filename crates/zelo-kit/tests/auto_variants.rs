@@ -232,3 +232,50 @@ fn toast_auto_pill_declares_its_focus_ring() -> Result<(), PhaseError> {
     assert_eq!(pill.border_color, theme.border, "resting hairline");
     Ok(())
 }
+
+#[test]
+fn state_setters_are_exercised() {
+    use zelo_kit::{CollapsibleState, VirtualList};
+
+    // Colour picker setters clamp and report change.
+    let mut picker = ColorPickerState::new(zelo_core::Color::rgb(200, 30, 30));
+    assert!(picker.set_saturation(0.5));
+    assert_eq!(picker.saturation(), 0.5);
+    assert!(picker.set_value(0.25));
+    assert_eq!(picker.value(), 0.25);
+    assert!(!picker.set_value(0.25), "unchanged value reports no change");
+
+    // Collapsible open setter.
+    let mut collapsible = CollapsibleState::new(false);
+    assert!(collapsible.set_open(true));
+    assert!(collapsible.is_open());
+    assert!(
+        !collapsible.set_open(true),
+        "already-open reports no change"
+    );
+
+    // Number input decrement mirrors increment.
+    let mut number = NumberInputState::new(1.0, 0.0, 10.0, 1.0);
+    assert!(number.decrement());
+    assert_eq!(number.value(), 0.0);
+    assert!(!number.decrement(), "at min, decrement is a no-op");
+
+    // Virtual list recount clamps the visible window.
+    let mut list = VirtualList::new(100, 28.0).with_overscan(2);
+    list.set_viewport_height(10_000.0);
+    list.set_item_count(5);
+    let range = list.visible_range();
+    assert!(
+        range.end <= 5,
+        "visible range respects the new count: {range:?}"
+    );
+
+    // TextEdit redo affordance.
+    let mut edit = TextEdit::single_line();
+    edit.insert("a");
+    assert!(!edit.can_redo(), "fresh edit has nothing to redo");
+    edit.undo();
+    assert!(edit.can_redo(), "undo offers redo");
+    edit.redo();
+    assert!(!edit.can_redo(), "redo consumes the redo stack");
+}

@@ -8,6 +8,21 @@ use zelo_core::Size;
 
 use crate::{HarnessError, InvariantViolation, driver::Agent, driver::HarnessTarget};
 
+/// Filename-safe component for audit artifact paths: anything outside
+/// `[A-Za-z0-9_-]` becomes `_`, so a caller-supplied state or viewport
+/// name can never escape the output directory.
+fn sanitize_file_component(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 /// One viewport to audit: a stable `name` for file naming, a logical `size`,
 /// and the device-pixel ratio (`scale_factor`) to render it at.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -100,8 +115,16 @@ impl<T: HarnessTarget> Agent<T> {
             self.resize(spec.size, spec.scale_factor)?;
             self.settle();
 
-            let png_path = out_dir.join(format!("{state_name}-{}.png", spec.name));
-            let json_path = out_dir.join(format!("{state_name}-{}.json", spec.name));
+            let png_path = out_dir.join(format!(
+                "{}-{}.png",
+                sanitize_file_component(state_name),
+                sanitize_file_component(spec.name)
+            ));
+            let json_path = out_dir.join(format!(
+                "{}-{}.json",
+                sanitize_file_component(state_name),
+                sanitize_file_component(spec.name)
+            ));
             self.write_png(&png_path)?;
 
             let violations = self.check_invariants();

@@ -20,6 +20,9 @@ use zelo_core::{
 use crate::{DrawContext, SurfaceBuffer};
 pub use atlas::GlyphAtlas;
 
+/// Largest logical font size shaped (physical size is this × scale).
+const MAX_FONT_SIZE: f32 = 512.0;
+
 /// One shaped text run ready to be rasterized into a [`SurfaceBuffer`].
 #[derive(Debug, Clone, Copy)]
 pub struct TextDraw<'a> {
@@ -97,14 +100,33 @@ impl Default for TextEngine {
     }
 }
 
+/// Fresh font context per engine; system scan skipped under
+/// `bundled-font`. Not shared: registration mutates generics.
+fn fresh_font_context() -> FontContext {
+    FontContext {
+        collection: parley::fontique::Collection::new(parley::fontique::CollectionOptions {
+            shared: false,
+            system_fonts: !cfg!(feature = "bundled-font"),
+        }),
+        source_cache: parley::fontique::SourceCache::default(),
+    }
+}
+
 impl TextEngine {
     #[must_use]
+    #[allow(unused_mut)]
     pub fn new() -> Self {
-        Self {
-            font_cx: FontContext::new(),
+        let mut engine = Self {
+            font_cx: fresh_font_context(),
             layout_cx: LayoutContext::new(),
             atlas: GlyphAtlas::new(),
-        }
+        };
+        // Under `bundled-font` the system scan is skipped, so register
+        // the bundled faces here: every engine then shapes with fonts
+        // present (unit tests included) instead of an empty collection.
+        #[cfg(feature = "bundled-font")]
+        crate::register_bundled_fonts(&mut engine);
+        engine
     }
 
     #[must_use]
@@ -112,25 +134,17 @@ impl TextEngine {
         &self.atlas
     }
 
-    /// Registers embedded font bytes (e.g. a bundled web font) and points the
-    /// system-ui/sans-serif generics at them, for fontless environments.
+    /// Registers embedded font bytes and points system-ui/sans at them.
     pub fn register_font_data(&mut self, data: Vec<u8>) {
-        let families: Vec<_> = self
-            .font_cx
-            .collection
-            .register_fonts(parley::fontique::Blob::from(data), None)
-            .iter()
-            .map(|(id, _fonts)| *id)
-            .collect();
-        for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
-            self.font_cx
-                .collection
-                .set_generic_families(generic, families.iter().copied());
-        }
+        self.register_as(data, [GenericFamily::SystemUi, GenericFamily::SansSerif]);
     }
 
     /// Registers embedded font bytes as the monospace generic family.
     pub fn register_mono_font_data(&mut self, data: Vec<u8>) {
+        self.register_as(data, [GenericFamily::Monospace]);
+    }
+
+    fn register_as(&mut self, data: Vec<u8>, generics: impl IntoIterator<Item = GenericFamily>) {
         let families: Vec<_> = self
             .font_cx
             .collection
@@ -138,9 +152,11 @@ impl TextEngine {
             .iter()
             .map(|(id, _fonts)| *id)
             .collect();
-        self.font_cx
-            .collection
-            .set_generic_families(GenericFamily::Monospace, families.iter().copied());
+        for generic in generics {
+            self.font_cx
+                .collection
+                .set_generic_families(generic, families.iter().copied());
+        }
     }
 
     /// Letter spacing for one type-scale step: headings tighten, captions open.
@@ -179,7 +195,8 @@ impl TextEngine {
         max_width: Option<f32>,
         spans: &[TextSpan],
     ) -> parley::Layout<[u8; 4]> {
-        let font_size = font_size.max(1.0);
+        // Ceiling before the rasterizer (layout and paint share it).
+        let font_size = font_size.clamp(1.0, MAX_FONT_SIZE).max(1.0);
         let generic = match family {
             TextFamily::Sans => GenericFamily::SystemUi,
             TextFamily::Monospace => GenericFamily::Monospace,

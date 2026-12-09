@@ -23,7 +23,12 @@ fn is_interactive(node: &Node) -> bool {
 pub fn hit_interactive_node(arena: &Arena, point: Point) -> Option<NodeId> {
     let root = arena.root()?;
     let mut cursor = hit_test(arena, root, point);
+    let mut steps = 0usize;
     while let Some(id) = cursor {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            break;
+        }
         let node = arena.get(id)?;
         if is_interactive(node) {
             return Some(id);
@@ -49,7 +54,12 @@ pub fn hit_interactive_key(arena: &Arena, point: Point) -> Option<(NodeKey, Node
 pub fn hit_interactive(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
     let root = arena.root()?;
     let mut cursor = hit_test(arena, root, point);
+    let mut steps = 0usize;
     while let Some(id) = cursor {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            break;
+        }
         let node = arena.get(id)?;
         if is_interactive(node)
             && let Some(label) = node.label.as_deref()
@@ -71,7 +81,12 @@ pub fn hit_label(arena: &Arena, point: Point) -> Option<(String, NodeId)> {
     let root = arena.root()?;
     let mut cursor = hit_test(arena, root, point);
     let mut fallback: Option<(String, NodeId)> = None;
+    let mut steps = 0usize;
     while let Some(id) = cursor {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            break;
+        }
         let node = arena.get(id)?;
         if let Some(label) = node.label.as_deref() {
             if is_interactive(node) {

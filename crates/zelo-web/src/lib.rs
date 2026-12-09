@@ -33,19 +33,14 @@ const CANVAS_ID: &str = "zelo-canvas";
 /// by design — the closures keep the state alive. The catalog `start`
 /// entry point forgets the handle for exactly this reason.
 pub struct WebHandle<A: App> {
-    state: Rc<RefCell<WebState<A>>>,
-    listeners: Vec<Closure<dyn FnMut(Event)>>,
+    // Held for lifetime only: the closures keep the state alive.
+    _state: Rc<RefCell<WebState<A>>>,
+    _listeners: Vec<Closure<dyn FnMut(Event)>>,
     /// Kept alive so canvas CSS resizes keep firing (see `mount`).
     resize_observer: Option<web_sys::ResizeObserver>,
 }
 
-impl<A: App> WebHandle<A> {
-    /// True while the shared web state is still referenced by the page loop.
-    #[must_use]
-    pub fn is_alive(&self) -> bool {
-        Rc::strong_count(&self.state) > 0 && !self.listeners.is_empty()
-    }
-}
+impl<A: App> WebHandle<A> {}
 
 impl<A: App> std::fmt::Debug for WebHandle<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

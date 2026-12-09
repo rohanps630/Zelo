@@ -150,3 +150,78 @@ fn a11y_state_reuse_dirties_paint_only() {
     assert_eq!(node.live, Some(crate::Live::Polite));
     assert_eq!(node.reuse(node.clone()), DirtyFlags::NONE);
 }
+
+#[test]
+fn reorder_children_rejects_cycles() -> Result<(), PhaseError> {
+    // A reorder that lists the parent (or an ancestor) as its own child
+    // would create a parent cycle and hang every ancestor walk. The
+    // reorder must be a no-op in that case.
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let parent = arena.insert(Node::default())?;
+    let child = arena.insert(Node::default())?;
+    arena.append_child(root, parent)?;
+    arena.append_child(parent, child)?;
+
+    arena.reorder_children(parent, &[root])?;
+    let kept = arena
+        .get(parent)
+        .map(|node| node.children.to_vec())
+        .unwrap_or_default();
+    assert_eq!(kept, vec![child], "cycle-forming reorder is rejected");
+
+    arena.reorder_children(parent, &[parent])?;
+    let kept = arena
+        .get(parent)
+        .map(|node| node.children.to_vec())
+        .unwrap_or_default();
+    assert_eq!(kept, vec![child], "self-reorder is rejected");
+    Ok(())
+}
+
+#[test]
+fn mark_dirty_terminates_on_a_parent_cycle() -> Result<(), PhaseError> {
+    // Even if a cycle somehow exists (raw arena surgery), the ancestor
+    // walk must terminate instead of looping forever.
+    let mut arena = Arena::new();
+    let a = arena.insert(Node::default())?;
+    let b = arena.insert(Node::default())?;
+    arena.append_child(a, b)?;
+    if let Some(node) = arena.get_mut(a)? {
+        node.parent = Some(b);
+    }
+    arena.mark_dirty(b, DirtyFlags::LAYOUT)?;
+    Ok(())
+}
+
+#[test]
+fn append_child_caps_depth() -> Result<(), PhaseError> {
+    // Direct-arena trees deeper than the cap are refused: the recursive
+    // walks (emit, hit-test, reconcile) would overflow the stack on them.
+    let mut arena = Arena::new();
+    let mut parent = arena.insert(Node::default())?;
+    let mut attached = 0usize;
+    for _ in 0..600 {
+        let child = arena.insert(Node::default())?;
+        let before = arena
+            .get(parent)
+            .map(|node| node.children.len())
+            .unwrap_or_default();
+        arena.append_child(parent, child)?;
+        let after = arena
+            .get(parent)
+            .map(|node| node.children.len())
+            .unwrap_or_default();
+        if after == before {
+            break;
+        }
+        attached += 1;
+        parent = child;
+    }
+    assert!(
+        attached < 600,
+        "depth cap refuses beyond the limit (attached {attached})"
+    );
+    assert!(attached > 0, "shallow trees still attach");
+    Ok(())
+}

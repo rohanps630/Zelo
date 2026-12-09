@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use zelo_core::{
     Arena, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData, PathId,
-    PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, focus_next, focus_prev,
-    hit_interactive, hit_interactive_key, hit_label, set_focus,
+    PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, hit_interactive_key, hit_label,
+    set_focus,
 };
 use zelo_kit::{InteractionState, ScrollState};
 use zelo_platform::Clipboard;
@@ -277,12 +277,6 @@ impl Cx<'_> {
         hit_label(self.arena, point)
     }
 
-    /// Label of the interactive control under `point`, if any.
-    #[must_use]
-    pub fn hover_label(&self, point: Point) -> Option<String> {
-        hit_interactive(self.arena, point).map(|(label, _)| label)
-    }
-
     /// Enables or disables reduced motion for every retained spring track:
     /// while reduced, tracks snap to their targets instead of travelling.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
@@ -325,21 +319,6 @@ impl Cx<'_> {
     /// Moves keyboard focus to `target`, clearing every other focused node.
     pub fn focus_node(&mut self, target: Option<NodeId>) {
         let _ = set_focus(self.arena, target);
-    }
-
-    /// Advances focus inside `scope` (the viewport root by default).
-    ///
-    /// A reverse step walks backwards, so a view never writes its own
-    /// `Tab`/`Shift+Tab` traversal.
-    pub fn advance_focus(&mut self, scope: Option<NodeId>, reverse: bool) -> Option<NodeId> {
-        let current = self.arena.focused();
-        let scope = scope.or_else(|| self.arena.root())?;
-        let next = if reverse {
-            focus_prev(self.arena, scope, current)
-        } else {
-            focus_next(self.arena, scope, current)
-        };
-        next.ok().flatten()
     }
 
     /// Maps `point` onto the character index inside `node`'s shaped text.
