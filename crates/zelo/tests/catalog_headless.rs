@@ -58,6 +58,29 @@ fn every_page_is_clean_at_2x() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn resizing_to_compact_rebuilds_the_shell() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = catalog(2.0);
+    agent.wait_until_quiescent(8)?;
+    agent.resize(Size::new(360.0, 640.0), 2.0)?;
+    let widest = agent
+        .arena()
+        .iter()
+        .filter(|(_, node)| node.visible)
+        .map(|(_, node)| node.bounds.right())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        widest <= 361.0,
+        "no visible node may overflow a 360px window after resize (widest right edge {widest})"
+    );
+    assert!(
+        has_control(&agent, "Components"),
+        "compact toggle is mounted"
+    );
+    assert_clean(&agent, "resized to compact");
+    Ok(())
+}
+
+#[test]
 fn a_settled_catalog_repaints_nothing() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent: Agent<Runtime<zelo::catalog::Catalog>> = catalog(2.0);
     agent.wait_until_quiescent(8)?;

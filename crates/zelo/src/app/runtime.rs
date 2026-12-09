@@ -229,9 +229,17 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     }
 
     /// Updates the viewport without dispatching an event (headless resizing).
+    ///
+    /// The viewport is an input to `view()` (`cx.viewport`), so a changed size
+    /// or scale must rebuild the tree, not merely repaint it: otherwise a
+    /// resize leaves the old-width layout clipped into the new surface.
     pub fn set_viewport(&mut self, size: Size, scale_factor: f32) {
+        let scale_factor = scale_factor.max(1.0);
+        if size != self.viewport || scale_factor != self.scale_factor {
+            self.needs_rebuild = true;
+        }
         self.viewport = size;
-        self.scale_factor = scale_factor.max(1.0);
+        self.scale_factor = scale_factor;
         self.needs_redraw = true;
     }
 
