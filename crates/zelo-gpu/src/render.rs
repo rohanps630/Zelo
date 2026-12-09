@@ -205,6 +205,7 @@ impl GpuRenderer {
                     text,
                     font_size,
                     weight,
+                    family,
                     color,
                     frame,
                     wrap,
@@ -229,6 +230,7 @@ impl GpuRenderer {
                         text.hash(hasher);
                         font_size.to_bits().hash(hasher);
                         weight.value().to_bits().hash(hasher);
+                        family.hash(hasher);
                         color.r.hash(hasher);
                         color.g.hash(hasher);
                         color.b.hash(hasher);

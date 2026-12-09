@@ -168,6 +168,7 @@ impl TextEngine {
     }
 
     /// Shapes `text` at `weight` with the platform's system-UI font stack.
+    #[allow(clippy::too_many_arguments)]
     fn build_layout(
         &mut self,
         text: &str,
