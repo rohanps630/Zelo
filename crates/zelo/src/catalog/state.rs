@@ -407,6 +407,30 @@ impl Catalog {
         Update::Rebuild
     }
 
+    /// Adopts the stage content height measured from the laid-out tree.
+    ///
+    /// The height is stored from the *previous* frame's bounds in `view`,
+    /// so after a page switch (or resize) the scroll range is stale —
+    /// possibly 0, which would swallow wheel events now that hovering no
+    /// longer rebuilds. Adopting it here fixes the range immediately;
+    /// a rebuild is only owed when scrollability flips (scrollbar
+    /// appears/disappears) or the offset had to clamp.
+    ///
+    /// Returns true when the caller should rebuild.
+    pub(super) fn converge_stage_height(&mut self, cx: &Cx<'_>) -> bool {
+        let Some(rect) = cx.bounds_of(labels::PAGE_CONTENT) else {
+            return false;
+        };
+        if (rect.height - self.stage_scroll.content_height()).abs() <= 0.5 {
+            return false;
+        }
+        let was_scrollable = self.stage_scroll.is_scrollable();
+        let was_offset = self.stage_scroll.offset();
+        self.stage_scroll.set_content_height(rect.height);
+        was_scrollable != self.stage_scroll.is_scrollable()
+            || was_offset != self.stage_scroll.offset()
+    }
+
     /// Keeps the focused control inside its scrollable region.
     ///
     /// `Tab` can walk onto a control that sits below the fold; without this the

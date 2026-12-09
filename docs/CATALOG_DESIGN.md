@@ -260,17 +260,25 @@ pages, Overview samples, per-page journey tests, hover-rebuild perf test
 
 ## 11. Findings carried forward (measured during Phases 2–5)
 
-- **Zero-rebuild-on-hover everywhere is blocked by the kit API.** Most
-  kit widgets take an `InteractionState` parameter (`checkbox`,
-  `slider`, `select`, text fields, …) with no declarative `*_auto`
-  variants, and the runtime's fast path is global per view: one
-  state-reading control makes every hover rebuild the whole view
-  (measured: catalog `view_calls` +1 per hover transition on every
-  page, including Button). The Toggle & Switch page is the labelled
-  exception demo. Removing this needs `*_auto` variants in `zelo-kit`
-  (framework feature work, not a fault fix); until then hover cost is
-  reconcile-reuse only — `perf_budgets` shows a Button hover still
-  repaints a single region (0.26% of the viewport).
+- **Zero-rebuild-on-hover: resolved for the core controls.** The kit
+  now ships declarative `*_auto` variants (`toggle_auto`,
+  `checkbox_auto`, `radio_auto`, `switch_auto`, `slider_auto`,
+  `select_auto`, `select_menu_auto`, `tabs_auto`, `menu_auto`,
+  `TextEdit::view_auto`) whose palettes match the styled forms exactly;
+  paint emission resolves their styles for parts of a control
+  (descendant inheritance, stopping at nested interactive boundaries),
+  and the runtime's fast path is now **per control**: a hover/press/
+  focus change rebuilds only when the changed control was actually
+  read by the last view (aggregate getters register their channel —
+  focus vs pointer — not the whole view). Measured after: hovering
+  the Toggle & Switch demo and the Button preview costs zero view
+  rebuilds (`perf_budgets`, `hovering_the_toggle_demo_is_paint_only`),
+  dirty fraction unchanged at 0.26%. Still state-reading by design
+  (their views genuinely depend on interaction state, and now only
+  their own hovers rebuild): table/tree rows, split handles,
+  scrollbars, accordion/collapsible headers, number-input steppers,
+  range slider, combobox, colour picker, context menu, toast — the
+  remaining `*_auto` candidates if zero-everywhere is ever wanted.
 - **Mac-browser primary modifier:** the keymap binds Ctrl on wasm even
   in Mac browsers (compile-time `cfg!(target_os)`); labels follow what
   works (`Ctrl+K`). Fixed only when the keymap learns a runtime

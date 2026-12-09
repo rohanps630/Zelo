@@ -521,16 +521,7 @@ impl App for Catalog {
             }
             update = Update::Rebuild;
         }
-        // Stage scroll range: the content height is measured from the
-        // previous frame's bounds in `view`, so after a page switch (or
-        // resize) the stored range is stale — possibly 0, which would
-        // swallow the first wheel events entirely now that hovering no
-        // longer rebuilds. One extra rebuild once layout settles
-        // re-measures and converges.
-        if cx
-            .bounds_of(labels::PAGE_CONTENT)
-            .is_some_and(|rect| (rect.height - self.stage_scroll.content_height()).abs() > 0.5)
-        {
+        if self.converge_stage_height(cx) {
             update = Update::Rebuild;
         }
         if self.pending_palette_focus {
