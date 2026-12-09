@@ -125,7 +125,7 @@ pub fn number_input_auto(
     let plus_label = format!("{label} increase");
     let stepper = |text: &str, step_label: String, step_on: bool| {
         let base = if step_on {
-            button_auto(theme, text, ButtonVariant::Secondary)
+            button_auto(theme, text, ButtonVariant::Secondary, true)
         } else {
             button_styled(
                 theme,

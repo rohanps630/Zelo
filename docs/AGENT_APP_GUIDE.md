@@ -14,16 +14,21 @@ edition = "2024"
 [dependencies]
 # Framework only — no catalog, harness bridge, or GPU in the binary.
 # (Locally: swap `version` for `path = "../zelo/crates/zelo"`.)
-zelo = { version = "0.7", default-features = false }
+zelo = { version = "0.7.0", default-features = false }
 
 [dev-dependencies]
 # Dev-only: enables `zelo::harness` + the Runtime bridge. Not in releases.
-zelo = { version = "0.7", default-features = false, features = ["harness"] }
+zelo = { version = "0.7.0", default-features = false, features = ["harness"] }
 ```
 
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce
 
-State lives in plain fields; `view()` is a pure function of state + `Theme`.
+State lives in plain fields; `view()` builds the tree from state + `Theme`.
+Controls painted from interaction state the view itself reads (via
+`cx.state_of(..)`) rebuild on every hover; controls that don't are painted
+declaratively and hover for free — see the habits below. Prefer state-free
+widgets; reach for interaction state only when the *tree shape* truly
+depends on it.
 
 ```rust
 use zelo::prelude::*;
@@ -37,7 +42,10 @@ struct NotesApp {
 
 impl Default for NotesApp {
     fn default() -> Self {
-        Self { name: TextEdit::single_line(), error: None }
+        Self {
+            name: TextEdit::single_line().with_label("Name"),
+            error: None,
+        }
     }
 }
 
@@ -51,14 +59,31 @@ impl App for NotesApp {
                 &theme,
                 "Name",
                 true,
-                text_input(&self.name, &theme).w(280.0),
+                self.name.view_auto(&theme, true).w(280.0),
                 Some("Shown on your card"),
                 self.error.as_deref(),
             ))
-            .child(button_auto(&theme, "Save", ButtonVariant::Primary).action(SAVE))
+            .child(button_auto(&theme, "Save", ButtonVariant::Primary, true).action(SAVE))
     }
 
-    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update { Update::None }
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        // Typed text goes nowhere unless the app routes it: the runtime
+        // delivers AppEvent::Text/ImePreedit, your focused TextEdit eats.
+        if cx.focused_label().as_deref() == Some("Name") {
+            match event {
+                AppEvent::Text(text) => {
+                    self.name.insert(&text);
+                    return Update::Rebuild;
+                }
+                AppEvent::ImePreedit { text, cursor } => {
+                    self.name.set_preedit(text.as_deref(), cursor);
+                    return Update::Rebuild;
+                }
+                _ => {}
+            }
+        }
+        Update::None
+    }
 
     fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
         if action == SAVE { /* validate; set self.error */ return Update::Rebuild; }
@@ -74,15 +99,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Two widget habits worth copying:
+Widget habits worth copying:
 
-- **`button_auto`** is state-free: hover/press/focus paint via declarative
-  interaction styles, so hover repaints one node instead of rebuilding
-  `view()`. Don't read interaction state in `view()`.
+- **State-free first (`*_auto`, `view_auto`), styled on purpose.** Every
+  control exists in two dialects: the styled/bare form takes an
+  `InteractionState` you resolve in `view()` (`cx.state_of(..)`), and the
+  `*_auto` form takes plain app state (`on`, `checked`, `enabled`) and
+  paints hover/press/focus declaratively — hover then repaints one node
+  instead of rebuilding `view()`. Use `*_auto` unless the tree shape
+  genuinely depends on interaction state (springs, drags). Mixed views
+  are fine: the fast path is per control, so a state-reading control
+  only rebuilds itself. (`button_auto`/`checkbox_auto`/`toggle_auto`/
+  `slider_auto`/`select_auto`/`table_auto`/`tree_auto`/… — the whole
+  family is in the prelude.) Two traps: bare `text_input`/`textarea`
+  always render unfocused — use `edit.view_auto(theme, enabled)`; and
+  `button_auto`'s older 3-arg form is gone, `enabled` is explicit.
+- **Activation has one reducer.** Give a control an `.action(ID)` and
+  handle it in `on_action` (pointer, keyboard, and assistive tech all
+  funnel there). The alternative — `.key(..)` plus matching
+  `AppEvent::Activate` in `on_event` — is for controls without actions.
+  Pick one per control, never both.
 - **`field_with(&theme, label, required, control, helper, error)`** renders
   label row + control + exactly one of error line (announced
   `"{label}: {message}"`) or helper text, and gives the control `label` as
-  its accessible name.
+  its accessible name. Give the underlying `TextEdit` the same label
+  (`.with_label(..)`) so typed-text routing by `cx.focused_label()`
+  finds it — the sample above does exactly that.
 
 ## 3. The visual self-review loop (5 lines)
 

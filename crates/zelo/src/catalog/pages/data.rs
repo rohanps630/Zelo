@@ -106,6 +106,7 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
                 theme,
                 format!("Sort: {column}"),
                 zelo_kit::ButtonVariant::Secondary,
+                true,
             )
         })
         .collect();
@@ -196,9 +197,24 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
              the arena stays the same size at row 0 and row 99,999.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Scroll top", zelo_kit::ButtonVariant::Secondary),
-        button_auto(theme, "Scroll middle", zelo_kit::ButtonVariant::Secondary),
-        button_auto(theme, "Scroll end", zelo_kit::ButtonVariant::Secondary),
+        button_auto(
+            theme,
+            "Scroll top",
+            zelo_kit::ButtonVariant::Secondary,
+            true,
+        ),
+        button_auto(
+            theme,
+            "Scroll middle",
+            zelo_kit::ButtonVariant::Secondary,
+            true,
+        ),
+        button_auto(
+            theme,
+            "Scroll end",
+            zelo_kit::ButtonVariant::Secondary,
+            true,
+        ),
     ]);
     template::page(
         theme,
@@ -234,8 +250,18 @@ fn tree_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             "Click a branch chevron (or press Enter on it) to expand; collapsed subtrees unmount.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Expand all", zelo_kit::ButtonVariant::Secondary),
-        button_auto(theme, "Collapse all", zelo_kit::ButtonVariant::Secondary),
+        button_auto(
+            theme,
+            "Expand all",
+            zelo_kit::ButtonVariant::Secondary,
+            true,
+        ),
+        button_auto(
+            theme,
+            "Collapse all",
+            zelo_kit::ButtonVariant::Secondary,
+            true,
+        ),
     ]);
     template::page(
         theme,

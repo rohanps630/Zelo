@@ -137,9 +137,15 @@ pub fn button_styled(
 /// State-free button: hover/press/focus paint through declarative interaction
 /// styles resolved at emission, so transitions repaint this node only —
 /// no `view()` rebuild — provided the app's view never reads interaction
-/// state (see `Cx::state_of`). Matches `button_styled`'s palette exactly.
+/// state (see `Cx::state_of`). Matches `button_styled`'s palette exactly,
+/// including the disabled form when `enabled` is false.
 #[must_use]
-pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVariant) -> El {
+pub fn button_auto(
+    theme: &Theme,
+    label: impl Into<String>,
+    variant: ButtonVariant,
+    enabled: bool,
+) -> El {
     let (rest, hover, active, rest_fg) = match variant {
         ButtonVariant::Primary => (
             theme.accent,
@@ -173,11 +179,16 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
     // Tactile response: hover and press thicken the border (in the ring
     // colour) on top of the fill step, so a click reads at a glance and
     // at arm's length — a fill-only nudge was effectively invisible.
+    let (bg, fg) = if enabled {
+        (rest, rest_fg)
+    } else {
+        (theme.surface, theme.text_muted)
+    };
     let mut el = crate::button(label)
         .px(theme.space_lg, theme.space_sm)
         .h(theme.control_h)
-        .bg(rest)
-        .fg(rest_fg)
+        .bg(bg)
+        .fg(fg)
         .hover_bg(hover)
         .hover_fg(live_fg)
         .hover_border_width(theme.border_thick)
@@ -188,10 +199,13 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
         .active_border_color(ring)
         .focus_border_width(theme.border_thick)
         .focus_border_color(ring)
+        .focusable(enabled)
+        .pointer_events(enabled)
+        .disabled(!enabled)
         .font_size(theme.font_md)
         .font_weight(FontWeight::Medium)
         .radius(theme.radius_sm);
-    if matches!(variant, ButtonVariant::Secondary) {
+    if matches!(variant, ButtonVariant::Secondary) || !enabled {
         el = el.border(theme.border_hairline, theme.border);
     }
     el

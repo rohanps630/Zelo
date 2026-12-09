@@ -389,6 +389,7 @@ fn code_body(theme: &Theme, snippet: &str, code: &mut CodePanel) -> El {
                     theme,
                     platform::copy_label(),
                     ButtonVariant::Secondary,
+                    true,
                 )),
         )
         .child(well)

@@ -189,9 +189,10 @@ pub enum PhaseError {
 impl std::fmt::Display for PhaseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::MutationDuringPaint => {
-                f.write_str("cannot mutate UI arena during PaintReadOnly phase")
-            }
+            Self::MutationDuringPaint => f.write_str(
+                "cannot mutate UI arena during PaintReadOnly phase; \
+                     build and mutate the tree in `view()`/input handlers, not during paint",
+            ),
             Self::InvalidPhaseTransition { from, to } => {
                 write!(f, "invalid frame phase transition: {from:?} -> {to:?}")
             }

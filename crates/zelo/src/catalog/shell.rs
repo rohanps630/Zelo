@@ -45,11 +45,12 @@ impl Catalog {
     pub(super) fn top_bar(&mut self, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
         let mode = self.theme_label();
         // Declarative: hovering the top bar must not rebuild the view.
-        let theme_button = button_auto(theme, mode, ButtonVariant::Primary).flex_grow(1.0);
+        let theme_button = button_auto(theme, mode, ButtonVariant::Primary, true).flex_grow(1.0);
         if m.compact {
-            let list_button = button_auto(theme, labels::COMPONENTS, ButtonVariant::Secondary)
-                .flex_grow(1.0)
-                .expanded(self.sidebar_open);
+            let list_button =
+                button_auto(theme, labels::COMPONENTS, ButtonVariant::Secondary, true)
+                    .flex_grow(1.0)
+                    .expanded(self.sidebar_open);
             return col()
                 .w(m.width)
                 .h(m.header_h)
@@ -106,17 +107,17 @@ impl Catalog {
                     ))
                     .child(row().flex_grow(1.0).min_w(0.0))
                     .child(
-                        button_auto(theme, labels::BACK, ButtonVariant::Ghost)
+                        button_auto(theme, labels::BACK, ButtonVariant::Ghost, true)
                             .disabled(!self.can_back())
                             .flex_shrink(0.0),
                     )
                     .child(
-                        button_auto(theme, labels::FORWARD, ButtonVariant::Ghost)
+                        button_auto(theme, labels::FORWARD, ButtonVariant::Ghost, true)
                             .disabled(!self.can_forward())
                             .flex_shrink(0.0),
                     )
                     .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
-                    .child(button_auto(theme, mode, ButtonVariant::Primary).flex_shrink(0.0)),
+                    .child(button_auto(theme, mode, ButtonVariant::Primary, true).flex_shrink(0.0)),
             )
     }
 
@@ -353,6 +354,7 @@ impl Catalog {
                         theme,
                         labels::CLOSE_DRAWER,
                         ButtonVariant::Secondary,
+                        true,
                     )),
             ));
         }
@@ -372,6 +374,7 @@ impl Catalog {
                         theme,
                         labels::CLOSE_POPOVER,
                         ButtonVariant::Secondary,
+                        true,
                     )),
             ));
         }
@@ -421,8 +424,8 @@ impl Catalog {
                     .font_size(theme.font_md)
                     .fg(theme.text_secondary),
                 row().gap(theme.space_sm).children([
-                    button_auto(theme, labels::CANCEL, ButtonVariant::Secondary),
-                    button_auto(theme, labels::CONFIRM, ButtonVariant::Primary),
+                    button_auto(theme, labels::CANCEL, ButtonVariant::Secondary, true),
+                    button_auto(theme, labels::CONFIRM, ButtonVariant::Primary, true),
                 ]),
             ));
         } else if let Some(message) = self.toast.clone() {

@@ -37,10 +37,12 @@ fn disabled_playground(catalog: &mut Catalog, theme: &Theme) -> El {
 
 /// A modal layer with a scrim and a focus trap.
 fn dialog_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let mut trigger = button_auto(theme, labels::OPEN_DIALOG, ButtonVariant::Primary);
-    if catalog.pg_disabled {
-        trigger = trigger.disabled(true);
-    };
+    let trigger = button_auto(
+        theme,
+        labels::OPEN_DIALOG,
+        ButtonVariant::Primary,
+        !catalog.pg_disabled,
+    );
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -74,10 +76,12 @@ fn dialog_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 
 /// A non-blocking pill that never takes focus from the page.
 fn toast_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let mut trigger = button_auto(theme, labels::SHOW_TOAST, ButtonVariant::Primary);
-    if catalog.pg_disabled {
-        trigger = trigger.disabled(true);
-    };
+    let trigger = button_auto(
+        theme,
+        labels::SHOW_TOAST,
+        ButtonVariant::Primary,
+        !catalog.pg_disabled,
+    );
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -114,10 +118,12 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 
 /// An anchored command menu with shortcuts and disabled rows.
 fn menu_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let mut trigger = button_auto(theme, labels::OPEN_MENU, ButtonVariant::Secondary);
-    if catalog.pg_disabled {
-        trigger = trigger.disabled(true);
-    }
+    let mut trigger = button_auto(
+        theme,
+        labels::OPEN_MENU,
+        ButtonVariant::Secondary,
+        !catalog.pg_disabled,
+    );
     trigger = trigger.expanded(catalog.menu_open);
     let preview = col()
         .gap(theme.space_md)
@@ -177,8 +183,8 @@ fn tooltip_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
              edge is clamped so a narrow window never scrolls it off screen.",
         ));
     let playground = stage::chip_row(vec![
-        button_auto(theme, "Short hint", ButtonVariant::Secondary),
-        button_auto(theme, "Long hint", ButtonVariant::Secondary),
+        button_auto(theme, "Short hint", ButtonVariant::Secondary, true),
+        button_auto(theme, "Long hint", ButtonVariant::Secondary, true),
     ]);
     let _ = cx;
     template::page(
@@ -202,10 +208,12 @@ fn tooltip_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 
 /// An anchored popover panel under its trigger.
 fn popover_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let mut trigger = button_auto(theme, labels::OPEN_POPOVER, ButtonVariant::Secondary);
-    if catalog.pg_disabled {
-        trigger = trigger.disabled(true);
-    }
+    let mut trigger = button_auto(
+        theme,
+        labels::OPEN_POPOVER,
+        ButtonVariant::Secondary,
+        !catalog.pg_disabled,
+    );
     trigger = trigger.expanded(catalog.popover.is_open());
     let preview = col()
         .gap(theme.space_md)
@@ -239,10 +247,12 @@ fn popover_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 
 /// A slide-over drawer sheet.
 fn drawer_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let mut trigger = button_auto(theme, labels::OPEN_DRAWER, ButtonVariant::Secondary);
-    if catalog.pg_disabled {
-        trigger = trigger.disabled(true);
-    }
+    let mut trigger = button_auto(
+        theme,
+        labels::OPEN_DRAWER,
+        ButtonVariant::Secondary,
+        !catalog.pg_disabled,
+    );
     trigger = trigger.expanded(catalog.drawer.is_open());
     let preview = col()
         .gap(theme.space_md)
@@ -311,6 +321,7 @@ fn context_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             theme,
             labels::OPEN_CONTEXT,
             ButtonVariant::Secondary,
+            true,
         )]))
         .child(checkbox_auto(
             theme,

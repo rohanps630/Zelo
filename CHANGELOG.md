@@ -1,7 +1,19 @@
 # Changelog
 
+Versioning: 0.x — minor releases may break API, always announced here
+under Unreleased before they ship; deprecated items carry a removal
+note and are removed by the next minor. MSRV is pinned in the root
+`Cargo.toml` (`rust-version`) and checked in CI.
+
 ## Unreleased
 
+- Breaking: `button_auto(theme, label, variant)` gains an explicit
+  `enabled: bool` parameter, matching every other `*_auto` widget; the
+  disabled form now paints the styled disabled palette instead of
+  chaining `.disabled(true)` over enabled colors.
+- `zelo::prelude` now re-exports the full `*_auto` widget family (plus
+  `menu`, `scrollbar`, and `PhaseError`); previously only `button_auto`
+  was reachable through the documented one-line import.
 - Hover/press/focus transitions no longer rebuild the view for apps that
   never read interaction state: declarative `El::hover_bg`/`active_bg`/
   `focus_border_*` styles (boxed `InteractionStyles` on `Node`) resolve at
