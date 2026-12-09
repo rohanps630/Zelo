@@ -483,6 +483,8 @@ impl Catalog {
 }
 
 /// Keycap pill hinting the keyboard shortcut that focuses the filter.
+/// Fixed width: `Ctrl+K` is wider than `⌘K`, and a content-sized pill
+/// would shift its neighbours between platforms (golden pixels differ).
 fn keycap(theme: &Theme, hint: &str) -> El {
     text(hint)
         .font_size(theme.font_xs)
@@ -491,7 +493,7 @@ fn keycap(theme: &Theme, hint: &str) -> El {
         .text_align(TextAlign::Center)
         .center_vertical(true)
         .text_wrap(false)
-        .px(theme.space_sm, 0.0)
+        .w(56.0)
         .h(22.0)
         .bg(theme.surface_hover)
         .border(theme.border_hairline, theme.border)

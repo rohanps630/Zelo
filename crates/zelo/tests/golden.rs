@@ -58,6 +58,16 @@ fn masked_pixels(agent: &Agent<Runtime<Catalog>>) -> Vec<u8> {
             }
         }
     }
+    // The stage scrollbar lane (rightmost ~14 logical px): thumb geometry
+    // derives from measured content height, whose sub-pixel rounding can
+    // vary by platform text metrics even with the bundled font.
+    let lane_x0 = width.saturating_sub((14.0 * scale).ceil() as usize);
+    for y in 0..height {
+        let row = y * width;
+        if let Some(span) = pixels.get_mut((row + lane_x0) * 4..(row + width) * 4) {
+            span.fill(0);
+        }
+    }
     pixels
 }
 
