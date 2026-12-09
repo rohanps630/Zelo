@@ -1,5 +1,6 @@
 //! Deterministic virtual-clock headless engine, JSON geometry-invariant checks, and PNG export.
 
+pub mod audit;
 pub mod driver;
 
 use std::path::Path;
@@ -66,6 +67,7 @@ pub struct SemanticNode {
     pub focused: bool,
 }
 
+pub use audit::{SnapshotReport, ViewportSpec};
 pub use driver::{Agent, HarnessTarget};
 
 /// Runs automatic geometry and contrast invariant checks directly against the post-layout [`Arena`].
