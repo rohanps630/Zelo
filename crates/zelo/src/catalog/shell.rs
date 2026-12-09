@@ -348,6 +348,9 @@ impl Catalog {
         cx: &Cx<'_>,
         m: &Metrics,
     ) -> El {
+        if self.palette_open {
+            root = root.child(self.palette_panel(theme, cx, m));
+        }
         if self.select_open {
             let selected = self
                 .selected_option

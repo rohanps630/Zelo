@@ -8,6 +8,8 @@
 
 /// Sidebar search field. Doubles as the field's semantic label.
 pub(super) const FILTER: &str = "Filter components…";
+/// Command palette search field.
+pub(super) const PALETTE_FIELD: &str = "Search components…";
 /// Single-line demo input on the text-field page.
 pub(super) const INPUT: &str = "Type your name…";
 /// Multi-line demo textarea on the text-field page.

@@ -78,6 +78,7 @@ impl Catalog {
                         labels::FILTER => self.filter.pointer_down(index, clicks),
                         labels::INPUT => self.input.pointer_down(index, clicks),
                         labels::BUTTON_TEXT_FIELD => self.btn_text.pointer_down(index, clicks),
+                        labels::PALETTE_FIELD => self.palette_query.pointer_down(index, clicks),
                         _ => self.area.pointer_down(index, clicks),
                     }
                 }
@@ -308,6 +309,22 @@ impl Catalog {
     /// arrows. Range controls (slider/splits/scrollbars) never arrive here —
     /// the runtime turns their arrows into [`AppEvent::Step`] (see `step_by`).
     fn key_down(&mut self, key: KeyChord, cx: &mut Cx<'_>) -> Update {
+        // Palette owns arrows/Enter while open; other keys fall through
+        // to the palette field below.
+        if self.palette_open {
+            match key.key {
+                Key::ArrowDown => return rebuild_if(self.palette_move(1)),
+                Key::ArrowUp => return rebuild_if(self.palette_move(-1)),
+                Key::Enter => {
+                    if let Some(page) = self.palette_active() {
+                        self.palette_open = false;
+                        return rebuild_if(self.open_page(page));
+                    }
+                    return Update::None;
+                }
+                _ => {}
+            }
+        }
         if self.focused_field(cx).is_some() {
             return self.type_into_focus(&AppEvent::KeyDown { key }, cx);
         }
@@ -400,6 +417,7 @@ impl Catalog {
     /// Closes an open dropdown or command menu and its stack entry,
     /// returning focus to the control that opened it.
     fn close_transient(&mut self, arena: &mut Arena) {
+        self.palette_open = false;
         if !(self.select_open || self.menu_open) {
             return;
         }
@@ -414,6 +432,8 @@ impl Catalog {
 /// True when `label` belongs to an open overlay panel rather than the page.
 fn is_overlay_target(label: &str) -> bool {
     labels::SELECT_OPTIONS.contains(&label)
+        || label == labels::PALETTE_FIELD
+        || label.starts_with(super::palette::ROW_PREFIX)
         || MENU_ITEMS
             .iter()
             .any(|item| !item.is_divider() && item.label == label)

@@ -20,6 +20,7 @@ mod labels;
 mod metrics;
 mod page;
 mod pages;
+mod palette;
 mod platform;
 mod shell;
 mod stage;
@@ -131,7 +132,6 @@ pub struct Catalog {
     last_focus: Option<NodeKey>,
     nav_query: Option<String>,
     nav_cache: Vec<(Category, Vec<PageId>)>,
-    pending_focus: bool,
     drag: Drag,
     drag_rect: Rect,
     last_pointer: Point,
@@ -181,6 +181,11 @@ pub struct Catalog {
     btn_text: TextEdit,
     /// Template accessibility-panel state (see `template::A11yPanel`).
     a11y: template::A11yPanel,
+    palette_open: bool,
+    palette_query: TextEdit,
+    palette_active: usize,
+    pending_palette_focus: bool,
+    recent_pages: Vec<PageId>,
 }
 
 impl Catalog {
@@ -214,7 +219,6 @@ impl Catalog {
             last_focus: None,
             nav_query: None,
             nav_cache: Vec::new(),
-            pending_focus: false,
             drag: Drag::None,
             drag_rect: Rect::ZERO,
             last_pointer: Point::ZERO,
@@ -272,6 +276,11 @@ impl Catalog {
                 stale: true,
                 ..template::A11yPanel::default()
             },
+            palette_open: false,
+            palette_query: TextEdit::single_line().with_placeholder(labels::PALETTE_FIELD),
+            palette_active: 0,
+            pending_palette_focus: false,
+            recent_pages: Vec::new(),
         }
     }
 
@@ -305,6 +314,11 @@ impl Catalog {
     fn show_page(&mut self, page: PageId) -> bool {
         self.a11y.arm();
         self.a11y.blank();
+        if self.page != page {
+            self.recent_pages.retain(|recent| *recent != page);
+            self.recent_pages.insert(0, page);
+            self.recent_pages.truncate(5);
+        }
         self.drag = Drag::None;
         self.tooltip = false;
         self.sidebar_open = false;
@@ -461,11 +475,13 @@ impl App for Catalog {
         if action != FOCUS_SEARCH {
             return Update::None;
         }
-        self.sidebar_open = true;
-        self.pending_focus = true;
-        if focus_label(cx, labels::FILTER) {
-            self.filter.select_all();
-            self.pending_focus = false;
+        // Primary+K opens the command palette (recent pages first).
+        self.palette_open = true;
+        self.palette_active = 0;
+        self.pending_palette_focus = true;
+        if focus_label(cx, labels::PALETTE_FIELD) {
+            self.palette_query.select_all();
+            self.pending_palette_focus = false;
         }
         Update::Rebuild
     }
@@ -503,9 +519,9 @@ impl App for Catalog {
             let _ = self.switch_spring.step(dt_secs);
             update = Update::Rebuild;
         }
-        if self.pending_focus && focus_label(cx, labels::FILTER) {
-            self.filter.select_all();
-            self.pending_focus = false;
+        if self.pending_palette_focus && focus_label(cx, labels::PALETTE_FIELD) {
+            self.palette_query.select_all();
+            self.pending_palette_focus = false;
             update = Update::Rebuild;
         }
         update

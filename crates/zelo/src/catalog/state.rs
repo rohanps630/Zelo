@@ -40,6 +40,12 @@ impl Catalog {
             self.clicks = self.clicks.saturating_add(1);
             return Update::Rebuild;
         }
+        if let Some(title) = label.strip_prefix(super::palette::ROW_PREFIX)
+            && let Some(page) = PageId::from_title(title)
+        {
+            self.palette_open = false;
+            return rebuild_if(self.open_page(page));
+        }
         if let Some(page) = PageId::from_title(label) {
             return rebuild_if(self.open_page(page));
         }
@@ -306,6 +312,10 @@ impl Catalog {
 
     /// Dismisses the top overlay on `Escape`, which a toast deliberately ignores.
     pub(super) fn escape_overlay(&mut self, arena: &mut Arena) -> Update {
+        if self.palette_open {
+            self.palette_open = false;
+            return Update::Rebuild;
+        }
         let Some(kind) = self.overlays.top_kind() else {
             return Update::None;
         };

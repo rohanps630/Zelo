@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
-use zelo_core::{Point, Size};
+use zelo_core::{Key, Modifiers, Point, Size};
 use zelo_harness::{Agent, HarnessError, HarnessTarget, ViewportSpec};
 
 fn slug(title: &str) -> String {
@@ -76,6 +76,22 @@ fn render_every_page() -> Result<(), Box<dyn std::error::Error>> {
             agent.wait_until_quiescent(8)?;
             if page != PageId::Overview {
                 click_nav(&mut agent, page)?;
+            }
+            if std::env::var("ZELO_RENDER_PALETTE").is_ok() {
+                agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
+                agent.type_text("tab")?;
+                agent.wait_until_quiescent(8)?;
+                let state = format!("palette-{theme}");
+                let reports = agent.audit_viewports(&state, &out, &ViewportSpec::STANDARD)?;
+                for report in &reports {
+                    assert!(
+                        report.is_clean(),
+                        "{}: {:?}",
+                        report.state_name,
+                        report.violations
+                    );
+                }
+                agent.press_key(Key::Escape)?;
             }
             let state = format!("{}-{theme}", slug(page.title()));
             let reports = agent.audit_viewports(&state, &out, &ViewportSpec::STANDARD)?;

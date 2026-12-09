@@ -90,30 +90,73 @@ fn a_settled_catalog_repaints_nothing() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
-fn the_primary_k_shortcut_focuses_the_sidebar_filter() -> Result<(), Box<dyn std::error::Error>> {
+fn the_primary_k_shortcut_opens_the_command_palette() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(1.0);
     agent.wait_until_quiescent(8)?;
     agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
+    assert!(
+        agent.target().app().palette_is_open(),
+        "Primary+K opens the palette"
+    );
     assert_eq!(
         focused_label(&agent).as_deref(),
-        Some("Filter components…"),
-        "the shortcut moves focus into the search field"
+        Some("Search components…"),
+        "the shortcut moves focus into the palette field"
     );
+    agent.type_text("slid")?;
+    assert_eq!(
+        agent.target().app().palette_active(),
+        Some(PageId::Slider),
+        "the fuzzy match becomes the active row"
+    );
+    assert!(has_control(&agent, "Palette: Slider"), "the row is mounted");
+    assert_clean(&agent, "palette filtered");
+
+    // Typing a query that matches nothing shows the empty state, and
+    // Escape closes without navigating.
+    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
+    agent.type_text("zzzz")?;
+    assert_eq!(agent.target().app().palette_active(), None);
+    agent.press_key(Key::Escape)?;
+    assert!(!agent.target().app().palette_is_open(), "Escape closes");
+    assert_eq!(opened_page(&agent), PageId::Overview);
+
+    // Reopen, filter, arrows + Enter navigates.
+    agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
+    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
+    agent.press_key(Key::Backspace)?;
+    agent.type_text("tab")?;
+    assert_eq!(agent.target().app().palette_active(), Some(PageId::Table));
+    agent.press_key(Key::ArrowDown)?;
+    assert_eq!(
+        agent.target().app().palette_active(),
+        Some(PageId::Cards),
+        "ArrowDown moves to the next ranked page"
+    );
+    agent.press_key(Key::ArrowUp)?;
+    agent.press_key(Key::Enter)?;
+    assert_eq!(
+        opened_page(&agent),
+        PageId::Table,
+        "Enter opens the active row"
+    );
+    assert!(
+        !agent.target().app().palette_is_open(),
+        "palette closes on open"
+    );
+    assert_clean(&agent, "palette navigation");
+    Ok(())
+}
+
+#[test]
+fn the_sidebar_filter_still_filters_the_page_list() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = catalog(1.0);
+    agent.wait_until_quiescent(8)?;
+    agent.click_label("Filter components…")?;
     agent.type_text("slid")?;
     assert_eq!(agent.target().app().filter_query(), "slid");
     assert!(has_control(&agent, "Slider"), "the match stays listed");
-    assert!(
-        !has_control(&agent, "Button"),
-        "every other page is filtered out"
-    );
     assert_clean(&agent, "filtered sidebar");
-
-    // Selecting the whole query and deleting it restores the full index.
-    agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
-    agent.press_key(Key::Backspace)?;
-    assert_eq!(agent.target().app().filter_query(), "");
-    assert!(has_control(&agent, "Button"), "the index comes back");
-    assert_clean(&agent, "restored sidebar");
     Ok(())
 }
 

@@ -17,6 +17,7 @@ pub(super) enum Field {
     Name,
     Notes,
     ButtonLabel,
+    Palette,
 }
 
 impl Catalog {
@@ -27,6 +28,7 @@ impl Catalog {
             labels::INPUT => Some(Field::Name),
             labels::AREA => Some(Field::Notes),
             labels::BUTTON_TEXT_FIELD => Some(Field::ButtonLabel),
+            labels::PALETTE_FIELD => Some(Field::Palette),
             _ => None,
         }
     }
@@ -37,6 +39,7 @@ impl Catalog {
             Field::Name => &mut self.input,
             Field::Notes => &mut self.area,
             Field::ButtonLabel => &mut self.btn_text,
+            Field::Palette => &mut self.palette_query,
         }
     }
 
@@ -146,6 +149,9 @@ impl Catalog {
     fn note_edit(&mut self, field: Field) {
         if field == Field::Filter {
             self.sidebar_scroll.scroll_to_start();
+        }
+        if field == Field::Palette {
+            self.palette_active = 0;
         }
         // A long single-line value shifts its well so the caret stays visible.
         let width = if field == Field::Filter { 220.0 } else { 260.0 };
