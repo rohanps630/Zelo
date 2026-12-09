@@ -50,24 +50,33 @@ pub enum PageId {
     Toggles,
     Selection,
     Slider,
+    RangeSlider,
     TextFields,
+    NumberInput,
     Select,
+    Combobox,
+    ColorPicker,
     Table,
     VirtualList,
+    Tree,
     Dialog,
     Toast,
     Menu,
     Tooltip,
+    Popover,
+    Drawer,
+    ContextMenu,
     Cards,
     ScrollView,
     SplitPane,
     Worker,
-    Stateful,
+    Collapsible,
+    Accordion,
 }
 
 impl PageId {
     /// Every page, in sidebar order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 32] = [
         Self::Overview,
         Self::Text,
         Self::Badge,
@@ -78,19 +87,28 @@ impl PageId {
         Self::Toggles,
         Self::Selection,
         Self::Slider,
+        Self::RangeSlider,
         Self::TextFields,
+        Self::NumberInput,
         Self::Select,
+        Self::Combobox,
+        Self::ColorPicker,
         Self::Table,
         Self::VirtualList,
+        Self::Tree,
         Self::Dialog,
         Self::Toast,
         Self::Menu,
         Self::Tooltip,
+        Self::Popover,
+        Self::Drawer,
+        Self::ContextMenu,
         Self::Cards,
         Self::ScrollView,
         Self::SplitPane,
         Self::Worker,
-        Self::Stateful,
+        Self::Collapsible,
+        Self::Accordion,
     ];
 
     /// Category this page is grouped under.
@@ -105,12 +123,26 @@ impl PageId {
             | Self::Toggles
             | Self::Selection
             | Self::Slider
+            | Self::RangeSlider
             | Self::TextFields
+            | Self::NumberInput
             | Self::Select
-            | Self::Stateful => Category::Inputs,
-            Self::Table | Self::VirtualList => Category::Data,
-            Self::Dialog | Self::Toast | Self::Menu | Self::Tooltip => Category::Overlays,
-            Self::Cards | Self::ScrollView | Self::SplitPane | Self::Worker => Category::Layout,
+            | Self::Combobox
+            | Self::ColorPicker => Category::Inputs,
+            Self::Table | Self::VirtualList | Self::Tree => Category::Data,
+            Self::Dialog
+            | Self::Toast
+            | Self::Menu
+            | Self::Tooltip
+            | Self::Popover
+            | Self::Drawer
+            | Self::ContextMenu => Category::Overlays,
+            Self::Cards
+            | Self::ScrollView
+            | Self::SplitPane
+            | Self::Worker
+            | Self::Collapsible
+            | Self::Accordion => Category::Layout,
         }
     }
 
@@ -128,19 +160,28 @@ impl PageId {
             Self::Toggles => "Toggle & Switch",
             Self::Selection => "Checkbox & Radio",
             Self::Slider => "Slider",
+            Self::RangeSlider => "Range Slider",
             Self::TextFields => "TextInput & Textarea",
+            Self::NumberInput => "Number Input",
             Self::Select => "Select",
+            Self::Combobox => "Combobox",
+            Self::ColorPicker => "Colour Picker",
             Self::Table => "Table",
             Self::VirtualList => "VirtualList",
+            Self::Tree => "Tree",
             Self::Dialog => "Dialog",
             Self::Toast => "Toast",
             Self::Menu => "Menu",
             Self::Tooltip => "Tooltip",
+            Self::Popover => "Popover",
+            Self::Drawer => "Drawer",
+            Self::ContextMenu => "Context Menu",
             Self::Cards => "Card & Tabs",
             Self::ScrollView => "ScrollView",
             Self::SplitPane => "SplitPane",
             Self::Worker => "Worker Wakeup",
-            Self::Stateful => "Stateful Widgets",
+            Self::Collapsible => "Collapsible",
+            Self::Accordion => "Accordion",
         }
     }
 
@@ -166,27 +207,34 @@ impl PageId {
                 "Checkbox and radio groups with checked state and a disabled sample."
             }
             Self::Slider => "A draggable slider with keyboard stepping and a live numeric value.",
+            Self::RangeSlider => "A clamped, snapped range value with Home/End and arrow stepping.",
             Self::TextFields => {
                 "Single-line and multi-line editing with selection, undo, and IME preedit."
             }
+            Self::NumberInput => "A numeric field with steppers, clamping, and text sync.",
             Self::Select => "An anchored dropdown that announces its expanded state.",
+            Self::Combobox => "A select field with an in-flow option panel and a chosen value.",
+            Self::ColorPicker => "Hue, saturation, and value editing with a live swatch.",
             Self::Table => "Sortable columns, row selection, and a scrolling, striped body.",
             Self::VirtualList => {
                 "One hundred thousand rows, of which only the viewport is mounted."
             }
+            Self::Tree => "Expandable branches with arrow-key navigation between rows.",
             Self::Dialog => "A modal scrim that traps focus and dismisses on Escape.",
             Self::Toast => "A non-blocking pill that never steals focus from the page.",
             Self::Menu => "A command menu with shortcuts, a divider, and destructive rows.",
             Self::Tooltip => "A hover hint that floats under its trigger and stays on screen.",
+            Self::Popover => "An anchored floating panel that dismisses on Escape.",
+            Self::Drawer => "A slide-over sheet with a scrim and its own close action.",
+            Self::ContextMenu => "A menu at the pointer, opened by right-click or the playground.",
             Self::Cards => "Nested surfaces plus a segmented tab strip that swaps the body.",
             Self::ScrollView => "A stateful scroll container with a draggable scrollbar thumb.",
             Self::SplitPane => "Nested horizontal and vertical splits with draggable handles.",
             Self::Worker => {
                 "A real background thread that wakes a sleeping loop through the wakeup channel."
             }
-            Self::Stateful => {
-                "The stateful widget family: accordion, tree, combobox, pickers, and steppers."
-            }
+            Self::Collapsible => "A disclosure whose collapsed body unmounts entirely.",
+            Self::Accordion => "Exclusive sections: opening one closes the others.",
         }
     }
 
@@ -204,19 +252,28 @@ impl PageId {
             Self::Toggles => &["switch", "toggle", "checked"],
             Self::Selection => &["checkbox", "radio", "disabled"],
             Self::Slider => &["slider", "numeric", "min/max"],
+            Self::RangeSlider => &["slider", "numeric", "min/max"],
             Self::TextFields => &["text-input", "selection", "ime"],
+            Self::NumberInput => &["numeric", "steppers"],
             Self::Select => &["menu", "expanded", "selected"],
+            Self::Combobox => &["combo-box", "expanded", "selected"],
+            Self::ColorPicker => &["slider", "numeric", "hue"],
             Self::Table => &["button", "checked", "sortable"],
             Self::VirtualList => &["scroll-view", "virtual"],
+            Self::Tree => &["tree-item", "expanded", "selected"],
             Self::Dialog => &["dialog", "modal"],
             Self::Toast => &["button", "live-region"],
             Self::Menu => &["menu", "menuitem", "expanded"],
             Self::Tooltip => &["tooltip", "hover"],
+            Self::Popover => &["dialog", "expanded"],
+            Self::Drawer => &["dialog", "modal"],
+            Self::ContextMenu => &["menu", "menuitem"],
             Self::Cards => &["container", "tab", "checked"],
             Self::ScrollView => &["slider", "scroll-view"],
             Self::SplitPane => &["slider", "numeric"],
             Self::Worker => &["live-region", "worker"],
-            Self::Stateful => &["expanded", "tree-item", "combo-box", "numeric", "selected"],
+            Self::Collapsible => &["expanded"],
+            Self::Accordion => &["expanded"],
         }
     }
 

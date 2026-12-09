@@ -253,6 +253,37 @@ fn large_text_uses_the_relaxed_three_to_one_floor() -> Result<(), PhaseError> {
 }
 
 #[test]
+fn text_extent_past_its_bounds_is_reported() -> Result<(), PhaseError> {
+    // A label squeezed/wrapped past its box paints outside its pill —
+    // node bounds alone stay clean, so the measured text extent must be
+    // compared against the bounds explicitly.
+    let (mut arena, root) = arena_with_root()?;
+    let label = arena.insert(Node {
+        role: SemanticRole::Button,
+        label: Some("Go to Card & Tabs".to_owned()),
+        text: Some("Go to Card & Tabs".to_owned()),
+        text_size: zelo_core::Size::new(180.0, 40.0),
+        ..Node::default()
+    })?;
+    arena.append_child(root, label)?;
+    place(&mut arena, label, Rect::new(16.0, 16.0, 120.0, 20.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::TextOverflow { .. }
+        )),
+        "text larger than its box is reported: {:?}",
+        violations(&arena)
+    );
+
+    if let Some(node) = arena.get_mut(label)? {
+        node.text_size = zelo_core::Size::new(110.0, 18.0);
+    }
+    assert!(violations(&arena).is_empty(), "{:?}", violations(&arena));
+    Ok(())
+}
+
+#[test]
 fn semantic_json_dump_carries_labels_and_roles() -> Result<(), Box<dyn std::error::Error>> {
     let (mut arena, root) = arena_with_root()?;
     let button = arena.insert(Node {

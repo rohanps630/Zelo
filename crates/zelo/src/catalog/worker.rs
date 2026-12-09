@@ -63,6 +63,16 @@ pub(super) struct WorkerDemo {
 impl WorkerDemo {
     /// Starts a job, ignoring the press while one is already in flight.
     pub(super) fn start(&mut self, sender: WakeupSender) -> bool {
+        if !self.begin() {
+            return false;
+        }
+        spawn(sender);
+        true
+    }
+
+    /// Arms the demo state without spawning anything (the timer-driven
+    /// path used where threads are unavailable, e.g. wasm).
+    pub(super) fn begin(&mut self) -> bool {
         if self.running {
             return false;
         }
@@ -70,7 +80,6 @@ impl WorkerDemo {
         self.finished = false;
         self.done = 0;
         self.total = STEPS;
-        spawn(sender);
         true
     }
 
@@ -119,6 +128,24 @@ mod tests {
         assert!((demo.fraction() - 0.4).abs() < 0.001);
         assert!(demo.apply(CatalogJob::Finished { items: 5 }));
         assert!(!demo.running && demo.finished);
+        assert!((demo.fraction() - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_timer_path_finishes_without_spawning() {
+        // The wasm path: `begin()` arms the state, then the same
+        // `CatalogJob` steps a timer would deliver drive it to finished.
+        let mut demo = WorkerDemo::default();
+        assert!(demo.begin());
+        assert!(!demo.begin(), "a second start while running is ignored");
+        for step in 1..=STEPS {
+            assert!(demo.apply(CatalogJob::Progress {
+                done: step,
+                total: STEPS
+            }));
+        }
+        assert!(demo.apply(CatalogJob::Finished { items: STEPS }));
+        assert!(demo.finished && !demo.running);
         assert!((demo.fraction() - 1.0).abs() < f32::EPSILON);
     }
 

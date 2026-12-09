@@ -1,30 +1,41 @@
-//! Display pages: Text, Badge, Progress, Image, and Divider.
+//! Display pages: Text, Badge, Progress, Image, and Divider, each on the
+//! shared template with a live preview and a prop-driving playground.
 
 use zelo_core::{AlignItems, FlexWrap, FontWeight, ImageFit, Overflow, TextAlign};
 use zelo_kit::{
-    ButtonVariant, El, Theme, badge, button_styled, card, col, divider, divider_vertical, image,
-    progress, row, text,
+    ButtonVariant, El, Theme, badge, button_auto, button_styled, checkbox, col, divider,
+    divider_vertical, image, progress, row, text,
 };
 
-use super::super::Catalog;
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
 use super::super::stage;
+use super::super::template::{self, PageSpec};
+use super::super::{Catalog, labels};
 use crate::app::Cx;
 
 pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
     match catalog.page() {
-        PageId::Text => text_page(theme),
-        PageId::Badge => badge_page(theme),
+        PageId::Text => text_page(catalog, theme, cx),
+        PageId::Badge => badge_page(catalog, theme, cx),
         PageId::Progress => progress_page(catalog, theme, cx, m),
         PageId::Image => image_page(catalog, theme, cx, m),
-        PageId::Divider => divider_page(theme),
+        PageId::Divider => divider_page(catalog, theme, cx),
         other => stage::header(theme, other),
     }
 }
 
-/// The type scale, the four weights, alignment, and wrapping.
-fn text_page(theme: &Theme) -> El {
+/// The type scale, the four weights, alignment, and wrapping. The sample
+/// copy is a playground prop: typing rewrites every row live.
+fn text_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+    let sample = {
+        let text = catalog.pg_sample.text().trim();
+        if text.is_empty() {
+            "Zelo paints every glyph on the CPU".to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
     let scale = [
         ("font_xs", theme.font_xs, FontWeight::Regular),
         ("font_sm", theme.font_sm, FontWeight::Regular),
@@ -48,7 +59,7 @@ fn text_page(theme: &Theme) -> El {
                         .text_wrap(false),
                 )
                 .child(
-                    text("Zelo paints every glyph on the CPU")
+                    text(sample.clone())
                         .font_size(*size)
                         .font_weight(*weight)
                         .fg(theme.text)
@@ -96,95 +107,114 @@ fn text_page(theme: &Theme) -> El {
                 .text_align(TextAlign::End),
         ]);
 
-    stage::page(
+    let preview = col()
+        .gap(theme.space_md)
+        .children(scale_rows)
+        .child(weights)
+        .child(alignments)
+        .child(
+            text(
+                "A paragraph wraps at the content box it is given, so the same copy reflows \
+                 from a 320px window to a 1280px one without re-measuring anything by hand. \
+                 The CPU engine shapes once per layout flush and reuses the run while only \
+                 paint changes.",
+            )
+            .font_size(theme.font_md)
+            .fg(theme.text_secondary),
+        );
+    let playground = col()
+        .gap(theme.space_sm)
+        .child(
+            catalog
+                .pg_sample
+                .view_state(theme, cx.state_of(labels::SAMPLE_TEXT)),
+        )
+        .child(stage::caption(
+            theme,
+            "The sample copy above is this field's text, at every step of the type scale.",
+        ));
+    template::page(
         theme,
         PageId::Text,
-        [
-            card(theme, "Type scale", col().gap(theme.space_xs).children(scale_rows)),
-            card(
-                theme,
-                "Weights",
-                col()
-                    .gap(theme.space_sm)
-                    .child(weights)
-                    .child(stage::caption(
-                        theme,
-                        "Weights resolve through the same shaping engine that measures the run.",
-                    )),
+        PageSpec::new(
+            preview,
+            sample.clone(),
+            playground,
+            format!(
+                "text(\"{sample}\")\n    .font_size(theme.font_md)\n    .font_weight(FontWeight::Regular)"
             ),
-            card(
-                theme,
-                "Alignment",
-                col()
-                    .gap(theme.space_sm)
-                    .child(alignments)
-                    .child(stage::caption(
-                        theme,
-                        "Alignment positions glyphs inside the measured run; layout stays logical f32.",
-                    )),
-            ),
-            card(
-                theme,
-                "Wrapping",
-                col().gap(theme.space_sm).child(
-                    text(
-                        "A paragraph wraps at the content box it is given, so the same copy reflows \
-                         from a 320px window to a 1280px one without re-measuring anything by hand. \
-                         The CPU engine shapes once per layout flush and reuses the run while only \
-                         paint changes.",
-                    )
-                    .font_size(theme.font_md)
-                    .fg(theme.text_secondary),
-                ),
-            ),
-        ],
+            &[
+                "Tab — reach the sample field",
+                "Type — rewrites every scale row live",
+            ],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }
 
-/// Accent and neutral status pills.
-fn badge_page(theme: &Theme) -> El {
-    let pills = stage::chip_row(vec![
-        badge(theme, "new", true),
-        badge(theme, "stable", false),
-        badge(theme, "beta", true),
-        badge(theme, "deprecated", false),
-        badge(theme, "12", false),
-    ]);
-    let body = col().gap(theme.space_sm).children([
-        pills,
-        row()
-            .gap(theme.space_sm)
-            .align(AlignItems::Center)
-            .wrap(FlexWrap::Wrap)
-            .children([
-                badge(theme, "accent", true),
-                text("announces information; the tint is an alpha fill over the card.")
-                    .font_size(theme.font_sm)
-                    .fg(theme.text_secondary)
-                    .flex_grow(1.0)
-                    .flex_shrink(1.0)
-                    .min_w(0.0),
-            ]),
-    ]);
-    stage::page(
+/// Accent and neutral status pills; label and accent are playground props.
+fn badge_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+    let label = {
+        let text = catalog.pg_badge.text().trim();
+        if text.is_empty() {
+            "new".to_owned()
+        } else {
+            text.to_owned()
+        }
+    };
+    let preview = col()
+        .gap(theme.space_sm)
+        .child(stage::chip_row(vec![
+            badge(theme, &label, catalog.badge_accent),
+            badge(theme, "stable", false),
+            badge(theme, "beta", true),
+            badge(theme, "deprecated", false),
+            badge(theme, "12", false),
+        ]))
+        .child(stage::caption(
+            theme,
+            "Badges are text nodes with a pill radius, so they inherit the type scale.",
+        ));
+    let playground = col()
+        .gap(theme.space_sm)
+        .child(
+            catalog
+                .pg_badge
+                .view_state(theme, cx.state_of(labels::BADGE_TEXT)),
+        )
+        .child(checkbox(
+            theme,
+            "Accent badge",
+            catalog.badge_accent,
+            cx.state_of("Accent badge"),
+        ));
+    template::page(
         theme,
         PageId::Badge,
-        [card(
-            theme,
-            "Status pills",
-            col().gap(theme.space_md).child(body).child(stage::caption(
-                theme,
-                "Badges are text nodes with a pill radius, so they inherit the type scale.",
-            )),
-        )],
+        PageSpec::new(
+            preview,
+            label.clone(),
+            playground,
+            format!("badge(theme, \"{label}\", {})", catalog.badge_accent),
+            &["Tab — reach the label field and accent checkbox"],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }
 
-/// A determinate bar driven by the page's own buttons.
+/// A determinate bar driven by the playground's Less/More/Reset buttons.
 fn progress_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
-    let bar = progress(theme, catalog.progress, width);
-    let controls = stage::chip_row(vec![
+    let percent = format!("{:.0}%", catalog.progress * 100.0);
+    let preview = col()
+        .gap(theme.space_md)
+        .child(progress(theme, catalog.progress, width))
+        .child(stage::prop(theme, "Value", &percent));
+    let playground = stage::chip_row(vec![
         button_styled(theme, "Less", ButtonVariant::Secondary, cx.state_of("Less")),
         button_styled(theme, "More", ButtonVariant::Secondary, cx.state_of("More")),
         button_styled(
@@ -194,29 +224,30 @@ fn progress_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics)
             cx.state_of("Reset"),
         ),
     ]);
-    let body = col()
-        .gap(theme.space_md)
-        .child(bar)
-        .child(controls)
-        .child(stage::prop(
-            theme,
-            "Value",
-            &format!("{:.0}%", catalog.progress * 100.0),
-        ))
-        .child(stage::caption(
-            theme,
-            "The bar and its caption are the same value: one source of truth for paint and semantics.",
-        ));
-    stage::page(
+    template::page(
         theme,
         PageId::Progress,
-        [card(theme, "Live progress", body)],
+        PageSpec::new(
+            preview,
+            percent,
+            playground,
+            format!("progress(theme, {:.2}, width)", catalog.progress),
+            &["Enter / Space on Less, More, or Reset steps the value"],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }
 
-/// A decoded PNG and a raw RGBA8 texture, with the three fit modes.
+/// A decoded PNG and a raw RGBA8 texture; the fit mode is a playground prop.
 fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
     let side = (m.content_w - theme.space_lg * 2.0).clamp(64.0, 120.0);
+    let fit_name = match catalog.image_fit {
+        ImageFit::Contain => "Contain",
+        ImageFit::Cover => "Cover",
+        ImageFit::Fill => "Fill",
+    };
     let fits = stage::chip_row(
         [
             ("Contain", ImageFit::Contain),
@@ -271,68 +302,89 @@ fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
         previews = previews.child(stage::caption(theme, "No texture was uploaded"));
     }
 
-    let body = col()
+    let preview = col()
         .gap(theme.space_md)
         .child(previews)
-        .child(fits)
-        .child(stage::prop(
-            theme,
-            "Fit",
-            match catalog.image_fit {
-                ImageFit::Contain => "Contain",
-                ImageFit::Cover => "Cover",
-                ImageFit::Fill => "Fill",
-            },
-        ))
+        .child(stage::prop(theme, "Fit", fit_name))
         .child(stage::caption(
             theme,
             "Both images are clipped to their corner radius by the CPU blitter at any DPR.",
         ));
-    stage::page(theme, PageId::Image, [card(theme, "Image", body)])
+    template::page(
+        theme,
+        PageId::Image,
+        PageSpec::new(
+            preview,
+            "PNG decoded at startup".to_owned(),
+            fits,
+            format!("image(id)\n    .image_fit(ImageFit::{fit_name})\n    .w(side).h(side)"),
+            &["Enter / Space on a fit chip switches Contain / Cover / Fill"],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
+    )
 }
 
-/// Hairlines that stay one physical pixel wide.
-fn divider_page(theme: &Theme) -> El {
-    let stacked = col()
-        .gap(theme.space_sm)
-        .child(
-            text("Above the line")
-                .font_size(theme.font_sm)
-                .fg(theme.text),
+/// Hairlines that stay one physical pixel wide; orientation is a prop.
+fn divider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+    let (preview, preview_label, snippet) = if catalog.divider_vertical {
+        (
+            row()
+                .h(56.0)
+                .gap(theme.space_md)
+                .align(AlignItems::Center)
+                .child(text("Left").font_size(theme.font_sm).fg(theme.text))
+                .child(divider_vertical(theme))
+                .child(
+                    text("Right")
+                        .font_size(theme.font_sm)
+                        .fg(theme.text_secondary),
+                ),
+            "Left",
+            "divider_vertical(theme)",
         )
-        .child(divider(theme))
-        .child(
-            text("Below the line")
-                .font_size(theme.font_sm)
-                .fg(theme.text_secondary),
-        );
-    let split = row()
-        .h(56.0)
-        .gap(theme.space_md)
-        .align(AlignItems::Center)
-        .child(text("Left").font_size(theme.font_sm).fg(theme.text))
-        .child(divider_vertical(theme))
-        .child(
-            text("Right")
-                .font_size(theme.font_sm)
-                .fg(theme.text_secondary),
-        );
-    stage::page(
+    } else {
+        (
+            col()
+                .gap(theme.space_sm)
+                .child(
+                    text("Above the line")
+                        .font_size(theme.font_sm)
+                        .fg(theme.text),
+                )
+                .child(divider(theme))
+                .child(
+                    text("Below the line")
+                        .font_size(theme.font_sm)
+                        .fg(theme.text_secondary),
+                ),
+            "Above the line",
+            "divider(theme)",
+        )
+    };
+    let mut horizontal = button_auto(theme, "Horizontal", ButtonVariant::Secondary);
+    if !catalog.divider_vertical {
+        horizontal = horizontal.border(theme.border_thick, theme.focus_ring);
+    }
+    let mut vertical = button_auto(theme, "Vertical", ButtonVariant::Secondary);
+    if catalog.divider_vertical {
+        vertical = vertical.border(theme.border_thick, theme.focus_ring);
+    }
+    let _ = cx;
+    let playground = stage::chip_row(vec![horizontal, vertical]);
+    template::page(
         theme,
         PageId::Divider,
-        [
-            card(theme, "Horizontal", stacked),
-            card(
-                theme,
-                "Vertical",
-                col()
-                    .gap(theme.space_sm)
-                    .child(split)
-                    .child(stage::caption(
-                        theme,
-                        "A hairline keeps its single physical pixel and never shrinks in a squeezed row.",
-                    )),
-            ),
-        ],
+        PageSpec::new(
+            preview,
+            preview_label.to_owned(),
+            playground,
+            snippet.to_owned(),
+            &["Tab — reach the orientation chips (dividers are not focusable)"],
+        ),
+        &mut catalog.a11y,
+        &mut catalog.copy_snippet,
+        &mut catalog.code_panel,
     )
 }

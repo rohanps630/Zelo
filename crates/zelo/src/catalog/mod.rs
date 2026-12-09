@@ -1,9 +1,7 @@
-//! CPUI-style component catalog: a filterable sidebar and one dedicated,
-//! interactive page for every core widget Zelo ships (`PageId::ALL`), on the
-//! real CPU runtime. The stateful widget family (collapsible, accordion,
-//! number input, range slider, combobox, tree, colour picker) shares the
-//! Stateful page; drawer/popover/context-menu are covered by `zelo-kit`
-//! unit tests rather than catalog pages.
+//! CPUI-style component catalog: a grouped sidebar, a `Primary+K` command
+//! palette, and one dedicated template page for every core widget Zelo
+//! ships (`PageId::ALL`), on the real CPU runtime. See
+//! `docs/CATALOG_DESIGN.md` for the rebuild design.
 //!
 //! The catalog is opt-in (`features = ["catalog"]`), so a consumer never links demo
 //! code. It replaces the v0.2 window-wide gallery with the shape a desktop
@@ -20,14 +18,19 @@ mod labels;
 mod metrics;
 mod page;
 mod pages;
+mod palette;
+mod platform;
+mod playground;
 mod shell;
 mod stage;
 mod state;
+mod template;
 mod text_input;
 mod util;
 mod worker;
 
 pub use page::{Category, PageId};
+use playground::{BUTTON_VARIANT_NAMES, BUTTON_VARIANTS};
 pub use worker::CatalogJob;
 
 use zelo_core::Color;
@@ -35,9 +38,9 @@ use zelo_core::{
     ActionId, ImageFit, ImageId, Key, KeyChord, NodeKey, Point, Rect, SpringConfig, SpringTrack,
 };
 use zelo_kit::{
-    AccordionState, CollapsibleState, ColorPickerState, ComboboxState, El, MenuItem,
-    NumberInputState, OverlayHost, RangeSliderState, ScrollState, SplitState, TableState, TextEdit,
-    Theme, TreeState, VirtualList, col,
+    AccordionState, CollapsibleState, ColorPickerState, ComboboxState, ContextMenuState,
+    DrawerState, El, MenuItem, NumberInputState, OverlayHost, PopoverState, RangeSliderState,
+    ScrollState, SplitState, TableState, TextEdit, Theme, TreeState, VirtualList, col,
 };
 
 use crate::app::{App, AppEvent, Cx, Update, WorkerMessage};
@@ -49,6 +52,10 @@ use worker::WorkerDemo;
 
 /// Action that moves focus into the sidebar filter (`⌘K`, `Ctrl+K` elsewhere).
 const FOCUS_SEARCH: ActionId = ActionId::new("catalog.focus-search");
+/// Action that navigates back in page history (`Primary+[`).
+const NAV_BACK: ActionId = ActionId::new("catalog.nav-back");
+/// Action that navigates forward in page history (`Primary+]`).
+const NAV_FORWARD: ActionId = ActionId::new("catalog.nav-forward");
 
 /// Rows in the virtualized list page.
 pub(super) const LIST_ROWS: usize = 100_000;
@@ -94,6 +101,7 @@ enum Drag {
     #[default]
     None,
     Slider,
+    CodeResize,
     SplitOuter,
     SplitInner,
     SplitSidebar,
@@ -116,7 +124,6 @@ pub struct Catalog {
     last_focus: Option<NodeKey>,
     nav_query: Option<String>,
     nav_cache: Vec<(Category, Vec<PageId>)>,
-    pending_focus: bool,
     drag: Drag,
     drag_rect: Rect,
     last_pointer: Point,
@@ -159,6 +166,43 @@ pub struct Catalog {
     stateful_combobox: ComboboxState,
     stateful_tree: TreeState,
     stateful_color: ColorPickerState,
+    history_back: Vec<PageId>,
+    history_forward: Vec<PageId>,
+    btn_variant: usize,
+    btn_disabled: bool,
+    btn_text: TextEdit,
+    drawer: DrawerState,
+    popover: PopoverState,
+    popover_anchor: Rect,
+    context_menu: ContextMenuState,
+    context_anchor: Rect,
+    pg_sample: TextEdit,
+    pg_badge: TextEdit,
+    badge_accent: bool,
+    pg_toast: TextEdit,
+    pg_disabled: bool,
+    divider_vertical: bool,
+    tooltip_hint_text: String,
+    scroll_demo: ScrollState,
+    ov_name: TextEdit,
+    ov_email: TextEdit,
+    ov_name_err: Option<String>,
+    ov_email_err: Option<String>,
+    ov_notify: bool,
+    /// Template accessibility-panel state (see `template::A11yPanel`).
+    a11y: template::A11yPanel,
+    /// Last snippet a template page rendered; the Copy handler reads it.
+    copy_snippet: String,
+    /// Total `view()` calls (perf tests measure hover rebuilds with it).
+    view_calls: u32,
+    code_panel: template::CodePanel,
+    /// (height, pointer-y) captured when a code-panel resize drag starts.
+    code_drag_start: (f32, f32),
+    palette_open: bool,
+    palette_query: TextEdit,
+    palette_active: usize,
+    pending_palette_focus: bool,
+    recent_pages: Vec<PageId>,
 }
 
 impl Catalog {
@@ -192,7 +236,6 @@ impl Catalog {
             last_focus: None,
             nav_query: None,
             nav_cache: Vec::new(),
-            pending_focus: false,
             drag: Drag::None,
             drag_rect: Rect::ZERO,
             last_pointer: Point::ZERO,
@@ -223,6 +266,12 @@ impl Catalog {
             table: TableState::new(),
             table_rows: table_rows(),
             scroll_view: ScrollState::new(scroll_content_height()),
+            scroll_demo: ScrollState::new(220.0),
+            ov_name: TextEdit::single_line().with_placeholder(labels::OV_NAME),
+            ov_email: TextEdit::single_line().with_placeholder(labels::OV_EMAIL),
+            ov_name_err: None,
+            ov_email_err: None,
+            ov_notify: true,
             split_outer: SplitState::new(0.55).with_bounds(0.2, 0.8),
             split_inner: SplitState::new(0.5).with_bounds(0.15, 0.85),
             worker: WorkerDemo::default(),
@@ -237,6 +286,44 @@ impl Catalog {
             stateful_combobox: ComboboxState::default(),
             stateful_tree: TreeState::new(),
             stateful_color: ColorPickerState::new(Color::rgb(40, 120, 240)),
+            history_back: Vec::new(),
+            history_forward: Vec::new(),
+            btn_variant: 0,
+            btn_disabled: false,
+            btn_text: TextEdit::single_line()
+                .with_placeholder(labels::BUTTON_TEXT_FIELD)
+                .with_text("Save changes"),
+            drawer: DrawerState::new("Settings"),
+            popover: PopoverState::new(),
+            popover_anchor: Rect::ZERO,
+            context_menu: ContextMenuState::new(),
+            context_anchor: Rect::ZERO,
+            pg_sample: TextEdit::single_line()
+                .with_placeholder(labels::SAMPLE_TEXT)
+                .with_text("Zelo paints every glyph on the CPU"),
+            pg_badge: TextEdit::single_line()
+                .with_placeholder(labels::BADGE_TEXT)
+                .with_text("new"),
+            badge_accent: true,
+            pg_toast: TextEdit::single_line().with_placeholder(labels::TOAST_MSG),
+            pg_disabled: false,
+            divider_vertical: false,
+            tooltip_hint_text: labels::TOOLTIP_HINT.to_owned(),
+            a11y: template::A11yPanel {
+                role: "—".to_owned(),
+                state: "—".to_owned(),
+                stale: true,
+                ..template::A11yPanel::default()
+            },
+            copy_snippet: String::new(),
+            view_calls: 0,
+            code_panel: template::CodePanel::default(),
+            code_drag_start: (0.0, 0.0),
+            palette_open: false,
+            palette_query: TextEdit::single_line().with_placeholder(labels::PALETTE_FIELD),
+            palette_active: 0,
+            pending_palette_focus: false,
+            recent_pages: Vec::new(),
         }
     }
 
@@ -253,7 +340,28 @@ impl Catalog {
     }
 
     /// Opens `page`, resetting the stage scroll; `true` when the page changed.
+    ///
+    /// A user navigation pushes the previous page onto the back stack and
+    /// clears the forward stack. Programmatic sweeps (`zelo check`) call
+    /// this too, which only grows the (invisible-to-them) history.
     pub fn open_page(&mut self, page: PageId) -> bool {
+        let changed = self.page != page;
+        if changed {
+            self.history_back.push(self.page);
+            self.history_forward.clear();
+        }
+        self.show_page(page)
+    }
+
+    /// Moves to an already-decided `page` without touching history.
+    fn show_page(&mut self, page: PageId) -> bool {
+        self.a11y.arm();
+        self.a11y.blank();
+        if self.page != page {
+            self.recent_pages.retain(|recent| *recent != page);
+            self.recent_pages.insert(0, page);
+            self.recent_pages.truncate(5);
+        }
         self.drag = Drag::None;
         self.tooltip = false;
         self.sidebar_open = false;
@@ -263,22 +371,10 @@ impl Catalog {
         changed || scrolled
     }
 
-    /// Steps the worker demo has finished.
+    /// How many times `view()` has run (perf measurement).
     #[must_use]
-    pub fn worker_done(&self) -> u32 {
-        self.worker.done
-    }
-
-    /// True once the worker demo has reported completion.
-    #[must_use]
-    pub fn worker_finished(&self) -> bool {
-        self.worker.finished
-    }
-
-    /// How many times a demo button has been activated.
-    #[must_use]
-    pub fn clicks(&self) -> u32 {
-        self.clicks
+    pub fn view_calls(&self) -> u32 {
+        self.view_calls
     }
 
     /// Query the sidebar filter currently holds.
@@ -315,11 +411,16 @@ impl App for Catalog {
     fn init(&mut self, cx: &mut Cx<'_>) {
         cx.keymap
             .bind(None, KeyChord::primary(Key::Character('k')), FOCUS_SEARCH);
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character('[')), NAV_BACK);
+        cx.keymap
+            .bind(None, KeyChord::primary(Key::Character(']')), NAV_FORWARD);
         self.image_rgba = cx.insert_image_rgba(RGBA_SIZE, RGBA_SIZE, gradient_rgba());
         self.image_png = cx.insert_image_png(MARK_PNG).ok();
     }
 
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        self.view_calls = self.view_calls.saturating_add(1);
         let theme = self.theme();
         let metrics = Metrics::compute(cx.viewport, self.split.ratio(), &theme);
         self.metrics = metrics;
@@ -343,14 +444,22 @@ impl App for Catalog {
     }
 
     fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
+        if action == NAV_BACK {
+            return rebuild_if(self.go_back());
+        }
+        if action == NAV_FORWARD {
+            return rebuild_if(self.go_forward());
+        }
         if action != FOCUS_SEARCH {
             return Update::None;
         }
-        self.sidebar_open = true;
-        self.pending_focus = true;
-        if focus_label(cx, labels::FILTER) {
-            self.filter.select_all();
-            self.pending_focus = false;
+        // Primary+K opens the command palette (recent pages first).
+        self.palette_open = true;
+        self.palette_active = 0;
+        self.pending_palette_focus = true;
+        if focus_label(cx, labels::PALETTE_FIELD) {
+            self.palette_query.select_all();
+            self.pending_palette_focus = false;
         }
         Update::Rebuild
     }
@@ -364,13 +473,63 @@ impl App for Catalog {
 
     fn on_tick(&mut self, dt_secs: f32, cx: &mut Cx<'_>) -> Update {
         let mut update = Update::None;
-        if !self.switch_spring.is_settled() {
-            let _ = self.switch_spring.step(dt_secs);
+        // Accessibility panel: armed by navigation/props changes. The
+        // first armed frame only keeps the loop alive (the arena still
+        // holds the pre-change tree); the second recomputes the panel
+        // from the tree the previous frame mounted and rebuilds once so
+        // the new words paint. Frontends that sleep when idle therefore
+        // still converge — a view-side fix-up frame might never run.
+        if self.a11y.stale {
+            // Fast path (initial mount): the arena already holds this
+            // page's tree and its words differ from the blank panel, so
+            // one frame suffices. The guard frame below is only needed
+            // when the arena may still hold the *previous* tree (words
+            // equal to the panel's), where computing now would freeze
+            // stale values in.
+            let computed = self
+                .a11y
+                .query
+                .clone()
+                .map(|label| template::read_panel(cx, &label));
+            let differs = computed.as_ref().is_some_and(|(role, state)| {
+                (role != "—" || state != "—")
+                    && (role != &self.a11y.role || state != &self.a11y.state)
+            });
+            if self.a11y.second || differs {
+                if let Some((role, state)) = computed {
+                    self.a11y.role = role;
+                    self.a11y.state = state;
+                }
+                self.a11y.stale = false;
+                self.a11y.second = false;
+            } else {
+                self.a11y.second = true;
+            }
             update = Update::Rebuild;
         }
-        if self.pending_focus && focus_label(cx, labels::FILTER) {
-            self.filter.select_all();
-            self.pending_focus = false;
+        if !self.switch_spring.is_settled() {
+            // Snap the spring's sub-pixel velocity tail: at 120Hz the
+            // last 1% of travel takes most of a second to formally
+            // settle, repainting the thumb invisibly meanwhile and
+            // defeating quiescence waits. Within 1% (~0.2px of track
+            // travel) is visually at rest.
+            if (self.switch_spring.target - self.switch_spring.value).abs() <= 0.01 {
+                self.switch_spring.value = self.switch_spring.target;
+                self.switch_spring.velocity = 0.0;
+            } else {
+                let _ = self.switch_spring.step(dt_secs);
+            }
+            update = Update::Rebuild;
+        }
+        if self.pending_palette_focus {
+            // Keep spending rebuilds until the field exists to focus:
+            // the palette mounts in this frame's rebuild, and a frontend
+            // that sleeps when idle would otherwise never pump the frame
+            // that lands focus (typing would go nowhere on web).
+            if focus_label(cx, labels::PALETTE_FIELD) {
+                self.palette_query.select_all();
+                self.pending_palette_focus = false;
+            }
             update = Update::Rebuild;
         }
         update

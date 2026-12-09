@@ -16,6 +16,13 @@ pub(super) enum Field {
     Filter,
     Name,
     Notes,
+    ButtonLabel,
+    Palette,
+    SampleText,
+    BadgeText,
+    ToastMsg,
+    OverviewName,
+    OverviewEmail,
 }
 
 impl Catalog {
@@ -25,6 +32,13 @@ impl Catalog {
             labels::FILTER => Some(Field::Filter),
             labels::INPUT => Some(Field::Name),
             labels::AREA => Some(Field::Notes),
+            labels::BUTTON_TEXT_FIELD => Some(Field::ButtonLabel),
+            labels::PALETTE_FIELD => Some(Field::Palette),
+            labels::SAMPLE_TEXT => Some(Field::SampleText),
+            labels::BADGE_TEXT => Some(Field::BadgeText),
+            labels::TOAST_MSG => Some(Field::ToastMsg),
+            labels::OV_NAME | "Full name" => Some(Field::OverviewName),
+            labels::OV_EMAIL | "Email" => Some(Field::OverviewEmail),
             _ => None,
         }
     }
@@ -34,6 +48,13 @@ impl Catalog {
             Field::Filter => &mut self.filter,
             Field::Name => &mut self.input,
             Field::Notes => &mut self.area,
+            Field::ButtonLabel => &mut self.btn_text,
+            Field::Palette => &mut self.palette_query,
+            Field::SampleText => &mut self.pg_sample,
+            Field::BadgeText => &mut self.pg_badge,
+            Field::ToastMsg => &mut self.pg_toast,
+            Field::OverviewName => &mut self.ov_name,
+            Field::OverviewEmail => &mut self.ov_email,
         }
     }
 
@@ -143,6 +164,15 @@ impl Catalog {
     fn note_edit(&mut self, field: Field) {
         if field == Field::Filter {
             self.sidebar_scroll.scroll_to_start();
+        }
+        if field == Field::Palette {
+            self.palette_active = 0;
+        }
+        if field == Field::OverviewName {
+            self.ov_name_err = None;
+        }
+        if field == Field::OverviewEmail {
+            self.ov_email_err = None;
         }
         // A long single-line value shifts its well so the caret stays visible.
         let width = if field == Field::Filter { 220.0 } else { 260.0 };

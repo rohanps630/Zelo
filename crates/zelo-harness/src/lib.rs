@@ -54,6 +54,13 @@ pub enum InvariantViolation {
         ratio: f32,
         min_required: f32,
     },
+    /// Measured text extent exceeds the node's own bounds (a label that
+    /// wrapped or squeezed past its pill/box, painting outside it).
+    TextOverflow {
+        label: Option<String>,
+        overflow_w: f32,
+        overflow_h: f32,
+    },
 }
 
 /// Compact semantic node exported for agent inspection (mirrors AccessKit metadata).
@@ -85,6 +92,23 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
                 label: node.label.clone(),
                 role: node.role,
             });
+        }
+        // Text wider/taller than its own box — unless an ancestor clips
+        // it on purpose (code wells, search triggers with overflow
+        // hidden), in visible-overflow contexts it paints outside.
+        if node.text.is_some()
+            && !node.bounds.is_empty()
+            && !clipped_by_ancestor(arena, node.parent)
+        {
+            let overflow_w = (node.text_size.width - node.bounds.width).max(0.0);
+            let overflow_h = (node.text_size.height - node.bounds.height).max(0.0);
+            if overflow_w > 2.0 || overflow_h > 2.0 {
+                violations.push(InvariantViolation::TextOverflow {
+                    label: node.label.clone(),
+                    overflow_w,
+                    overflow_h,
+                });
+            }
         }
         if node.focused && !viewport.intersects(node.bounds) {
             violations.push(InvariantViolation::OffscreenFocus {
@@ -146,6 +170,26 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
     }
 
     violations
+}
+
+/// True when any ancestor clips its subtree (`overflow` other than
+/// `Visible`) — text past its box there is clipped by design.
+fn clipped_by_ancestor(arena: &Arena, mut current: Option<NodeId>) -> bool {
+    let mut depth = 0_usize;
+    while let Some(id) = current {
+        depth += 1;
+        if depth > 64 {
+            break;
+        }
+        let Some(node) = arena.get(id) else {
+            break;
+        };
+        if node.layout.overflow != zelo_core::Overflow::Visible {
+            return true;
+        }
+        current = node.parent;
+    }
+    false
 }
 
 /// The backdrop a node actually paints against: its own `bg_color`

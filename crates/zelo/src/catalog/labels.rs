@@ -8,6 +8,11 @@
 
 /// Sidebar search field. Doubles as the field's semantic label.
 pub(super) const FILTER: &str = "Filter components…";
+/// Command palette search field.
+pub(super) const PALETTE_FIELD: &str = "Search components…";
+/// Top-bar search trigger that opens the palette (distinct from the
+/// palette field's own label so focus lookup stays unambiguous).
+pub(super) const OPEN_PALETTE: &str = "Open command palette";
 /// Single-line demo input on the text-field page.
 pub(super) const INPUT: &str = "Type your name…";
 /// Multi-line demo textarea on the text-field page.
@@ -86,6 +91,44 @@ pub(super) const TOOLTIP_HINT: &str = "Wakes the loop; never polls";
 
 /// Worker page trigger.
 pub(super) const START_WORKER: &str = "Start worker";
+
+/// Button page: playground text field for the preview's own label.
+pub(super) const BUTTON_TEXT_FIELD: &str = "Button text…";
+/// Button page: playground checkbox toggling the preview's disabled prop.
+/// Distinct from the states strip's `Disabled` copy, whose label the
+/// headless tab-stop test looks up.
+pub(super) const DISABLED_PREVIEW: &str = "Disabled preview";
+/// Shell history: back button.
+pub(super) const BACK: &str = "Back";
+/// Shell history: forward button.
+pub(super) const FORWARD: &str = "Forward";
+
+/// Popover page trigger.
+pub(super) const OPEN_POPOVER: &str = "Open popover";
+/// Popover dismiss action.
+pub(super) const CLOSE_POPOVER: &str = "Close popover";
+/// Drawer page trigger.
+pub(super) const OPEN_DRAWER: &str = "Open drawer";
+/// Drawer dismiss action.
+pub(super) const CLOSE_DRAWER: &str = "Close drawer";
+/// Context-menu page right-click target.
+pub(super) const CONTEXT_TARGET: &str = "Right-click target";
+/// Context-menu page playground button (opens at a fixed anchor).
+pub(super) const OPEN_CONTEXT: &str = "Open context menu";
+/// Text page playground field for the sample copy.
+pub(super) const SAMPLE_TEXT: &str = "Sample text…";
+/// Badge page playground field for the badge label.
+pub(super) const BADGE_TEXT: &str = "Badge label…";
+/// Toast page playground field for the toast message.
+pub(super) const TOAST_MSG: &str = "Toast message…";
+/// Label of the code panel's snippet well (wheel routing + drag bounds).
+pub(super) const CODE_SNIPPET: &str = "Code snippet";
+/// Label of the code panel's resize handle.
+pub(super) const CODE_RESIZE: &str = "Code resize handle";
+/// Overview settings sample: name field placeholder.
+pub(super) const OV_NAME: &str = "Full name…";
+/// Overview settings sample: email field placeholder.
+pub(super) const OV_EMAIL: &str = "Email address…";
 
 /// Prefix of the overview's page chips, so a chip never collides with a page's
 /// own trigger (a chip reads `Go to Table`, a dialog trigger reads `Open dialog`).

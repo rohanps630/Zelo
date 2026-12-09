@@ -63,8 +63,11 @@ pub fn click_nav(agent: &mut Agent<Runtime<Catalog>>, page: PageId) -> Result<()
     let viewport = agent.viewport_rect();
     let sidebar = Point::new(40.0, viewport.y + 140.0);
     for _ in 0..48 {
+        // A row whose centre is inside the window but below the sidebar's
+        // own clip rect still misses the hit test, so require margin.
         if let Some(point) = agent.label_center(title)
             && viewport.contains(point)
+            && point.y < viewport.y + viewport.height - 16.0
         {
             agent.click_label(title)?;
             assert_eq!(opened_page(agent), page, "{title} opens its page");
@@ -140,7 +143,10 @@ pub fn focused_label(agent: &Agent<Runtime<Catalog>>) -> Option<String> {
 
 /// Tabs forward until the control labelled `label` holds focus.
 pub fn tab_to(agent: &mut Agent<Runtime<Catalog>>, label: &str) -> Result<(), HarnessError> {
-    for _ in 0..40 {
+    // 200: the tab cycle now spans the shell (32 sidebar rows) plus the
+    // page's own controls, so a forward walk to an early preview control
+    // can legitimately take more than 40 presses.
+    for _ in 0..200 {
         agent.press_key(Key::Tab)?;
         if focused_label(agent).as_deref() == Some(label) {
             return Ok(());

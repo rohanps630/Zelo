@@ -22,6 +22,37 @@ impl Catalog {
 
     /// Folds a control label into the catalog state.
     pub(super) fn activate_label(&mut self, label: &str, cx: &mut Cx<'_>) -> Update {
+        // Any activation may change preview props (or the page); re-arm
+        // the a11y panel recompute when a template page is mounted.
+        if self.a11y.query.is_some() {
+            self.a11y.arm();
+        }
+        // The code panel's Copy: put the current snippet on the clipboard
+        // the platform module promises (system native, in-app on web).
+        if label == super::platform::copy_label() {
+            let snippet = self.copy_snippet.clone();
+            let _ = cx.clipboard.set(&snippet);
+            self.show_toast(super::platform::clipboard_note());
+            return Update::Rebuild;
+        }
+        // Top-bar search trigger: same door as Primary+K.
+        if label == labels::OPEN_PALETTE && !self.palette_open {
+            self.palette_open = true;
+            self.palette_active = 0;
+            self.pending_palette_focus = true;
+            return Update::Rebuild;
+        }
+        // The Button preview itself: one activation path for every variant.
+        if label == self.button_preview_label() {
+            self.clicks = self.clicks.saturating_add(1);
+            return Update::Rebuild;
+        }
+        if let Some(title) = label.strip_prefix(super::palette::ROW_PREFIX)
+            && let Some(page) = PageId::from_title(title)
+        {
+            self.palette_open = false;
+            return rebuild_if(self.open_page(page));
+        }
         if let Some(page) = PageId::from_title(label) {
             return rebuild_if(self.open_page(page));
         }
@@ -34,6 +65,55 @@ impl Catalog {
         if matches!(label, labels::THEME_DARK | labels::THEME_LIGHT) {
             self.dark = !self.dark;
             return Update::Rebuild;
+        }
+        // Playground controls on template pages: page-gated so the same
+        // visible label can mean different props on different pages.
+        if let Some(update) = self.activate_playground(label) {
+            return update;
+        }
+        match label {
+            "Save settings" => {
+                let min_name = zelo_kit::min_len(2);
+                let name_rules: Vec<&dyn Fn(&str) -> zelo_kit::FieldResult> =
+                    vec![&zelo_kit::required, &min_name];
+                self.ov_name_err = zelo_kit::first_error(self.ov_name.text(), &name_rules);
+                let email_rules: [&dyn Fn(&str) -> zelo_kit::FieldResult; 2] =
+                    [&zelo_kit::required, &zelo_kit::email_basic];
+                self.ov_email_err = zelo_kit::first_error(self.ov_email.text(), &email_rules);
+                if self.ov_name_err.is_some() {
+                    super::util::focus_label(cx, "Full name");
+                } else if self.ov_email_err.is_some() {
+                    super::util::focus_label(cx, "Email");
+                } else {
+                    self.show_toast("Settings saved");
+                }
+            }
+            labels::OPEN_POPOVER => {
+                self.popover.toggle();
+            }
+            labels::CLOSE_POPOVER => {
+                self.popover.close();
+            }
+            labels::OPEN_DRAWER => {
+                self.drawer.toggle();
+            }
+            labels::CLOSE_DRAWER => {
+                self.drawer.close();
+            }
+            labels::OPEN_CONTEXT => {
+                let point = if self.context_anchor.is_empty() {
+                    // No recorded press yet: anchor under the sidebar target
+                    // area (the playground button itself is on stage).
+                    cx.bounds_of(labels::CONTEXT_TARGET)
+                        .map_or(zelo_core::Point::new(80.0, 200.0), |rect| {
+                            zelo_core::Point::new(rect.x, rect.bottom() + 4.0)
+                        })
+                } else {
+                    zelo_core::Point::new(self.context_anchor.x, self.context_anchor.bottom() + 4.0)
+                };
+                self.context_menu.open_at(point);
+            }
+            _ => {}
         }
         // An option row chooses a value; the trigger (placeholder or the chosen
         // value) opens and closes the panel.
@@ -103,19 +183,33 @@ impl Catalog {
             }
         }
         // Stateful tree rows toggle branch expansion by label path.
-        if let Some(path) = super::pages::stateful::find_tree_path(
-            &super::pages::stateful::stateful_tree_roots(),
-            label,
-        ) {
+        if let Some(path) =
+            super::pages::data::find_tree_path(&super::pages::data::tree_roots(), label)
+        {
             return rebuild_if(self.stateful_tree.toggle(&path));
         }
         match label {
             labels::COMPONENTS => {
                 self.sidebar_open = !self.sidebar_open;
             }
+            labels::BACK => {
+                return rebuild_if(self.go_back());
+            }
+            labels::FORWARD => {
+                return rebuild_if(self.go_forward());
+            }
             "Primary" | "Secondary" | "Ghost" => {
+                if let Some(index) = super::BUTTON_VARIANT_NAMES
+                    .iter()
+                    .position(|name| *name == label)
+                {
+                    self.btn_variant = index;
+                }
                 self.clicks = self.clicks.saturating_add(1);
                 self.show_toast(label);
+            }
+            labels::DISABLED_PREVIEW => {
+                self.btn_disabled = !self.btn_disabled;
             }
             "Toggle" => self.toggle_on = !self.toggle_on,
             "Switch" => {
@@ -156,7 +250,14 @@ impl Catalog {
                     self.show_toast("Confirmed");
                 }
             }
-            labels::SHOW_TOAST => self.show_toast("Saved to library"),
+            labels::SHOW_TOAST => {
+                let message = self.pg_toast.text().trim().to_owned();
+                self.show_toast(if message.is_empty() {
+                    "Saved to library"
+                } else {
+                    &message
+                });
+            }
             labels::DISMISS_TOAST => {
                 if self.toast.take().is_some() {
                     let _ = self.overlays.close_top_restoring(&mut *cx.arena);
@@ -197,7 +298,31 @@ impl Catalog {
                 self.table.select(Some(index));
             }
             labels::START_WORKER => {
-                if self.worker.start(cx.wakeup_sender()) {
+                // Native: a real thread. Web: spawning would panic, so the
+                // same steps arrive as timers (see `platform`).
+                if super::platform::worker_capability() == super::platform::WorkerCapability::Thread
+                    && self.worker.start(cx.wakeup_sender())
+                {
+                    self.show_toast("Worker started");
+                } else if super::platform::worker_capability()
+                    == super::platform::WorkerCapability::Timers
+                    && self.worker.begin()
+                {
+                    for step in 1..=super::worker::STEPS {
+                        cx.after(
+                            std::time::Duration::from_millis(12) * step,
+                            super::CatalogJob::Progress {
+                                done: step,
+                                total: super::worker::STEPS,
+                            },
+                        );
+                    }
+                    cx.after(
+                        std::time::Duration::from_millis(12) * super::worker::STEPS,
+                        super::CatalogJob::Finished {
+                            items: super::worker::STEPS,
+                        },
+                    );
                     self.show_toast("Worker started");
                 }
             }
@@ -249,6 +374,22 @@ impl Catalog {
 
     /// Dismisses the top overlay on `Escape`, which a toast deliberately ignores.
     pub(super) fn escape_overlay(&mut self, arena: &mut Arena) -> Update {
+        if self.palette_open {
+            self.palette_open = false;
+            return Update::Rebuild;
+        }
+        if self.context_menu.is_open() {
+            self.context_menu.close();
+            return Update::Rebuild;
+        }
+        if self.popover.is_open() {
+            self.popover.close();
+            return Update::Rebuild;
+        }
+        if self.drawer.is_open() {
+            self.drawer.close();
+            return Update::Rebuild;
+        }
         let Some(kind) = self.overlays.top_kind() else {
             return Update::None;
         };

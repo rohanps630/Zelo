@@ -25,11 +25,7 @@ const KNOB_INSET: f32 = 3.0;
 /// Diameter of a slider thumb.
 const THUMB_SIZE: f32 = 16.0;
 /// Thickness of a slider track and of a progress bar.
-const TRACK_THICKNESS: f32 = 5.0;
-/// Height of a progress bar's caption.
-const CAPTION_HEIGHT: f32 = 6.0;
-/// Height of a status badge.
-const BADGE_HEIGHT: f32 = 20.0;
+pub(super) const TRACK_THICKNESS: f32 = 5.0;
 
 /// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,17 +98,21 @@ pub fn button_styled(
     } else {
         theme.focus_ring
     };
+    // Tactile response mirroring `button_auto`: hover and press thicken
+    // the border in the ring colour on top of the fill step.
     let border = if !state.is_enabled() {
         Some((theme.border_hairline, theme.border))
-    } else if state.is_focused() {
+    } else if state.is_focused() || state.is_pressed() {
         Some((theme.border_thick, ring))
-    } else if matches!(variant, ButtonVariant::Secondary) {
-        let hairline = if state.is_hovered() {
-            theme.border_strong
+    } else if state.is_hovered() {
+        let hover_ring = if matches!(variant, ButtonVariant::Primary) {
+            ring
         } else {
-            theme.border
+            theme.border_strong
         };
-        Some((theme.border_hairline, hairline))
+        Some((theme.border_thick, hover_ring))
+    } else if matches!(variant, ButtonVariant::Secondary) {
+        Some((theme.border_hairline, theme.border))
     } else {
         None
     };
@@ -170,6 +170,9 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
     } else {
         theme.focus_ring
     };
+    // Tactile response: hover and press thicken the border (in the ring
+    // colour) on top of the fill step, so a click reads at a glance and
+    // at arm's length — a fill-only nudge was effectively invisible.
     let mut el = crate::button(label)
         .px(theme.space_lg, theme.space_sm)
         .h(theme.control_h)
@@ -177,8 +180,12 @@ pub fn button_auto(theme: &Theme, label: impl Into<String>, variant: ButtonVaria
         .fg(rest_fg)
         .hover_bg(hover)
         .hover_fg(live_fg)
+        .hover_border_width(theme.border_thick)
+        .hover_border_color(ring)
         .active_bg(active)
         .active_fg(live_fg)
+        .active_border_width(theme.border_thick)
+        .active_border_color(ring)
         .focus_border_width(theme.border_thick)
         .focus_border_color(ring)
         .font_size(theme.font_md)
@@ -492,54 +499,4 @@ pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: Interac
             .radius(theme.radius_full)
             .shadow(theme.shadow_sm),
     )
-}
-
-/// Progress bar with a recessed track and a right-aligned percentage caption.
-#[must_use]
-pub fn progress(theme: &Theme, value: f32, width: f32) -> El {
-    let value = value.clamp(0.0, 1.0);
-    let percent = (value * 100.0).round() as i32;
-    let caption = (TRACK_THICKNESS * 1.2).max(4.0);
-    crate::col().gap(theme.space_sm).w(width).children([
-        El::new()
-            .role(SemanticRole::ProgressBar)
-            .numeric(f64::from(value), 0.0, 1.0)
-            .h(caption)
-            .w(width)
-            .bg(theme.border)
-            .radius(theme.radius_full)
-            .child(
-                El::new()
-                    .h(caption)
-                    .w(width * value)
-                    .bg(theme.accent)
-                    .radius(theme.radius_full),
-            ),
-        crate::text(format!("{percent}%"))
-            .font_size(theme.font_xs)
-            .font_weight(FontWeight::Medium)
-            .fg(theme.text_secondary)
-            .text_align(TextAlign::End)
-            .w(width),
-    ])
-}
-
-/// Small status pill: accent reads as informational, neutral as idle.
-#[must_use]
-pub fn badge(theme: &Theme, label: &str, accent: bool) -> El {
-    let (bg, fg) = if accent {
-        (theme.accent_subtle, theme.accent)
-    } else {
-        (theme.surface_hover, theme.text_secondary)
-    };
-    crate::text(label)
-        .font_size(theme.font_xs)
-        .font_weight(FontWeight::Medium)
-        .fg(fg)
-        .text_align(TextAlign::Center)
-        .center_vertical(true)
-        .px(theme.space_sm, CAPTION_HEIGHT * 0.5)
-        .h(BADGE_HEIGHT)
-        .bg(bg)
-        .radius(theme.radius_full)
 }

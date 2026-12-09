@@ -42,6 +42,13 @@ pub struct TextDraw<'a> {
 /// shaping can be skipped. The run starts at its origin (less one em for
 /// glyph overshoot); downward it covers its frame, or its own line boxes when
 /// the text overflows a shorter (even zero-height) frame, plus one em.
+/// Line-break width for a run: only wrapping runs break, at the frame
+/// width. Unwrapped (button label) runs never break — alignment is
+/// applied as an origin offset instead.
+fn break_width(wrap: bool, frame_width: f32) -> Option<f32> {
+    (wrap && frame_width > 0.0).then_some(frame_width)
+}
+
 fn run_misses_clip(draw: &TextDraw<'_>, scale: f32, clip: [u32; 4]) -> bool {
     let em = draw.font_size * scale;
     let x0 = draw.origin.x * scale;
@@ -255,11 +262,7 @@ impl TextEngine {
             return;
         }
         let frame_width = (draw.frame.width * scale).max(0.0);
-        let break_width = if frame_width > 0.0 && (draw.wrap || draw.align != TextAlign::Start) {
-            Some(draw.frame.width)
-        } else {
-            None
-        };
+        let break_width = break_width(draw.wrap, draw.frame.width);
 
         let mut layout = self.build_layout(
             draw.text,
@@ -278,7 +281,21 @@ impl TextEngine {
         } else {
             0.0
         };
-        let origin_x = (draw.origin.x * scale).round();
+        // Unwrapped runs shape at intrinsic width; alignment inside the
+        // frame is applied as an origin offset (never by re-wrapping at
+        // frame width, which spilled centered button labels onto a
+        // second line outside their pill).
+        let align_offset = if draw.wrap {
+            0.0
+        } else {
+            let extra = (frame_width - layout.width()).max(0.0);
+            match draw.align {
+                TextAlign::Center => extra * 0.5,
+                TextAlign::End => extra,
+                TextAlign::Start => 0.0,
+            }
+        };
+        let origin_x = (draw.origin.x * scale).round() + align_offset;
         let origin_y = (draw.origin.y * scale).round() + vertical_offset;
 
         if let Some((start, end)) = draw.selection {

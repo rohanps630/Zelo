@@ -14,6 +14,7 @@ pub mod controls;
 pub mod data;
 pub mod field;
 pub mod menus;
+pub mod meters;
 pub mod stateful;
 pub mod tree;
 
@@ -27,8 +28,7 @@ pub use containers::{
     select_menu, tabs, toast, toast_styled,
 };
 pub use controls::{
-    ButtonVariant, badge, button_auto, button_styled, checkbox, progress, radio, slider, switch,
-    toggle,
+    ButtonVariant, button_auto, button_styled, checkbox, radio, slider, switch, toggle,
 };
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,
@@ -38,6 +38,7 @@ pub use field::{
     FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
 pub use menus::{MenuItem, menu, tooltip};
+pub use meters::{badge, progress};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
     number_input, number_input_styled, range_slider,
