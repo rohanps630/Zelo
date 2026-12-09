@@ -477,8 +477,8 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     state.borrow_mut().frame();
 
     Ok(WebHandle {
-        state,
-        listeners,
+        _state: state,
+        _listeners: listeners,
         resize_observer,
     })
 }

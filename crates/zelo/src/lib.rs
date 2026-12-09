@@ -21,9 +21,6 @@ pub use app::run_gpu;
 pub use app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
 #[cfg(feature = "catalog")]
 pub use catalog::Catalog;
-#[cfg(feature = "catalog")]
-#[deprecated(note = "renamed to Catalog in v0.3.0")]
-pub use catalog::Catalog as Gallery;
 
 /// Re-exports for application code: core types, the widget suite, paint and
 /// platform seams, so `use zelo::prelude::*;` is all a typical app needs.

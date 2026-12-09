@@ -19,9 +19,7 @@ pub use wakeup::{WakeupSender, WorkerMessage};
 
 use std::path::PathBuf;
 
-use zelo_core::{
-    ActionId, AlignItems, Arena, Color, DirtyFlags, KeyChord, NodeId, NodeKey, Point, Size,
-};
+use zelo_core::{ActionId, Color, KeyChord, NodeId, NodeKey, Point, Size};
 use zelo_kit::El;
 use zelo_platform::{PlatformError, PointerButton, WindowOptions, run_winit_app};
 
@@ -159,12 +157,6 @@ pub trait App: Sized + 'static {
     }
 }
 
-/// Convenience helpers used by apps that want the same defaults as the catalog.
-#[must_use]
-pub fn centered_row() -> El {
-    El::row().align(AlignItems::Center)
-}
-
 /// Runs `app` in a native window, owning the whole Zelo stack.
 pub fn run<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformError> {
     let runtime: Runtime<A> = Runtime::new(app, options.size);
@@ -216,9 +208,4 @@ pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformErr
             None => run(options, app),
         }
     }
-}
-
-/// Marks `node` as needing layout on the next frame.
-pub fn invalidate_layout(arena: &mut Arena, node: NodeId) -> Result<(), zelo_core::PhaseError> {
-    arena.mark_dirty(node, DirtyFlags::LAYOUT)
 }

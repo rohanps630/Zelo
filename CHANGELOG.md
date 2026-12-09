@@ -14,6 +14,13 @@ note and are removed by the next minor. MSRV is pinned in the root
 - `zelo::prelude` now re-exports the full `*_auto` widget family (plus
   `menu`, `scrollbar`, and `PhaseError`); previously only `button_auto`
   was reachable through the documented one-line import.
+- Breaking (removals of zero-caller public API, brutal-audit cleanup):
+  `Gallery` alias, `TextEdit::view` (deprecated), `centered_row`,
+  `invalidate_layout`, `Runtime::last_command_count`, `Cx::hover_label`,
+  `Cx::advance_focus`, `Agent::label_at`, `MotionRegistry::remap`,
+  `Rect::inflate`, `WebHandle::is_alive`, `OverlayHost::close_all_restoring`.
+  `PaintCommand::ExternalSurface` is now `#[doc(hidden)]`."
+
 - Hover/press/focus transitions no longer rebuild the view for apps that
   never read interaction state: declarative `El::hover_bg`/`active_bg`/
   `focus_border_*` styles (boxed `InteractionStyles` on `Node`) resolve at

@@ -113,7 +113,6 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_surface_size: (u32, u32),
     pub(super) applied_title: Option<String>,
     last_dirty: DirtyRegions,
-    last_commands: usize,
     pub(super) last_error: Option<String>,
     /// Set by `Cx` accessors while a view runs; captured into `view_reads`
     /// after each rebuild. A hover/press/focus transition on a control the
@@ -184,7 +183,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_surface_size: (0, 0),
             applied_title: None,
             last_dirty: DirtyRegions::new(),
-            last_commands: 0,
             last_error: None,
             interaction_read: std::cell::RefCell::new(InteractionReads::default()),
             view_reads: InteractionReads::default(),
@@ -340,12 +338,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     #[must_use]
     pub fn last_dirty(&self) -> &DirtyRegions {
         &self.last_dirty
-    }
-
-    /// Number of paint commands emitted by the last frame.
-    #[must_use]
-    pub fn last_command_count(&self) -> usize {
-        self.last_commands
     }
 
     /// First pipeline error of the last frame, if any.
@@ -507,9 +499,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // emit walk entirely instead of bump-copying every text run only
         // to discard the command list.
         let quiescent = self.surface_valid && !size_changed && !self.wants_frame();
-        let commands = if quiescent {
-            0
-        } else {
+        if !quiescent {
             let mut list = self.paint.begin_frame(self.scale_factor);
             if let Some(root) = self.root {
                 let hovered = self.interaction.hovered().map(|target| target.node);
@@ -533,9 +523,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 }
                 self.surface_valid = true;
             }
-            list.commands().len()
-        };
-        self.last_commands = commands;
+        }
         if let Some(error) = render_error {
             self.last_error = Some(error);
         }

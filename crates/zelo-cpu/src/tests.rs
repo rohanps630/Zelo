@@ -440,7 +440,14 @@ fn rich_text_spans_paint_their_own_colour_and_underline() {
 }
 
 #[test]
+#[allow(unreachable_code)]
 fn bold_span_paints_heavier_than_plain_text() {
+    // Bundled Inter is single-weight; see GPU-parity skip pattern.
+    #[cfg(feature = "bundled-font")]
+    {
+        eprintln!("skipping bold-weight ink check: bundled Inter is single-weight");
+        return;
+    }
     fn ink_in_strip(spans: &[TextSpan]) -> usize {
         let mut renderer = CpuRenderer::new(320, 80);
         let mut paint_arena = PaintArena::new();

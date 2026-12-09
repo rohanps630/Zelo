@@ -85,6 +85,7 @@ pub enum PaintCommand<'a> {
     /// variant and no presenter consumes it yet (every backend arm-matches
     /// it as a no-op). Kept — rather than removed — so the variant's
     /// eventual addition is not a breaking change.
+    #[doc(hidden)]
     ExternalSurface {
         rect: Rect,
         surface_id: u64,

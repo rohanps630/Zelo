@@ -2,7 +2,7 @@
 
 use super::*;
 use zelo_core::{
-    DirtyFlags, FramePhase, Key, MotionRegistry, Node, Point, SpringConfig, TextAlign,
+    Arena, DirtyFlags, FramePhase, Key, MotionRegistry, Node, Point, SpringConfig, TextAlign,
 };
 use zelo_kit::{Theme, button, col, row, text};
 use zelo_platform::{PlatformApp, PlatformEvent, PointerButton};

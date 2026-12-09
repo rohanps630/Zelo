@@ -336,19 +336,6 @@ impl MotionRegistry {
         self.tracks.is_empty()
     }
 
-    /// Re-targets tracks onto their rebuilt node ids so a committed view keeps motion.
-    pub fn remap(&mut self, mapping: &[(NodeId, NodeId)]) {
-        let tracks = std::mem::take(&mut self.tracks);
-        for ((node, channel), track) in tracks {
-            let target = mapping
-                .iter()
-                .find(|(old, _)| *old == node)
-                .map(|(_, new)| *new)
-                .unwrap_or(node);
-            self.tracks.insert((target, channel), track);
-        }
-    }
-
     /// Advances all active tracks, marking only `TRANSFORM` dirty. Returns `true` if any remain active.
     pub fn tick(&mut self, arena: &mut Arena, dt_secs: f32) -> Result<bool, PhaseError> {
         let mut any_active = false;

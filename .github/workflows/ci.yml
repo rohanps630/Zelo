@@ -24,6 +24,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       # Pinned by full commit SHA (resolved live via git ls-remote);
       # bump deliberately with a dated comment when upgrading.
@@ -120,6 +121,7 @@ jobs:
   msrv:
     name: MSRV 1.88
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       # Pinned by full commit SHA (resolved live via git ls-remote);
       # bump deliberately with a dated comment when upgrading.
@@ -138,6 +140,7 @@ jobs:
   deny:
     name: Dependency policy
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Pinned by full commit SHA (resolved live via git ls-remote);
       # bump deliberately with a dated comment when upgrading.
@@ -151,6 +154,7 @@ jobs:
   audit:
     name: Advisory database
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # rustsec/audit-check reports through a check run, which the default
     # read-only token cannot create ("Resource not accessible by integration").
     permissions:

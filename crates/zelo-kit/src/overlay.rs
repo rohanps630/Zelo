@@ -112,13 +112,6 @@ impl OverlayHost {
         self.last_closed = None;
     }
 
-    /// Closes every overlay, returning focus to the top layer's trigger.
-    pub fn close_all_restoring(&mut self, arena: &mut Arena) -> bool {
-        let trigger = self.stack.last().and_then(|state| state.trigger);
-        self.close_all();
-        restore_trigger_focus(arena, trigger)
-    }
-
     /// Restores focus to the trigger of the top overlay, if it has one.
     pub fn restore_focus(&self, arena: &mut Arena) -> bool {
         self.stack

@@ -18,15 +18,6 @@ impl TextEdit {
         caret_rect(&self.text, self.cursor, bounds, self.font_size, PADDING)
     }
 
-    /// Builds the input element for this edit state (unfocused visual style).
-    #[deprecated(
-        note = "always unfocused, so no focus ring ever paints; use view_state(theme, cx.state_of_key(..)) or view_focused(theme, focused)"
-    )]
-    #[must_use]
-    pub fn view(&self, theme: &Theme) -> El {
-        self.view_state(theme, InteractionState::IDLE)
-    }
-
     /// Builds the input element with an accent focus ring.
     #[must_use]
     pub fn view_focused(&self, theme: &Theme, focused: bool) -> El {

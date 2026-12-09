@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use zelo_core::{Arena, Key, Modifiers, Point, Rect, Size, hit_test};
+use zelo_core::{Arena, Key, Modifiers, Point, Rect, Size};
 use zelo_cpu::SurfaceBuffer;
 
 use crate::HarnessError;
@@ -202,15 +202,6 @@ impl<T: HarnessTarget> Agent<T> {
             bounds.x + bounds.width * 0.5,
             bounds.y + bounds.height * 0.5,
         ))
-    }
-
-    /// Label of the node under `position`, if any.
-    #[must_use]
-    pub fn label_at(&self, position: Point) -> Option<String> {
-        let arena = self.target.arena();
-        let root = arena.root()?;
-        let hit = hit_test(arena, root, position)?;
-        arena.get(hit).and_then(|node| node.label.clone())
     }
 
     /// Types `text` as a committed input event.
