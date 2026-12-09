@@ -8,10 +8,14 @@
  "changelog": "CHANGELOG.md",
  "dependency_policy": "deny.toml",
  "verify_commands": [
-  "./run check",
-  "./run fmt",
+  "python3 scripts/check_boundaries.py",
+  "cargo fmt --all -- --check",
+  "cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf",
+  "cargo test --workspace",
+  "cargo run -p zelo-cli -- check",
   "cargo run --release -p zelo-cli -- bench --json",
-  "cargo doc --workspace --no-deps"
+  "cargo doc --workspace --no-deps",
+  "./run check  (maintainer-local wrapper; not tracked in git)"
  ],
  "crates": {
   "zelo-core": {

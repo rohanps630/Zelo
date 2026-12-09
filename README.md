@@ -28,20 +28,28 @@ and nothing is forked through `[patch.crates-io]`.
 
 ## Quick verification
 
-```bash
-./run check          # boundaries, 550-LOC ratchet, fmt, clippy, tests, zelo check + doctor
-./run fmt            # format the workspace
-cargo run -p zelo-cli -- bench   # perf report (`--json` for machine-readable numbers)
-```
-
-Individually:
+From a fresh clone (these are exactly the CI gates):
 
 ```bash
+python3 scripts/check_boundaries.py               # crate DAG (transitive) + zero-fork policy
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf
 cargo test --workspace
-cargo run -p zelo-cli -- check --png-dir /tmp/zelo-png
+cargo run -p zelo-cli -- check --png-dir /tmp/zelo-png   # catalog sweep + optional PNGs
+cargo run --release -p zelo-cli -- bench          # perf report (`--json` for machine-readable numbers)
 ```
+
+The maintainer's `./run check` wraps the same steps plus the feature/wasm/doc
+checks; it is a local, untracked script, so the commands above are the
+public interface.
+
+### Platform prerequisites
+
+- **Rust 1.88+** (MSRV, checked in CI).
+- **Linux:** `pkg-config` and fontconfig headers (`libfontconfig1-dev`) for
+  system font discovery; the `menu-bar` feature also needs `libgtk-3-dev`
+  and `libxdo-dev`.
+- **macOS / Windows:** no system packages.
 
 ## Features
 
@@ -173,13 +181,20 @@ Measured on this machine (Apple silicon, `--release`) with
 | 100k-row virtual list scroll frame | 1.0 ms, 41 mounted nodes |
 | Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
 
+The hover row is the catalog's Button page (~30 nodes). Any hover, press, or
+focus change re-runs `App::view` for the whole app and reconciles it, so that
+cost grows with the view. A probe of N keyed buttons (`--release`, 2.0 DPR,
+same machine) measured a full hover frame (rebuild + layout + paint) of
+0.35 ms at 100 nodes, 4.1 ms at 1,000, 18.8 ms at 4,000, and 48 ms at 10,000.
+Keep hot views to a few thousand nodes, or virtualize them.
+
 These measure the headless surface path (render, not window presentation):
 the earlier cold/scroll rows were measured at 1.0 paint scale with mount
 excluded, which understated them — the bench now uses the harness `Agent`
 at the stated DPR and times construction through the first frame.
 
-`zelo check` sweeps all 22 catalog pages at 320, 800, and 1280 px wide, in both themes, at
-1.0/1.5/2.0 DPR (1188 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
+`zelo check` sweeps all 23 catalog pages at 320, 800, and 1280 px wide, in both themes, at
+1.0/1.5/2.0 DPR (1242 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
 reports geometry violations and the AccessKit state each page builds.
 
 ### What is *not* claimed
