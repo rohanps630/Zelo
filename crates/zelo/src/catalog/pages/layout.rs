@@ -3,9 +3,9 @@
 
 use zelo_core::{AlignItems, Overflow};
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, SplitOrientation, Theme, accordion, button_auto,
-    button_styled, card, col, collapsible, row, scroll_view, scroll_view_stateful,
-    scrollbar_interactive, split_pane, tabs_auto, text,
+    ButtonVariant, El, SplitOrientation, Theme, accordion_auto, button_auto, card, col,
+    collapsible_auto, row, scroll_view, scroll_view_stateful, scrollbar_interactive_auto,
+    split_pane_auto, tabs_auto, text,
 };
 
 use super::super::metrics::Metrics;
@@ -78,7 +78,7 @@ fn cards_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 
 /// A stateful scroll container with a draggable scrollbar thumb, plus the
 /// stateless and stateful `scroll_view` builders it is composed from.
-fn scroll_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let inner = (m.content_w - theme.space_lg * 2.0).max(120.0);
     catalog.scroll_view.set_viewport_height(SCROLL_VIEW_H);
     catalog
@@ -118,11 +118,10 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
                 .child(col().gap(4.0).scroll_offset(-offset).children(rows)),
         );
     if catalog.scroll_view.is_scrollable() {
-        viewport = viewport.child(scrollbar_interactive(
+        viewport = viewport.child(scrollbar_interactive_auto(
             theme,
             SCROLL_VIEW_H,
             &catalog.scroll_view,
-            cx.state_of(labels::SCROLL_VIEW_BAR),
             labels::SCROLL_VIEW_BAR,
         ));
     }
@@ -197,29 +196,27 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
 }
 
 /// Nested horizontal and vertical splits, both draggable.
-fn split_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn split_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let inner = (m.content_w - theme.space_lg * 2.0).max(140.0);
     let left = pane(theme, "Left pane");
     let top = pane(theme, "Top pane");
     let bottom = pane(theme, "Bottom pane");
-    let nested = split_pane(
+    let nested = split_pane_auto(
         theme,
         SplitOrientation::Vertical,
         labels::SPLIT_INNER,
         &catalog.split_inner,
         top,
         bottom,
-        cx.state_of(labels::SPLIT_INNER),
     )
     .h(SPLIT_H - theme.space_sm);
-    let demo = split_pane(
+    let demo = split_pane_auto(
         theme,
         SplitOrientation::Horizontal,
         labels::SPLIT_OUTER,
         &catalog.split_outer,
         left,
         nested,
-        cx.state_of(labels::SPLIT_OUTER),
     )
     .h(SPLIT_H);
     let preview = col()
@@ -288,15 +285,13 @@ fn pane(theme: &Theme, title: &str) -> El {
 
 /// Background work reporting through the wakeup channel (thread native,
 /// timers in the browser — see `platform::worker_capability`).
-fn worker_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn worker_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let running = catalog.worker.running;
-    let state = if running {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::START_WORKER)
-    };
-    let trigger = button_styled(theme, labels::START_WORKER, ButtonVariant::Primary, state);
+    let mut trigger = button_auto(theme, labels::START_WORKER, ButtonVariant::Primary);
+    if running {
+        trigger = trigger.disabled(true);
+    }
     let status = if catalog.worker.running {
         "running"
     } else if catalog.worker.finished {
@@ -352,17 +347,17 @@ fn worker_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
 }
 
 /// A disclosure whose collapsed body unmounts entirely.
-fn collapsible_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn collapsible_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let preview = col()
         .gap(theme.space_md)
-        .child(collapsible(
+        .child(collapsible_auto(
             theme,
             "More details",
             text("Collapsed bodies unmount entirely, so hidden content costs no nodes.")
                 .font_size(theme.font_md)
                 .fg(theme.text_secondary),
             catalog.stateful_collapsible,
-            cx.state_of("Section More details"),
+            true,
         ))
         .child(stage::prop(
             theme,
@@ -394,10 +389,10 @@ fn collapsible_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// Exclusive sections: opening one closes the others.
-fn accordion_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn accordion_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let preview = col()
         .gap(theme.space_md)
-        .child(accordion(
+        .child(accordion_auto(
             theme,
             vec![
                 (
@@ -414,12 +409,7 @@ fn accordion_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                 ),
             ],
             &catalog.stateful_accordion,
-            |index| {
-                cx.state_of(&format!(
-                    "Section {}",
-                    ACCORDION_TITLES.get(index).copied().unwrap_or("")
-                ))
-            },
+            true,
         ))
         .child(stage::prop(
             theme,
@@ -437,7 +427,7 @@ fn accordion_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview,
             "Section Shipping".to_owned(),
             playground,
-            "accordion(theme, sections, &state, |i| state_of(i))".to_owned(),
+            "accordion_auto(theme, sections, &state, true)".to_owned(),
             &["Enter / Space on a header — open it (closing the others)"],
         ),
         &mut catalog.a11y,

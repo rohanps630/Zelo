@@ -1,0 +1,242 @@
+//! Declarative (`*_auto`) variants of the stateful widgets in
+//! [`super::stateful`], [`super::color`], and [`super::advanced`]:
+//! hover/press/focus paint through interaction styles resolved at
+//! emission. Palettes match the styled counterparts exactly (parity
+//! tests in `tests/auto_variants.rs`).
+
+use zelo_core::{AlignItems, FontWeight, IconKind, SemanticRole};
+
+use super::advanced::{ComboboxState, ContextMenuState};
+use super::color::ColorPickerState;
+use super::controls::{ButtonVariant, button_auto, button_styled};
+use super::controls_auto::slider_auto;
+use super::menus::{MenuItem, menu_auto};
+use super::select::{select_auto, select_menu_auto};
+use super::stateful::{
+    AccordionState, CollapsibleState, DISCLOSURE_SIZE, NumberInputState, RangeSliderState,
+    STEPPER_WIDTH,
+};
+use crate::{El, InteractionState, TextEdit, Theme};
+
+fn accordion_header_auto(theme: &Theme, title: &str, open: bool, enabled: bool) -> El {
+    crate::row()
+        .role(SemanticRole::Button)
+        .label(format!("Section {title}"))
+        .expanded(open)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .align(AlignItems::Center)
+        .gap(theme.space_sm)
+        .h(theme.control_h)
+        .px(theme.space_md, 0.0)
+        .bg(theme.surface)
+        .hover_bg(theme.surface_hover)
+        .active_bg(theme.surface_active)
+        .border(theme.border_hairline, theme.border)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(theme.focus_ring)
+        .radius(theme.radius_sm)
+        .children([
+            El::new()
+                .w(DISCLOSURE_SIZE)
+                .h(DISCLOSURE_SIZE)
+                .flex_shrink(0.0)
+                .fg(theme.text_secondary)
+                .icon(if open {
+                    IconKind::ChevronDown
+                } else {
+                    IconKind::ChevronRight
+                }),
+            crate::text(title.to_owned())
+                .font_size(theme.font_md)
+                .font_weight(FontWeight::Medium)
+                .fg(theme.text)
+                .flex_grow(1.0)
+                .text_wrap(false),
+        ])
+}
+
+/// State-free [`super::stateful::collapsible`]: the header paints
+/// hover/press/focus declaratively.
+#[must_use]
+pub fn collapsible_auto(
+    theme: &Theme,
+    title: &str,
+    body: El,
+    state: CollapsibleState,
+    enabled: bool,
+) -> El {
+    let mut column = crate::col()
+        .role(SemanticRole::Container)
+        .gap(theme.space_sm)
+        .child(accordion_header_auto(
+            theme,
+            title,
+            state.is_open(),
+            enabled,
+        ));
+    if state.is_open() {
+        column = column.child(body);
+    }
+    column
+}
+
+/// State-free [`super::stateful::accordion`]: section headers paint
+/// hover/press/focus declaratively. `enabled` applies to every header.
+#[must_use]
+pub fn accordion_auto(
+    theme: &Theme,
+    sections: Vec<(String, El)>,
+    state: &AccordionState,
+    enabled: bool,
+) -> El {
+    let mut column = crate::col()
+        .role(SemanticRole::Container)
+        .gap(theme.space_sm);
+    for (index, (title, body)) in sections.into_iter().enumerate() {
+        let open = state.is_open(index);
+        column = column.child(
+            crate::col().gap(theme.space_sm).children(
+                [
+                    Some(accordion_header_auto(theme, &title, open, enabled)),
+                    open.then_some(body),
+                ]
+                .into_iter()
+                .flatten(),
+            ),
+        );
+    }
+    column
+}
+
+/// State-free [`super::stateful::number_input`]: steppers are
+/// `button_auto`s and the field is `view_auto`. Steppers still
+/// auto-disable at the value bounds (a constant disabled styled
+/// button, so no view ever reads interaction state for them).
+#[must_use]
+pub fn number_input_auto(
+    theme: &Theme,
+    label: &str,
+    state: &NumberInputState,
+    edit: &TextEdit,
+    enabled: bool,
+) -> El {
+    let minus_label = format!("{label} decrease");
+    let plus_label = format!("{label} increase");
+    let stepper = |text: &str, step_label: String, step_on: bool| {
+        let base = if step_on {
+            button_auto(theme, text, ButtonVariant::Secondary)
+        } else {
+            button_styled(
+                theme,
+                text,
+                ButtonVariant::Secondary,
+                InteractionState::IDLE.disable(),
+            )
+        };
+        base.w(STEPPER_WIDTH).label(step_label).numeric(
+            f64::from(state.value()),
+            f64::from(state.min()),
+            f64::from(state.max()),
+        )
+    };
+    crate::row()
+        .role(SemanticRole::Container)
+        .label(label)
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .h(theme.control_h)
+        .children([
+            stepper("-", minus_label, state.value() > state.min()),
+            edit.view_auto(theme, enabled).flex_grow(1.0),
+            stepper("+", plus_label, state.value() < state.max()),
+        ])
+}
+
+/// State-free [`super::stateful::range_slider`]: the slider face is
+/// `slider_auto`, announcing the real min/max/value range.
+#[must_use]
+pub fn range_slider_auto(
+    theme: &Theme,
+    label: &str,
+    state: &RangeSliderState,
+    width: f32,
+    enabled: bool,
+) -> El {
+    slider_auto(theme, label, state.normalized(), width, enabled).numeric(
+        f64::from(state.value()),
+        f64::from(state.min()),
+        f64::from(state.max()),
+    )
+}
+
+/// State-free [`super::color::color_picker`]: the hue slider is
+/// `slider_auto`.
+#[must_use]
+pub fn color_picker_auto(
+    theme: &Theme,
+    label: &str,
+    state: &ColorPickerState,
+    width: f32,
+    enabled: bool,
+) -> El {
+    let hex = format!(
+        "#{:02X}{:02X}{:02X}",
+        state.color().r,
+        state.color().g,
+        state.color().b
+    );
+    crate::col()
+        .role(SemanticRole::Container)
+        .label(label)
+        .gap(theme.space_sm)
+        .w(width)
+        .children([
+            El::new()
+                .w(width)
+                .h(56.0)
+                .bg(state.color())
+                .border(theme.border_hairline, theme.border)
+                .radius(theme.radius_md),
+            slider_auto(theme, "Hue", state.hue() / 360.0, width, enabled),
+            crate::text(hex)
+                .font_size(theme.font_sm)
+                .fg(theme.text_secondary)
+                .text_wrap(false),
+        ])
+}
+
+/// State-free [`super::advanced::combobox`]: `select_auto` trigger and
+/// `select_menu_auto` panel, both painting declaratively.
+#[must_use]
+pub fn combobox_auto(
+    theme: &Theme,
+    placeholder: &str,
+    options: &[&str],
+    width: f32,
+    state: &ComboboxState,
+    enabled: bool,
+) -> El {
+    let selected = state
+        .selected()
+        .and_then(|index| options.get(index).copied());
+    let field = select_auto(theme, placeholder, selected, enabled).expanded(state.is_open());
+    let mut column = crate::col()
+        .role(SemanticRole::Container)
+        .gap(theme.space_xs)
+        .child(field);
+    if state.is_open() {
+        column = column.child(select_menu_auto(theme, options, selected, width));
+    }
+    column
+}
+
+/// State-free [`super::advanced::context_menu`]: `menu_auto` rows at
+/// the position recorded in `state`.
+#[must_use]
+pub fn context_menu_auto(theme: &Theme, items: &[MenuItem<'_>], state: &ContextMenuState) -> El {
+    let Some(position) = state.position() else {
+        return El::new().w(0.0).h(0.0).pointer_events(false);
+    };
+    menu_auto(theme, items).at(position.y, position.x)
+}

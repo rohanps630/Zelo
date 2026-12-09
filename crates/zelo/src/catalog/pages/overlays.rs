@@ -3,10 +3,7 @@
 //! itself mounts above the shell in `Catalog::top_layers`.
 
 use zelo_core::{AlignItems, FontWeight, Overflow, SemanticRole};
-use zelo_kit::{
-    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, checkbox, col, row,
-    text,
-};
+use zelo_kit::{ButtonVariant, El, Theme, button_auto, checkbox_auto, col, row, text};
 
 use super::super::metrics::Metrics;
 use super::super::page::PageId;
@@ -29,23 +26,21 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metr
 }
 
 /// Shared playground for trigger pages: a disabled-preview checkbox.
-fn disabled_playground(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    col().gap(theme.space_sm).child(checkbox(
+fn disabled_playground(catalog: &mut Catalog, theme: &Theme) -> El {
+    col().gap(theme.space_sm).child(checkbox_auto(
         theme,
         labels::DISABLED_PREVIEW,
         catalog.pg_disabled,
-        cx.state_of(labels::DISABLED_PREVIEW),
+        true,
     ))
 }
 
 /// A modal layer with a scrim and a focus trap.
-fn dialog_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::OPEN_DIALOG)
+fn dialog_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let mut trigger = button_auto(theme, labels::OPEN_DIALOG, ButtonVariant::Primary);
+    if catalog.pg_disabled {
+        trigger = trigger.disabled(true);
     };
-    let trigger = button_styled(theme, labels::OPEN_DIALOG, ButtonVariant::Primary, state);
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -65,7 +60,7 @@ fn dialog_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         PageSpec {
             preview,
             preview_label: labels::OPEN_DIALOG.to_owned(),
-            playground: disabled_playground(catalog, theme, cx),
+            playground: disabled_playground(catalog, theme),
             states: template::trigger_states(theme, labels::OPEN_DIALOG, ButtonVariant::Primary),
             snippet: "dialog(theme, \"Delete 12 files?\", body, actions) // modal; traps Tab"
                 .to_owned(),
@@ -78,13 +73,11 @@ fn dialog_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// A non-blocking pill that never takes focus from the page.
-fn toast_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::SHOW_TOAST)
+fn toast_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let mut trigger = button_auto(theme, labels::SHOW_TOAST, ButtonVariant::Primary);
+    if catalog.pg_disabled {
+        trigger = trigger.disabled(true);
     };
-    let trigger = button_styled(theme, labels::SHOW_TOAST, ButtonVariant::Primary, state);
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -95,16 +88,12 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         ));
     let playground = col()
         .gap(theme.space_sm)
-        .child(
-            catalog
-                .pg_toast
-                .view_state(theme, cx.state_of(labels::TOAST_MSG)),
-        )
-        .child(checkbox(
+        .child(catalog.pg_toast.view_auto(theme, true))
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             catalog.pg_disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
     template::page(
         theme,
@@ -124,14 +113,12 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// An anchored command menu with shortcuts and disabled rows.
-fn menu_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::OPEN_MENU)
-    };
-    let trigger = button_styled(theme, labels::OPEN_MENU, ButtonVariant::Secondary, state)
-        .expanded(catalog.menu_open);
+fn menu_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let mut trigger = button_auto(theme, labels::OPEN_MENU, ButtonVariant::Secondary);
+    if catalog.pg_disabled {
+        trigger = trigger.disabled(true);
+    }
+    trigger = trigger.expanded(catalog.menu_open);
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -151,10 +138,9 @@ fn menu_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         PageSpec {
             preview,
             preview_label: labels::OPEN_MENU.to_owned(),
-            playground: disabled_playground(catalog, theme, cx),
+            playground: disabled_playground(catalog, theme),
             states: template::trigger_states(theme, labels::OPEN_MENU, ButtonVariant::Secondary),
-            snippet: "menu(theme, &items, |label| state_of(label)) // anchored under the trigger"
-                .to_owned(),
+            snippet: "menu_auto(theme, &items) // anchored under the trigger".to_owned(),
             keyboard: &["Escape — close", "Enter — run the focused command"],
         },
         &mut catalog.a11y,
@@ -215,14 +201,12 @@ fn tooltip_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// An anchored popover panel under its trigger.
-fn popover_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::OPEN_POPOVER)
-    };
-    let trigger = button_styled(theme, labels::OPEN_POPOVER, ButtonVariant::Secondary, state)
-        .expanded(catalog.popover.is_open());
+fn popover_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let mut trigger = button_auto(theme, labels::OPEN_POPOVER, ButtonVariant::Secondary);
+    if catalog.pg_disabled {
+        trigger = trigger.disabled(true);
+    }
+    trigger = trigger.expanded(catalog.popover.is_open());
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -242,7 +226,7 @@ fn popover_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         PageSpec {
             preview,
             preview_label: labels::OPEN_POPOVER.to_owned(),
-            playground: disabled_playground(catalog, theme, cx),
+            playground: disabled_playground(catalog, theme),
             states: template::trigger_states(theme, labels::OPEN_POPOVER, ButtonVariant::Secondary),
             snippet: "popover(theme, trigger_bounds, &state, content)".to_owned(),
             keyboard: &["Escape — close the popover"],
@@ -254,14 +238,12 @@ fn popover_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// A slide-over drawer sheet.
-fn drawer_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(labels::OPEN_DRAWER)
-    };
-    let trigger = button_styled(theme, labels::OPEN_DRAWER, ButtonVariant::Secondary, state)
-        .expanded(catalog.drawer.is_open());
+fn drawer_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let mut trigger = button_auto(theme, labels::OPEN_DRAWER, ButtonVariant::Secondary);
+    if catalog.pg_disabled {
+        trigger = trigger.disabled(true);
+    }
+    trigger = trigger.expanded(catalog.drawer.is_open());
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(trigger))
@@ -281,7 +263,7 @@ fn drawer_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         PageSpec {
             preview,
             preview_label: labels::OPEN_DRAWER.to_owned(),
-            playground: disabled_playground(catalog, theme, cx),
+            playground: disabled_playground(catalog, theme),
             states: template::trigger_states(theme, labels::OPEN_DRAWER, ButtonVariant::Secondary),
             snippet: "drawer(theme, &state, body) // slide-over sheet".to_owned(),
             keyboard: &["Escape — close the drawer"],
@@ -293,7 +275,7 @@ fn drawer_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// A context menu opened by right-click (or the playground button).
-fn context_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn context_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let target = row()
         .h(44.0)
         .px(theme.space_md, 0.0)
@@ -330,11 +312,11 @@ fn context_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             labels::OPEN_CONTEXT,
             ButtonVariant::Secondary,
         )]))
-        .child(checkbox(
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             catalog.pg_disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
     template::page(
         theme,
@@ -344,7 +326,7 @@ fn context_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview_label: labels::CONTEXT_TARGET.to_owned(),
             playground,
             states: template::trigger_states(theme, labels::OPEN_CONTEXT, ButtonVariant::Secondary),
-            snippet: "context_menu(theme, &items, &state, |l| state_of(l))".to_owned(),
+            snippet: "context_menu_auto(theme, &items, &state)".to_owned(),
             keyboard: &["Right-click — open at the pointer", "Escape — close"],
         },
         &mut catalog.a11y,
