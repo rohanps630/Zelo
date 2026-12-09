@@ -247,7 +247,24 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             self.needs_redraw = true;
             return Update::None;
         }
-        if changed { Update::Rebuild } else { update }
+        if changed {
+            // The rebuild below re-emits the tree, but a declarative
+            // (`hover_*`) node's plan is unchanged by a hover transition,
+            // so reconcile alone would leave its old hover fill painted.
+            // Mark the before/after nodes PAINT as well; pending dirt
+            // survives `Node::reuse`, so the repaint still happens.
+            self.mark_interaction_paint(
+                old_hovered,
+                self.interaction.hovered().map(|target| target.node),
+                old_pressed,
+                self.interaction.pressed().map(|target| target.node),
+                old_focused,
+                self.arena.focused(),
+            );
+            Update::Rebuild
+        } else {
+            update
+        }
     }
 
     /// Marks the before/after nodes of an interaction transition `PAINT`.
