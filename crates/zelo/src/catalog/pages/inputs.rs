@@ -2,8 +2,8 @@
 
 use zelo_core::{AlignItems, FlexWrap};
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, checkbox, col, radio,
-    row, switch, text, toggle,
+    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, checkbox,
+    checkbox_auto, col, radio, radio_auto, row, switch, switch_auto, text, toggle, toggle_auto,
 };
 
 use super::super::metrics::Metrics;
@@ -26,7 +26,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metr
 /// playground props drive one `button_auto` preview, generated snippet,
 /// and states strip. All styling is declarative, so hovering rebuilds
 /// nothing on this page.
-fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn button_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let label = catalog.button_preview_label();
     let variant = BUTTON_VARIANTS[catalog.btn_variant.min(BUTTON_VARIANTS.len() - 1)];
     let mut preview = button_auto(theme, label.clone(), variant);
@@ -61,16 +61,12 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .child(stage::label(theme, "Variant"))
         .child(stage::chip_row(chips))
         .child(stage::label(theme, "Label"))
-        .child(
-            catalog
-                .btn_text
-                .view_state(theme, cx.state_of(labels::BUTTON_TEXT_FIELD)),
-        )
-        .child(checkbox(
+        .child(catalog.btn_text.view_auto(theme, true))
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             catalog.btn_disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
 
     // Declarative state copies; the template captions each one. Labels
@@ -136,24 +132,13 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     )
 }
 
-/// A pill toggle and the spring-animated switch beside it.
-///
-/// The switch preview is the catalog's one labelled state-reading demo:
-/// its thumb is spring-driven from interaction state, so this page is the
-/// single exception allowed to rebuild on hover (see the design doc).
-fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+/// A pill toggle and the spring-animated switch beside it, both
+/// declarative (`toggle_auto`/`switch_auto`): hover is paint-only here.
+/// The thumb is still spring-driven, but from the on/off app state in
+/// `on_tick`, never from interaction state read in `view`.
+fn toggles_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let thumb = catalog.switch_spring.value;
     let disabled = catalog.pg_disabled;
-    let toggle_state = if disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of("Toggle")
-    };
-    let switch_state = if disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of("Switch")
-    };
     let preview = col()
         .gap(theme.space_md)
         .child(
@@ -162,16 +147,16 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
                 .align(AlignItems::Center)
                 .wrap(FlexWrap::Wrap)
                 .children([
-                    toggle(theme, "Toggle", catalog.toggle_on, toggle_state),
+                    toggle_auto(theme, "Toggle", catalog.toggle_on, !disabled),
                     row()
                         .gap(theme.space_sm)
                         .align(AlignItems::Center)
-                        .child(switch(
+                        .child(switch_auto(
                             theme,
                             "Switch",
                             catalog.switch_on,
                             thumb,
-                            switch_state,
+                            !disabled,
                         ))
                         .child(
                             text(stage::toggle_word(catalog.switch_on))
@@ -194,8 +179,8 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .child(stage::caption(
             theme,
             "Space or Enter flips either control; the switch thumb springs to rest and the frame \
-             loop goes fully idle once it settles. This page reads interaction state for the \
-             spring thumb — the one labelled exception to the zero-rebuild-on-hover rule.",
+             loop goes fully idle once it settles. Both controls are declarative \
+             (`toggle_auto`/`switch_auto`), so hovering this page rebuilds nothing.",
         ));
     let playground = col()
         .gap(theme.space_sm)
@@ -203,11 +188,11 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             button_auto(theme, "Both on", ButtonVariant::Secondary),
             button_auto(theme, "Both off", ButtonVariant::Secondary),
         ]))
-        .child(checkbox(
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
     let states = vec![
         (
@@ -247,7 +232,10 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview_label: "Toggle".to_owned(),
             playground,
             states,
-            snippet: format!("toggle(theme, \"Toggle\", {}, state)", catalog.toggle_on),
+            snippet: format!(
+                "toggle_auto(theme, \"Toggle\", {}, true)",
+                catalog.toggle_on
+            ),
             keyboard: &[
                 "Space / Enter — flip the focused toggle or switch",
                 "Tab — reach the playground chips and checkbox",
@@ -260,22 +248,12 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// A checkbox, a radio group, and a disabled sample.
-fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn selection_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let disabled = catalog.pg_disabled;
-    let main_state = if disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of("Checkbox")
-    };
     let checks = col()
         .gap(theme.space_xs)
-        .child(checkbox(theme, "Checkbox", catalog.checked, main_state))
-        .child(checkbox(
-            theme,
-            "Disabled option",
-            false,
-            InteractionState::IDLE.disable(),
-        ));
+        .child(checkbox_auto(theme, "Checkbox", catalog.checked, !disabled))
+        .child(checkbox_auto(theme, "Disabled option", false, false));
     let radios = col()
         .gap(theme.space_xs)
         .child(stage::label(theme, "Radio group"))
@@ -283,9 +261,7 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             labels::RADIOS
                 .into_iter()
                 .enumerate()
-                .map(|(index, label)| {
-                    radio(theme, label, catalog.radio == index, cx.state_of(label))
-                }),
+                .map(|(index, label)| radio_auto(theme, label, catalog.radio == index, true)),
         );
     let preview = col()
         .gap(theme.space_md)
@@ -312,11 +288,11 @@ fn selection_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             "Select Radio C",
             ButtonVariant::Secondary,
         )]))
-        .child(checkbox(
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
     let states = vec![
         (

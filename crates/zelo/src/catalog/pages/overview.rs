@@ -5,8 +5,8 @@
 
 use zelo_core::{AlignItems, FlexWrap, Overflow, TextAlign};
 use zelo_kit::{
-    ButtonVariant, El, SplitOrientation, TableColumn, Theme, badge, button_auto, button_styled,
-    col, field_with, progress, row, select, split_pane, tabs, text, toggle, tree,
+    ButtonVariant, El, SplitOrientation, TableColumn, Theme, badge, button_auto, col, field_with,
+    progress, row, select_auto, split_pane, tabs_auto, text, toggle_auto, tree,
 };
 
 use super::super::metrics::Metrics;
@@ -79,12 +79,12 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 }
 
 /// `Go to X` chips linking a sample to the pages it composes.
-fn links(theme: &Theme, cx: &Cx<'_>, pages: &[PageId]) -> El {
+fn links(theme: &Theme, _cx: &Cx<'_>, pages: &[PageId]) -> El {
     let chips: Vec<El> = pages
         .iter()
         .map(|page| {
             let label = format!("{}{}", labels::OPEN_PREFIX, page.title());
-            button_styled(theme, &label, ButtonVariant::Secondary, cx.state_of(&label))
+            button_auto(theme, &label, ButtonVariant::Secondary)
         })
         .collect();
     stage::chip_row(chips)
@@ -95,21 +95,15 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     let selected = catalog
         .selected_option
         .map(|index| labels::SELECT_OPTIONS[index]);
-    let trigger = selected.unwrap_or(labels::SELECT_PLACEHOLDER);
-    let plan = select(
-        theme,
-        labels::SELECT_PLACEHOLDER,
-        selected,
-        cx.state_of(trigger),
-    )
-    .expanded(catalog.select_open);
+    let plan = select_auto(theme, labels::SELECT_PLACEHOLDER, selected, true)
+        .expanded(catalog.select_open);
     let body = col()
         .gap(theme.space_md)
         .child(field_with(
             theme,
             "Full name",
             true,
-            catalog.ov_name.view_state(theme, cx.state_of("Full name")),
+            catalog.ov_name.view_auto(theme, true),
             Some("As it appears on invoices."),
             catalog.ov_name_err.as_deref(),
         ))
@@ -117,7 +111,7 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             theme,
             "Email",
             true,
-            catalog.ov_email.view_state(theme, cx.state_of("Email")),
+            catalog.ov_email.view_auto(theme, true),
             Some("We never share your address."),
             catalog.ov_email_err.as_deref(),
         ))
@@ -129,11 +123,11 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             Some("Pick a plan; the panel is the catalog select."),
             None,
         ))
-        .child(row().align(AlignItems::Center).child(toggle(
+        .child(row().align(AlignItems::Center).child(toggle_auto(
             theme,
             "Email notifications",
             catalog.ov_notify,
-            cx.state_of("Email notifications"),
+            true,
         )))
         .child(
             row()
@@ -209,9 +203,7 @@ fn table_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
 
 /// Sample 3: split-pane file browser with tabs, tree, and a context menu.
 fn files_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
-    let strip = tabs(theme, &labels::TABS, catalog.tab, |label| {
-        cx.state_of(label)
-    });
+    let strip = tabs_auto(theme, &labels::TABS, catalog.tab, true);
     let copy = match catalog.tab {
         0 => "Preview: the selected file would render here.",
         1 => "Tokens: spacing, radii, and colours from the active Theme.",

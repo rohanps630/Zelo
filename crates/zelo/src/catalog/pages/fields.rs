@@ -3,8 +3,9 @@
 
 use zelo_core::AlignItems;
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, TextEdit, Theme, button_auto, checkbox, col, field_with,
-    number_input_styled, range_slider, row, select, slider, text,
+    ButtonVariant, El, InteractionState, TextEdit, Theme, button_auto, checkbox_auto, col,
+    field_with, number_input_styled, range_slider, row, select, select_auto, slider, slider_auto,
+    text,
 };
 
 use super::super::metrics::Metrics;
@@ -28,17 +29,11 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 }
 
 /// A draggable slider with a live numeric readout and preset playground.
-fn slider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn slider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let preview = col()
         .gap(theme.space_md)
-        .child(slider(
-            theme,
-            labels::SLIDER,
-            catalog.slider,
-            width,
-            cx.state_of(labels::SLIDER),
-        ))
+        .child(slider_auto(theme, labels::SLIDER, catalog.slider, width, true))
         .child(stage::prop(
             theme,
             "Value",
@@ -85,7 +80,7 @@ fn slider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -
             playground,
             states,
             snippet: format!(
-                "slider(theme, \"Volume\", {:.2}, width, state)",
+                "slider_auto(theme, \"Volume\", {:.2}, width, true)",
                 catalog.slider
             ),
             keyboard: &[
@@ -164,9 +159,9 @@ fn range_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
 }
 
 /// Single-line and multi-line editing, with live character counts.
-fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let input = catalog.input.view_state(theme, cx.state_of(labels::INPUT));
-    let area = catalog.area.view_state(theme, cx.state_of(labels::AREA));
+fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let input = catalog.input.view_auto(theme, true);
+    let area = catalog.area.view_auto(theme, true);
     let single = col().gap(theme.space_sm).child(input).child(stage::prop(
         theme,
         "Characters",
@@ -252,7 +247,7 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview_label: labels::INPUT.to_owned(),
             playground,
             states: Vec::new(),
-            snippet: "field_with(theme, \"Email\", true, edit.view_state(theme, state),\n    Some(\"We never share your address.\"), validator)"
+            snippet: "field_with(theme, \"Email\", true, edit.view_auto(theme, true),\n    Some(\"We never share your address.\"), validator)"
                 .to_owned(),
             keyboard: &[
                 "Arrows / Option+Arrows — move by char / word",
@@ -311,18 +306,18 @@ fn number_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// An anchored select field that announces its expanded state.
-fn select_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn select_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let selected = catalog
         .selected_option
         .map(|index| labels::SELECT_OPTIONS[index]);
     let trigger = selected.unwrap_or(labels::SELECT_PLACEHOLDER);
-    let state = if catalog.pg_disabled {
-        InteractionState::IDLE.disable()
-    } else {
-        cx.state_of(trigger)
-    };
-    let field =
-        select(theme, labels::SELECT_PLACEHOLDER, selected, state).expanded(catalog.select_open);
+    let field = select_auto(
+        theme,
+        labels::SELECT_PLACEHOLDER,
+        selected,
+        !catalog.pg_disabled,
+    )
+    .expanded(catalog.select_open);
     let preview = col()
         .gap(theme.space_md)
         .child(row().align(AlignItems::Start).child(field))
@@ -344,11 +339,11 @@ fn select_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             "Clear selection",
             ButtonVariant::Secondary,
         )]))
-        .child(checkbox(
+        .child(checkbox_auto(
             theme,
             labels::DISABLED_PREVIEW,
             catalog.pg_disabled,
-            cx.state_of(labels::DISABLED_PREVIEW),
+            true,
         ));
     let states = vec![
         (
@@ -378,7 +373,10 @@ fn select_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview_label: trigger.to_owned(),
             playground,
             states,
-            snippet: format!("select(theme, \"Choose an option\", {:?}, state)", selected),
+            snippet: format!(
+                "select_auto(theme, \"Choose an option\", {:?}, true)",
+                selected
+            ),
             keyboard: &["Enter / Space — open the panel", "Escape — close it"],
         },
         &mut catalog.a11y,

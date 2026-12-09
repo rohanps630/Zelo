@@ -11,10 +11,12 @@ pub mod advanced;
 pub mod color;
 pub mod containers;
 pub mod controls;
+pub mod controls_auto;
 pub mod data;
 pub mod field;
 pub mod menus;
 pub mod meters;
+pub mod select;
 pub mod stateful;
 pub mod tree;
 
@@ -24,12 +26,13 @@ pub use advanced::{
 };
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
-    card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, select,
-    select_menu, tabs, toast, toast_styled,
+    card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, tabs,
+    tabs_auto, toast, toast_styled,
 };
 pub use controls::{
     ButtonVariant, button_auto, button_styled, checkbox, radio, slider, switch, toggle,
 };
+pub use controls_auto::{checkbox_auto, radio_auto, slider_auto, switch_auto, toggle_auto};
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,
     split_pane, table,
@@ -37,8 +40,9 @@ pub use data::{
 pub use field::{
     FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
-pub use menus::{MenuItem, menu, tooltip};
+pub use menus::{MenuItem, menu, menu_auto, tooltip};
 pub use meters::{badge, progress};
+pub use select::{select, select_auto, select_menu, select_menu_auto};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
     number_input, number_input_styled, range_slider,

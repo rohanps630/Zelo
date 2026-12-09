@@ -21,6 +21,67 @@ const MAX_DT: f32 = 1.0 / 30.0;
 /// Step used by the first frame after a dormant window, instead of the wall-clock gap.
 pub const RESUME_DT: f32 = 1.0 / 120.0;
 
+/// Interaction reads registered while a view ran, per control.
+///
+/// Aggregate snapshot reads (`hovered_label()`, …) mark the whole view
+/// global; `state_of(label)` / `state_of_key(key)` register only that
+/// control. The hover/press/focus fast path then skips the rebuild when
+/// the *changed* control was never read — a view may freely mix
+/// state-reading controls with declarative ones.
+#[derive(Debug, Clone, Default)]
+pub(super) struct InteractionReads {
+    /// An aggregate pointer-channel read (`hovered_label()`, `clicks()`, …):
+    /// its result depends on the pointer target, so hover/press changes
+    /// must rebuild — focus changes on unread controls stay free.
+    point: bool,
+    /// A focus-following read (`scroll_focused_into_view`): its result
+    /// depends on *which* control holds focus, so any focus change must
+    /// rebuild — but hover/press changes on unread controls stay free.
+    focus: bool,
+    labels: Vec<String>,
+    keys: Vec<NodeKey>,
+}
+
+impl InteractionReads {
+    pub(super) fn mark_point(&mut self) {
+        self.point = true;
+    }
+
+    pub(super) fn mark_focus(&mut self) {
+        self.focus = true;
+    }
+
+    pub(super) fn mark_label(&mut self, label: &str) {
+        if !self.labels.iter().any(|existing| existing == label) {
+            self.labels.push(label.to_owned());
+        }
+    }
+
+    pub(super) fn mark_key(&mut self, key: NodeKey) {
+        if !self.keys.contains(&key) {
+            self.keys.push(key);
+        }
+    }
+
+    /// True when a control identified by key/label was read (or the view
+    /// read interaction state wholesale).
+    pub(super) fn covers(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
+        self.point || self.reads_control(key, label)
+    }
+
+    /// Like [`Self::covers`], plus focus-following reads: a focus change
+    /// anywhere must rebuild so the follower can scroll the new holder
+    /// into view.
+    pub(super) fn covers_focus(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
+        self.focus || self.reads_control(key, label)
+    }
+
+    fn reads_control(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
+        key.is_some_and(|key| self.keys.contains(key))
+            || label.is_some_and(|label| self.labels.iter().any(|read| read == label))
+    }
+}
+
 /// Owns the arena, keymap, springs, layout, paint arena, and CPU renderer.
 ///
 /// The runtime drives the strict three-phase loop for you: input mutations run in
@@ -54,12 +115,12 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_dirty: DirtyRegions,
     last_commands: usize,
     pub(super) last_error: Option<String>,
-    /// Set by `Cx` accessors while a view runs; captured into
-    /// `view_reads_interaction` after each rebuild. When false, hover/press/
-    /// focus transitions skip `view`+reconcile and only repaint the affected
-    /// nodes (declarative interaction styles resolve at emission).
-    pub(super) interaction_read: std::cell::Cell<bool>,
-    pub(super) view_reads_interaction: bool,
+    /// Set by `Cx` accessors while a view runs; captured into `view_reads`
+    /// after each rebuild. A hover/press/focus transition on a control the
+    /// last view never read skips `view`+reconcile and only repaints the
+    /// affected nodes (declarative interaction styles resolve at emission).
+    pub(super) interaction_read: std::cell::RefCell<InteractionReads>,
+    pub(super) view_reads: InteractionReads,
     /// `(viewport, scale, layout_epoch)` of the last completed layout, for
     /// skipping Phase 2 when nothing that could change geometry did.
     last_layout: Option<(Size, f32, u64)>,
@@ -123,8 +184,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_dirty: DirtyRegions::new(),
             last_commands: 0,
             last_error: None,
-            interaction_read: std::cell::Cell::new(false),
-            view_reads_interaction: false,
+            interaction_read: std::cell::RefCell::new(InteractionReads::default()),
+            view_reads: InteractionReads::default(),
             last_layout: None,
         };
         // The bundled-font feature makes this backend register Inter (a
@@ -298,9 +359,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub fn rebuild(&mut self) {
         // Focus and motion follow the same keyed element across the rebuild.
         let focused_key = self.focused_key();
-        self.interaction_read.set(false);
+        *self.interaction_read.borrow_mut() = InteractionReads::default();
         let el = self.with_cx(|app, cx| app.view(cx));
-        self.view_reads_interaction = self.interaction_read.get();
+        self.view_reads = self.interaction_read.borrow().clone();
         let plan = el.into_plan();
         self.root_key = Some(plan.key);
 

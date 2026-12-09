@@ -272,14 +272,14 @@ pub fn combobox_styled(
     let selected = state
         .selected()
         .and_then(|index| options.get(index).copied());
-    let field = super::containers::select(theme, placeholder, selected, interaction)
-        .expanded(state.is_open());
+    let field =
+        super::select::select(theme, placeholder, selected, interaction).expanded(state.is_open());
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_xs)
         .child(field);
     if state.is_open() {
-        column = column.child(super::containers::select_menu(
+        column = column.child(super::select::select_menu(
             theme,
             options,
             selected,

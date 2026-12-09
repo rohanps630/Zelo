@@ -521,6 +521,9 @@ impl App for Catalog {
             }
             update = Update::Rebuild;
         }
+        if self.converge_stage_height(cx) {
+            update = Update::Rebuild;
+        }
         if self.pending_palette_focus {
             // Keep spending rebuilds until the field exists to focus:
             // the palette mounts in this frame's rebuild, and a frontend

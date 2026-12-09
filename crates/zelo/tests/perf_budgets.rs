@@ -114,6 +114,10 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
         .label_center("Primary")
         .ok_or("the button page has a Primary button")?;
 
+    // Settle baseline (a paint-only hover leaves last stats untouched).
+    let settle = agent.target().last_reconcile_stats();
+    let settle_views = agent.target().app().view_calls();
+
     agent.target_mut().pointer_move(primary);
     assert!(agent.frame(), "the first hover paints the control");
 
@@ -154,7 +158,11 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
         "a hover repaints {:.1}% bounding area",
         bounding_fraction * 100.0
     );
-    assert_eq!(stats.inserted, 0, "a hover mounts no node");
+    // No reconcile ran during the hover sequence: stats are the
+    // settle baseline's, and the view never rebuilt.
+    assert_eq!(agent.target().app().view_calls(), settle_views);
+    assert_eq!(stats.inserted, settle.inserted, "a hover mounts no node");
+    assert_eq!(stats.reused, settle.reused, "a hover reconciles nothing");
     assert_eq!(stats.removed, 0, "a hover unmounts no node");
     assert!(stats.reused > 50, "the whole tree is reused: {stats:?}");
     // The Primary chip is declarative (`button_auto`): its plan does not

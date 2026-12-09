@@ -14,12 +14,8 @@ const TAB_HEIGHT: f32 = 28.0;
 const TAB_INSET: f32 = 3.0;
 /// Horizontal padding of one tab.
 const TAB_PAD_X: f32 = 14.0;
-/// Height of a select field.
-const FIELD_HEIGHT: f32 = 36.0;
-/// Side of the chevron glyph inside a select field.
-const CHEVRON_SIZE: f32 = 12.0;
-/// Height of one option row inside a select menu.
-const OPTION_HEIGHT: f32 = 30.0;
+/// Side of the dot at a toast's leading edge.
+const TOAST_DOT: f32 = 6.0;
 /// Width of a dialog card.
 const DIALOG_WIDTH: f32 = 360.0;
 /// Height of a toast pill.
@@ -192,153 +188,6 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
         ])
 }
 
-/// Select field showing the current value (or a muted placeholder).
-#[must_use]
-pub fn select(
-    theme: &Theme,
-    placeholder: &str,
-    selected: Option<&str>,
-    state: InteractionState,
-) -> El {
-    let label = selected.unwrap_or(placeholder);
-    let text_color = if selected.is_some() && state.is_enabled() {
-        theme.text
-    } else {
-        theme.text_muted
-    };
-    let fill = if !state.is_enabled() {
-        theme.surface
-    } else if state.is_pressed() {
-        theme.surface_active
-    } else if state.is_hovered() {
-        theme.surface_hover
-    } else {
-        theme.input_bg
-    };
-    let border = if state.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else if state.is_hovered() {
-        (theme.border_hairline, theme.border_strong)
-    } else {
-        (theme.border_hairline, theme.border)
-    };
-    let chevron = if state.is_hovered() {
-        theme.text
-    } else {
-        theme.text_muted
-    };
-
-    crate::row()
-        .role(SemanticRole::ComboBox)
-        .gap(theme.space_sm)
-        .align(AlignItems::Center)
-        .h(FIELD_HEIGHT)
-        .px(theme.space_md, 0.0)
-        .bg(fill)
-        .border(border.0, border.1)
-        .radius(theme.radius_sm)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
-        .label(label)
-        .children([
-            crate::text(label)
-                .font_size(theme.font_md)
-                .fg(text_color)
-                .flex_grow(1.0)
-                .flex_shrink(1.0)
-                .min_w(0.0)
-                .text_wrap(false),
-            El::new()
-                .w(CHEVRON_SIZE)
-                .h(CHEVRON_SIZE)
-                .flex_shrink(0.0)
-                .fg(chevron)
-                .icon(IconKind::ChevronDown),
-        ])
-}
-
-/// Dropdown panel for a [`select`] field, mounted by the app as a top-layer overlay.
-///
-/// `state` resolves the hover/press/focus state of each option row.
-#[must_use]
-pub fn select_menu(
-    theme: &Theme,
-    options: &[&str],
-    selected: Option<&str>,
-    width: f32,
-    state: impl Fn(&str) -> InteractionState,
-) -> El {
-    let items: Vec<El> = options
-        .iter()
-        .map(|option| {
-            let active = Some(*option) == selected;
-            let state = state(option);
-            let fill = if active {
-                theme.accent_subtle
-            } else if state.is_pressed() {
-                theme.surface_active
-            } else if state.is_hovered() {
-                theme.surface_hover
-            } else {
-                Color::TRANSPARENT
-            };
-            let mut row = crate::row()
-                .role(SemanticRole::MenuItem)
-                .focusable(state.is_enabled())
-                .disabled(!state.is_enabled())
-                .checked(active)
-                .label(*option)
-                .gap(theme.space_sm)
-                .align(AlignItems::Center)
-                .h(OPTION_HEIGHT)
-                .px(theme.space_sm, 0.0)
-                .bg(fill)
-                .radius(theme.radius_sm)
-                .child(
-                    crate::text(*option)
-                        .font_size(theme.font_md)
-                        .font_weight(if active {
-                            FontWeight::Medium
-                        } else {
-                            FontWeight::Regular
-                        })
-                        .fg(if state.is_enabled() {
-                            theme.text
-                        } else {
-                            theme.text_muted
-                        })
-                        .flex_grow(1.0),
-                );
-            if state.is_focused() {
-                row = row.border(theme.border_thick, theme.focus_ring);
-            }
-            if active {
-                row = row.child(
-                    El::new()
-                        .w(CHEVRON_SIZE)
-                        .h(CHEVRON_SIZE)
-                        .flex_shrink(0.0)
-                        .fg(theme.accent)
-                        .icon(IconKind::Check),
-                );
-            }
-            row
-        })
-        .collect();
-
-    crate::col()
-        .role(SemanticRole::Menu)
-        .w(width.max(120.0))
-        .p(theme.space_xs)
-        .gap(theme.space_xs * 0.5)
-        .bg(theme.surface_elevated)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_md)
-        .shadow(theme.shadow_md)
-        .overflow(Overflow::Hidden)
-        .children(items)
-}
-
 /// Modal dialog layer: a darkened scrim plus an elevated card with a title,
 /// body, and right-aligned actions.
 #[must_use]
@@ -416,8 +265,8 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
             .shadow(theme.shadow_md)
             .children([
                 El::new()
-                    .w(CHEVRON_SIZE * 0.5)
-                    .h(CHEVRON_SIZE * 0.5)
+                    .w(TOAST_DOT)
+                    .h(TOAST_DOT)
                     .bg(theme.accent)
                     .radius(theme.radius_full),
                 crate::text(message)
@@ -425,8 +274,8 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
                     .fg(theme.text)
                     .text_align(TextAlign::Center),
                 El::new()
-                    .w(CHEVRON_SIZE)
-                    .h(CHEVRON_SIZE)
+                    .w(TOAST_DOT * 2.0)
+                    .h(TOAST_DOT * 2.0)
                     .fg(theme.text_muted)
                     .icon(IconKind::Close),
             ])])
@@ -454,6 +303,83 @@ pub fn divider_vertical(theme: &Theme) -> El {
         .align_self(AlignSelf::Stretch)
         .bg(theme.border)
         .pointer_events(false)
+}
+
+/// State-free tab strip: each tab paints hover/press/focus declaratively.
+/// `enabled` applies to every tab (the styled [`tabs`] resolves it per
+/// tab through its state closure). Matches [`tabs`]' palette.
+#[must_use]
+pub fn tabs_auto(theme: &Theme, labels: &[&str], selected: usize, enabled: bool) -> El {
+    let tabs: Vec<El> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let active = index == selected;
+            let (fill, hover_fill, active_fill) = if active {
+                (
+                    theme.surface_elevated,
+                    theme.surface_elevated,
+                    theme.surface_elevated,
+                )
+            } else {
+                (
+                    Color::TRANSPARENT,
+                    theme.surface_hover,
+                    theme.surface_active,
+                )
+            };
+            let (bg, fg) = if !enabled {
+                (fill, theme.text_muted)
+            } else if active {
+                (fill, theme.text)
+            } else {
+                (fill, theme.text_secondary)
+            };
+            let mut tab = El::new()
+                .role(SemanticRole::Tab)
+                .focusable(enabled)
+                .disabled(!enabled)
+                .checked(active)
+                .label(*label)
+                .text_display(label)
+                .text_align(TextAlign::Center)
+                .center_vertical(true)
+                .px(TAB_PAD_X, theme.space_sm - 2.0)
+                .h(TAB_HEIGHT)
+                .bg(bg)
+                .fg(fg)
+                .hover_bg(hover_fill)
+                .hover_fg(theme.text)
+                .active_bg(active_fill)
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring)
+                .font_size(theme.font_sm)
+                .font_weight(if active {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                })
+                .radius(theme.radius_sm);
+            if active {
+                tab = if theme.dark {
+                    tab.border(theme.border_hairline, theme.border_strong)
+                } else {
+                    tab.shadow(theme.shadow_sm)
+                };
+            }
+            tab
+        })
+        .collect();
+
+    crate::row()
+        .gap(TAB_INSET)
+        .p(TAB_INSET)
+        .align(AlignItems::Center)
+        .align_self(zelo_core::AlignSelf::Start)
+        .bg(theme.input_bg)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .children(tabs)
 }
 
 #[cfg(test)]

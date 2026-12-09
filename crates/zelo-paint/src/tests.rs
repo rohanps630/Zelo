@@ -377,3 +377,98 @@ fn position_style() -> LayoutStyle {
         ..LayoutStyle::default()
     }
 }
+
+/// Fill of the rounded-rect command painted at exactly `rect`.
+fn fill_at(list: &PaintList<'_>, rect: Rect) -> Option<Color> {
+    list.commands().iter().find_map(|command| match command {
+        PaintCommand::RoundedRect { rect: r, fill, .. } if *r == rect => Some(*fill),
+        _ => None,
+    })
+}
+
+#[test]
+fn descendants_inherit_interaction_but_nested_controls_do_not() -> Result<(), zelo_core::PhaseError>
+{
+    let red = Color::rgb(255, 0, 0);
+    let blue = Color::rgb(0, 0, 255);
+    let styles = || {
+        Box::new(zelo_core::InteractionStyles {
+            hover_bg: Some(red),
+            ..zelo_core::InteractionStyles::default()
+        })
+    };
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(200.0),
+            height: Some(100.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    // The hovered control: a focusable row whose visible part is its box child.
+    let parent = arena.insert(Node {
+        focusable: true,
+        label: Some("Parent".to_owned()),
+        layout: LayoutStyle {
+            width: Some(120.0),
+            height: Some(40.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let box_child = arena.insert(Node {
+        bg_color: Some(blue),
+        interaction_styles: Some(styles()),
+        layout: LayoutStyle {
+            width: Some(20.0),
+            height: Some(20.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    // A nested control inside the hovered one: its own styles must not fire
+    // just because an ancestor is hovered.
+    let nested = arena.insert(Node {
+        focusable: true,
+        label: Some("Nested".to_owned()),
+        bg_color: Some(blue),
+        interaction_styles: Some(styles()),
+        layout: LayoutStyle {
+            width: Some(30.0),
+            height: Some(20.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    arena.append_child(root, parent)?;
+    arena.append_child(parent, box_child)?;
+    arena.append_child(parent, nested)?;
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(200.0, 100.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let box_rect = arena.get(box_child).map(|n| n.bounds).unwrap_or_default();
+    let nested_rect = arena.get(nested).map(|n| n.bounds).unwrap_or_default();
+
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    emit_arena_with_interaction(
+        &arena,
+        root,
+        &mut list,
+        &mut DirtyRegions::new(),
+        Some(parent),
+        None,
+    );
+    assert_eq!(
+        fill_at(&list, box_rect),
+        Some(red),
+        "a part of the hovered control paints its hover fill"
+    );
+    assert_eq!(
+        fill_at(&list, nested_rect),
+        Some(blue),
+        "but a nested control does not inherit its ancestor's hover"
+    );
+    Ok(())
+}

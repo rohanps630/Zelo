@@ -250,7 +250,8 @@ fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> 
         (PageId::Select, "Choose an option"),
     ] {
         let mut agent = Agent::new(Runtime::new(Catalog::with_page(page, true), size), dpr);
-        agent.wait_until_quiescent(SETTLE_FRAMES)?;
+        // Mount, one height-convergence rebuild, then two clean frames.
+        agent.wait_until_quiescent(SETTLE_FRAMES + 2)?;
         agent.click_label(trigger)?;
         violations +=
             check_invariants(agent.arena(), Rect::new(0.0, 0.0, 320.0, SWEEP_HEIGHT)).len();

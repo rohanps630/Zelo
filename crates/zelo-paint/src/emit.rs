@@ -38,6 +38,7 @@ pub fn emit_arena_with_interaction(
             pressed,
             focused,
         },
+        InheritedInteraction::default(),
     );
 }
 
@@ -156,6 +157,35 @@ struct InteractionIds {
     focused: Option<NodeId>,
 }
 
+/// Interaction state inherited from an interactive ancestor: a control's
+/// parts (a checkbox's box, a slider's thumb) resolve their declarative
+/// styles against the control they belong to, even though only the control
+/// itself is the hover/press/focus target. Inheritance stops at a nested
+/// interactive boundary, whose parts belong to that control instead.
+#[derive(Debug, Clone, Copy, Default)]
+struct InheritedInteraction {
+    hovered: bool,
+    pressed: bool,
+    focused: bool,
+}
+
+/// Whether `node` is a control boundary for inheritance (mirrors the
+/// hit-test's notion of interactive).
+fn is_interactive_boundary(node: &zelo_core::Node) -> bool {
+    !node.disabled
+        && (node.focusable
+            || node.role.is_control()
+            || node.role == zelo_core::SemanticRole::Dialog)
+}
+
+/// What a node hands its children, per channel: the effective state flows
+/// down through plain parts, and through the target itself, but a different
+/// nested control starts clean.
+fn pass_down(effective: bool, is_target: bool, boundary: bool) -> bool {
+    effective && (is_target || !boundary)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn emit_node(
     arena: &Arena,
     id: NodeId,
@@ -164,6 +194,7 @@ fn emit_node(
     clip: Option<Rect>,
     accum: Point,
     interaction: InteractionIds,
+    inherited: InheritedInteraction,
 ) {
     let Some(node) = arena.get(id) else {
         return;
@@ -226,12 +257,18 @@ fn emit_node(
         paint.push_clip(node.bounds, node.radius);
     }
 
-    let (bg, fg, border_width, border_color) = resolve_paint(
-        node,
-        interaction.hovered == Some(id),
-        interaction.pressed == Some(id),
-        interaction.focused == Some(id),
-    );
+    // Effective state: this node is the target, or it is a part of the
+    // target control (state inherited down through non-interactive parts).
+    let own_hovered = interaction.hovered == Some(id);
+    let own_pressed = interaction.pressed == Some(id);
+    let own_focused = interaction.focused == Some(id);
+    // A nested control boundary starts clean: it only ever resolves its
+    // own target state, never an ancestor's.
+    let boundary = is_interactive_boundary(node);
+    let hovered = own_hovered || (inherited.hovered && !boundary);
+    let pressed = own_pressed || (inherited.pressed && !boundary);
+    let focused = own_focused || (inherited.focused && !boundary);
+    let (bg, fg, border_width, border_color) = resolve_paint(node, hovered, pressed, focused);
     let has_fill = bg.is_some_and(|c| c.a > 0);
     let has_border = border_width > 0.0 && border_color.a > 0;
     let gradient = node.gradient.as_ref().filter(|g| g.is_visible());
@@ -283,6 +320,13 @@ fn emit_node(
         let origin = Point::new(node.bounds.x + padding.left, node.bounds.y + padding.top);
         let inner_w = (node.bounds.width - padding.horizontal()).max(0.0);
         let inner_h = (node.bounds.height - padding.vertical()).max(0.0);
+        // A collapsed selection is a caret: it paints only while this node
+        // (or its control) holds focus, so declarative text fields can set
+        // the caret unconditionally and let focus gate it. Real ranges
+        // (highlights) paint regardless.
+        let selection = node
+            .selection
+            .filter(|(start, end)| start != end || focused);
         paint.push_text_run(
             TextRunSpec::new(origin, text, node.font_size, color)
                 .weight(node.font_weight)
@@ -290,7 +334,7 @@ fn emit_node(
                 .wrap(node.wrap)
                 .align(node.text_align)
                 .center_vertical(node.center_vertical)
-                .selection(node.selection)
+                .selection(selection)
                 .spans(&node.text_spans),
         );
     }
@@ -306,8 +350,22 @@ fn emit_node(
     } else {
         clip
     };
+    let child_inherited = InheritedInteraction {
+        hovered: pass_down(hovered, own_hovered, boundary),
+        pressed: pass_down(pressed, own_pressed, boundary),
+        focused: pass_down(focused, own_focused, boundary),
+    };
     for &child in &node.children {
-        emit_node(arena, child, paint, dirty, child_clip, total, interaction);
+        emit_node(
+            arena,
+            child,
+            paint,
+            dirty,
+            child_clip,
+            total,
+            interaction,
+            child_inherited,
+        );
     }
 
     if clipped {

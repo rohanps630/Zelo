@@ -209,8 +209,10 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 .map(|target| (target.key, position)),
             _ => None,
         };
-        let old_hovered = self.interaction.hovered().map(|target| target.node);
-        let old_pressed = self.interaction.pressed().map(|target| target.node);
+        let old_hovered_target = self.interaction.hovered().cloned();
+        let old_pressed_target = self.interaction.pressed().cloned();
+        let old_hovered = old_hovered_target.as_ref().map(|target| target.node);
+        let old_pressed = old_pressed_target.as_ref().map(|target| target.node);
         let old_focused = self.arena.focused();
         let changed = self.sync_interaction(&event);
         let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
@@ -230,12 +232,34 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             }
         }
         // O(1) interaction fast path: a pure hover/press/focus change whose
-        // handler returned `None`, in an app whose last view never read
-        // interaction state, repaints only the affected nodes (their
+        // handler returned `None`, on a control the last view never read
+        // interaction state for, repaints only the affected nodes (their
         // declarative styles resolve at emission) instead of rebuilding
-        // the whole tree. Reading views keep the full rebuild below.
+        // the whole tree. Changes touching a read control keep the full
+        // rebuild below.
         let focus_changed = self.arena.focused() != old_focused;
-        if (changed || focus_changed) && update == Update::None && !self.view_reads_interaction {
+        let change_was_read = (changed
+            && (old_hovered_target
+                .as_ref()
+                .is_some_and(|t| self.target_was_read(t))
+                || old_pressed_target
+                    .as_ref()
+                    .is_some_and(|t| self.target_was_read(t))
+                || self
+                    .interaction
+                    .hovered()
+                    .is_some_and(|t| self.target_was_read(t))
+                || self
+                    .interaction
+                    .pressed()
+                    .is_some_and(|t| self.target_was_read(t))))
+            || (focus_changed
+                && (old_focused.is_some_and(|id| self.node_focus_was_read(id))
+                    || self
+                        .arena
+                        .focused()
+                        .is_some_and(|id| self.node_focus_was_read(id))));
+        if (changed || focus_changed) && update == Update::None && !change_was_read {
             self.mark_interaction_paint(
                 old_hovered,
                 self.interaction.hovered().map(|target| target.node),
@@ -265,6 +289,22 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         } else {
             update
         }
+    }
+
+    /// True when the last view read interaction state for this target
+    /// (by label or key), so a change on it must rebuild to repaint.
+    pub(super) fn target_was_read(&self, target: &Target) -> bool {
+        self.view_reads
+            .covers(Some(&target.key), target.label.as_deref())
+    }
+
+    /// Focus-channel variant of [`Self::node_was_read`]: also true when
+    /// the view registered a focus-following read.
+    pub(super) fn node_focus_was_read(&self, id: NodeId) -> bool {
+        self.arena.get(id).is_some_and(|node| {
+            self.view_reads
+                .covers_focus(node.key.as_ref(), node.label.as_deref())
+        })
     }
 
     /// Marks the before/after nodes of an interaction transition `PAINT`.

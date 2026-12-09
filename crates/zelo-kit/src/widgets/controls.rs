@@ -7,23 +7,23 @@ use crate::{El, InteractionState, Theme};
 
 /// Height of a standard button, tall enough for a comfortable pointer target.
 /// Height of a pill toggle and of a text field row.
-const ROW_HEIGHT: f32 = 28.0;
+pub(super) const ROW_HEIGHT: f32 = 28.0;
 /// Height of a checkbox, radio, and switch row.
-const CONTROL_ROW_HEIGHT: f32 = 24.0;
+pub(super) const CONTROL_ROW_HEIGHT: f32 = 24.0;
 /// Side of a checkbox box and of a radio ring.
-const BOX_SIZE: f32 = 18.0;
+pub(super) const BOX_SIZE: f32 = 18.0;
 /// Corner of a checkbox box, one pixel tighter than a small radius.
-const BOX_RADIUS: f32 = 5.0;
+pub(super) const BOX_RADIUS: f32 = 5.0;
 /// Diameter of the dot inside a selected radio.
-const DOT_SIZE: f32 = 8.0;
+pub(super) const DOT_SIZE: f32 = 8.0;
 /// Width and height of a switch track.
-const SWITCH_WIDTH: f32 = 42.0;
+pub(super) const SWITCH_WIDTH: f32 = 42.0;
 /// Diameter of a switch knob.
-const KNOB_SIZE: f32 = 18.0;
+pub(super) const KNOB_SIZE: f32 = 18.0;
 /// Inset of a switch knob from its track edge.
-const KNOB_INSET: f32 = 3.0;
+pub(super) const KNOB_INSET: f32 = 3.0;
 /// Diameter of a slider thumb.
-const THUMB_SIZE: f32 = 16.0;
+pub(super) const THUMB_SIZE: f32 = 16.0;
 /// Thickness of a slider track and of a progress bar.
 pub(super) const TRACK_THICKNESS: f32 = 5.0;
 
@@ -36,7 +36,7 @@ pub enum ButtonVariant {
 }
 
 /// Knob colour that stays crisp on its track in both themes.
-fn knob(theme: &Theme, on: bool) -> Color {
+pub(super) fn knob(theme: &Theme, on: bool) -> Color {
     if on {
         theme.accent_text
     } else if theme.dark {
