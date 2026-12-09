@@ -95,6 +95,23 @@ impl<A: App> WebState<A> {
     }
 }
 
+/// Physical dims to resize the backing store to, or `None` when it
+/// already has exactly those dims. Distinct from "resize anyway":
+/// assigning `canvas.width`/`height` — even the same value — clears the
+/// canvas, and the ResizeObserver fires once on observe, so an
+/// unconditional resize wipes the first presented frame and the runtime
+/// (quiescent, nothing dirty) never repaints it.
+pub(super) fn resized_canvas_dims(
+    current_w: u32,
+    current_h: u32,
+    client_w: f32,
+    client_h: f32,
+    dpr: f32,
+) -> Option<(u32, u32)> {
+    let (w, h) = physical_dims(client_w, client_h, dpr)?;
+    (w != current_w || h != current_h).then_some((w, h))
+}
+
 /// Re-sizes the canvas backing store and logical viewport to the element's
 /// current CSS size at the window's DPR. Returns `true` when size applied.
 pub(super) fn apply_canvas_size<A: App>(state: &mut WebState<A>) -> bool {
@@ -102,14 +119,16 @@ pub(super) fn apply_canvas_size<A: App>(state: &mut WebState<A>) -> bool {
     let dpr = state.window.device_pixel_ratio().max(1.0) as f32;
     let client_w = canvas.client_width().max(1) as f32;
     let client_h = canvas.client_height().max(1) as f32;
-    let Some((w, h)) = physical_dims(client_w, client_h, dpr) else {
+    let size = Size::new(client_w, client_h);
+    let dims = resized_canvas_dims(canvas.width(), canvas.height(), client_w, client_h, dpr);
+    if dims.is_none() && state.runtime.viewport() == size && state.runtime.scale_factor() == dpr {
         return false;
-    };
-    canvas.set_width(w);
-    canvas.set_height(h);
-    state
-        .runtime
-        .set_viewport(Size::new(client_w, client_h), dpr);
+    }
+    if let Some((w, h)) = dims {
+        canvas.set_width(w);
+        canvas.set_height(h);
+    }
+    state.runtime.set_viewport(size, dpr);
     true
 }
 
@@ -125,4 +144,20 @@ pub(super) fn dirty_region(bounds: Rect, scale: f32) -> Option<(i32, i32, u32, u
     let w = (bounds.width * scale).ceil() as u32;
     let h = (bounds.height * scale).ceil() as u32;
     Some((x.max(0), y.max(0), w.max(1), h.max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_canvas_dims_skip_the_resize_that_would_clear_it() {
+        assert_eq!(resized_canvas_dims(800, 600, 800.0, 600.0, 1.0), None);
+        assert_eq!(resized_canvas_dims(1600, 1200, 800.0, 600.0, 2.0), None);
+        assert_eq!(
+            resized_canvas_dims(800, 600, 400.0, 600.0, 1.0),
+            Some((400, 600))
+        );
+        assert_eq!(resized_canvas_dims(800, 600, 800.0, 600.0, f32::NAN), None);
+    }
 }
