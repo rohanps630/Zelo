@@ -3,7 +3,7 @@
 
 use zelo_core::{AlignItems, FlexWrap, FontWeight, ImageFit, Overflow, TextAlign};
 use zelo_kit::{
-    ButtonVariant, El, Theme, badge, button_auto, button_styled, checkbox, col, divider,
+    ButtonVariant, El, Theme, badge, button_auto, button_styled, checkbox_auto, col, divider,
     divider_vertical, image, progress, row, text,
 };
 
@@ -155,7 +155,7 @@ fn text_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// Accent and neutral status pills; label and accent are playground props.
-fn badge_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn badge_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let label = {
         let text = catalog.pg_badge.text().trim();
         if text.is_empty() {
@@ -179,16 +179,12 @@ fn badge_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         ));
     let playground = col()
         .gap(theme.space_sm)
-        .child(
-            catalog
-                .pg_badge
-                .view_state(theme, cx.state_of(labels::BADGE_TEXT)),
-        )
-        .child(checkbox(
+        .child(catalog.pg_badge.view_auto(theme, true))
+        .child(checkbox_auto(
             theme,
             "Accent badge",
             catalog.badge_accent,
-            cx.state_of("Accent badge"),
+            true,
         ));
     template::page(
         theme,
@@ -207,7 +203,7 @@ fn badge_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 }
 
 /// A determinate bar driven by the playground's Less/More/Reset buttons.
-fn progress_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+fn progress_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let width = (m.content_w - theme.space_lg * 2.0).max(80.0);
     let percent = format!("{:.0}%", catalog.progress * 100.0);
     let preview = col()
@@ -215,14 +211,9 @@ fn progress_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics)
         .child(progress(theme, catalog.progress, width))
         .child(stage::prop(theme, "Value", &percent));
     let playground = stage::chip_row(vec![
-        button_styled(theme, "Less", ButtonVariant::Secondary, cx.state_of("Less")),
-        button_styled(theme, "More", ButtonVariant::Secondary, cx.state_of("More")),
-        button_styled(
-            theme,
-            "Reset",
-            ButtonVariant::Secondary,
-            cx.state_of("Reset"),
-        ),
+        button_auto(theme, "Less", ButtonVariant::Secondary),
+        button_auto(theme, "More", ButtonVariant::Secondary),
+        button_auto(theme, "Reset", ButtonVariant::Secondary),
     ]);
     template::page(
         theme,
@@ -327,7 +318,7 @@ fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) ->
 }
 
 /// Hairlines that stay one physical pixel wide; orientation is a prop.
-fn divider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn divider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let (preview, preview_label, snippet) = if catalog.divider_vertical {
         (
             row()
@@ -371,7 +362,6 @@ fn divider_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
     if catalog.divider_vertical {
         vertical = vertical.border(theme.border_thick, theme.focus_ring);
     }
-    let _ = cx;
     let playground = stage::chip_row(vec![horizontal, vertical]);
     template::page(
         theme,

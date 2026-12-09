@@ -298,15 +298,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             .covers(Some(&target.key), target.label.as_deref())
     }
 
-    /// True when the last view read interaction state for the control at
-    /// `id` (focus changes resolve their targets through the arena).
-    pub(super) fn node_was_read(&self, id: NodeId) -> bool {
-        self.arena.get(id).is_some_and(|node| {
-            self.view_reads
-                .covers(node.key.as_ref(), node.label.as_deref())
-        })
-    }
-
     /// Focus-channel variant of [`Self::node_was_read`]: also true when
     /// the view registered a focus-following read.
     pub(super) fn node_focus_was_read(&self, id: NodeId) -> bool {

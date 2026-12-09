@@ -44,7 +44,7 @@ impl Catalog {
     }
 
     /// The centred palette panel: filter field over ranked rows.
-    pub(super) fn palette_panel(&self, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+    pub(super) fn palette_panel(&self, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
         let ranked = self.palette_ranked();
         let shown: Vec<PageId> = ranked.iter().take(MAX_ROWS).copied().collect();
         let rows: Vec<El> = shown
@@ -52,9 +52,7 @@ impl Catalog {
             .enumerate()
             .map(|(index, page)| self.palette_row(theme, *page, index == self.palette_active))
             .collect();
-        let header = self
-            .palette_query
-            .view_state(theme, cx.state_of(labels::PALETTE_FIELD));
+        let header = self.palette_query.view_auto(theme, true);
         let body = if shown.is_empty() {
             col().gap(theme.space_xs).child(header).child(
                 text(format!("No page matches “{}”", self.palette_query.text()))

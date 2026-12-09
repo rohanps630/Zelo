@@ -5,7 +5,7 @@ use zelo_core::{AlignItems, Overflow};
 use zelo_kit::{
     ButtonVariant, El, InteractionState, SplitOrientation, Theme, accordion, button_auto,
     button_styled, card, col, collapsible, row, scroll_view, scroll_view_stateful,
-    scrollbar_interactive, split_pane, tabs, text,
+    scrollbar_interactive, split_pane, tabs_auto, text,
 };
 
 use super::super::metrics::Metrics;
@@ -34,10 +34,8 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 }
 
 /// An elevated card holding a nested surface and a segmented tab strip.
-fn cards_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
-    let strip = tabs(theme, &labels::TABS, catalog.tab, |label| {
-        cx.state_of(label)
-    });
+fn cards_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+    let strip = tabs_auto(theme, &labels::TABS, catalog.tab, true);
     let copy = match catalog.tab {
         0 => "The preview lives on an elevated surface: a card inside a card.",
         1 => "Radii, spacing, and colours come from the same Theme the widgets read.",
@@ -69,7 +67,7 @@ fn cards_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             preview,
             labels::TABS[catalog.tab.min(labels::TABS.len() - 1)].to_owned(),
             playground,
-            format!("tabs(theme, &tabs, {}, ..)", catalog.tab),
+            format!("tabs_auto(theme, &tabs, {}, true)", catalog.tab),
             &["Arrows / Enter — move within the tab strip"],
         ),
         &mut catalog.a11y,

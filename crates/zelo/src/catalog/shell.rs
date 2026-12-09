@@ -8,8 +8,9 @@
 
 use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
 use zelo_kit::{
-    ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, button_styled, col,
-    dialog, menu, row, scrollbar_interactive, select_menu, split_pane, text, toast_styled, tooltip,
+    ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, col, dialog,
+    menu_auto, row, scrollbar_interactive, select_menu_auto, split_pane, text, toast_styled,
+    tooltip,
 };
 
 use super::metrics::Metrics;
@@ -41,19 +42,14 @@ const OVERLAY_MARGIN: f32 = 8.0;
 impl Catalog {
     /// Desktop or compact top bar: brand, version badge, shortcut hint, and the
     /// live theme toggle (plus the page-list toggle on a compact window).
-    pub(super) fn top_bar(&mut self, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+    pub(super) fn top_bar(&mut self, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
         let mode = self.theme_label();
         // Declarative: hovering the top bar must not rebuild the view.
         let theme_button = button_auto(theme, mode, ButtonVariant::Primary).flex_grow(1.0);
         if m.compact {
-            let list_button = button_styled(
-                theme,
-                labels::COMPONENTS,
-                ButtonVariant::Secondary,
-                cx.state_of(labels::COMPONENTS),
-            )
-            .flex_grow(1.0)
-            .expanded(self.sidebar_open);
+            let list_button = button_auto(theme, labels::COMPONENTS, ButtonVariant::Secondary)
+                .flex_grow(1.0)
+                .expanded(self.sidebar_open);
             return col()
                 .w(m.width)
                 .h(m.header_h)
@@ -193,7 +189,7 @@ impl Catalog {
             .gap(theme.space_sm)
             .bg(theme.bg)
             .overflow(Overflow::Hidden)
-            .child(self.filter.view_state(theme, cx.state_of(labels::FILTER)))
+            .child(self.filter.view_auto(theme, true))
             .child(nav_row)
     }
 
@@ -398,10 +394,7 @@ impl Catalog {
             let left = clamp_left(anchor.x, width, m.width);
             let top = clamp_top(anchor.bottom() + OVERLAY_GAP, height, m.height);
             root = root.child(
-                select_menu(theme, &labels::SELECT_OPTIONS, selected, width, |option| {
-                    cx.state_of(option)
-                })
-                .at(top, left),
+                select_menu_auto(theme, &labels::SELECT_OPTIONS, selected, width).at(top, left),
             );
         }
         if self.menu_open {
@@ -409,7 +402,7 @@ impl Catalog {
             let anchor = self.menu_anchor;
             let left = clamp_left(anchor.x, MENU_W, m.width);
             let top = clamp_top(anchor.bottom() + OVERLAY_GAP, height, m.height);
-            root = root.child(menu(theme, &MENU_ITEMS, |label| cx.state_of(label)).at(top, left));
+            root = root.child(menu_auto(theme, &MENU_ITEMS).at(top, left));
         }
         if self.tooltip && !self.dialog_open {
             let anchor = self.tooltip_anchor;
@@ -428,18 +421,8 @@ impl Catalog {
                     .font_size(theme.font_md)
                     .fg(theme.text_secondary),
                 row().gap(theme.space_sm).children([
-                    button_styled(
-                        theme,
-                        labels::CANCEL,
-                        ButtonVariant::Secondary,
-                        cx.state_of(labels::CANCEL),
-                    ),
-                    button_styled(
-                        theme,
-                        labels::CONFIRM,
-                        ButtonVariant::Primary,
-                        cx.state_of(labels::CONFIRM),
-                    ),
+                    button_auto(theme, labels::CANCEL, ButtonVariant::Secondary),
+                    button_auto(theme, labels::CONFIRM, ButtonVariant::Primary),
                 ]),
             ));
         } else if let Some(message) = self.toast.clone() {

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
-const EXCEPTIONS: [(&str, &str); 5] = [
+const EXCEPTIONS: [(&str, &str); 7] = [
     (
         "button",
         "unstyled base constructor; the catalog demos button_auto/button_styled, \
@@ -34,6 +34,15 @@ const EXCEPTIONS: [(&str, &str); 5] = [
          which the catalog uses",
     ),
     ("textarea", "always-unfocused variant; see text_input"),
+    (
+        "select_menu",
+        "styled form superseded by select_menu_auto on every page (hover is \
+         paint-only); the styled form remains for state-reading apps",
+    ),
+    (
+        "tabs",
+        "styled form superseded by tabs_auto on every page; see select_menu",
+    ),
 ];
 
 fn read(path: &Path) -> String {
