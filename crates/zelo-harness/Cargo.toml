@@ -15,7 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 zelo-core.workspace = true
-zelo-cpu.workspace = true
+zelo-cpu = { workspace = true, features = ["bundled-font"] }
 zelo-paint.workspace = true
 
 [dev-dependencies]

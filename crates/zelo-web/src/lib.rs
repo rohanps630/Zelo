@@ -23,8 +23,6 @@ pub(crate) use state::WebState;
 #[cfg(all(target_arch = "wasm32", feature = "catalog"))]
 use zelo::catalog::Catalog;
 
-/// Bundled SIL-OFL font (Inter; see `assets/Inter-OFL.txt`).
-const INTER_FONT: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
 /// Canvas element id the harness page provides.
 const CANVAS_ID: &str = "zelo-canvas";
 

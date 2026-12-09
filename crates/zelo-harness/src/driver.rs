@@ -39,6 +39,10 @@ pub trait HarnessTarget {
     fn surface(&self) -> &SurfaceBuffer;
     /// Clears every dirty flag and commits the painted frame baseline.
     fn settle(&mut self);
+    /// Registers the bundled deterministic font before the first frame
+    /// (provided no-op for targets without a font backend). `Agent::new`
+    /// calls this by default; `Agent::with_system_fonts` opts out.
+    fn register_bundled_font(&mut self) {}
 }
 
 /// Deterministic scripted driver that clicks, types, scrolls, and renders.
@@ -53,10 +57,27 @@ pub struct Agent<T: HarnessTarget> {
 }
 
 impl<T: HarnessTarget> Agent<T> {
-    /// Wraps `target` and applies `scale_factor` to it before the first frame.
+    /// Wraps `target`, registers the bundled deterministic font (so text
+    /// renders identically on every machine/OS), and applies
+    /// `scale_factor` before the first frame.
     #[must_use]
-    pub fn new(mut target: T, scale_factor: f32) -> Self {
+    pub fn new(target: T, scale_factor: f32) -> Self {
+        Self::with_fonts(target, scale_factor, true)
+    }
+
+    /// Like [`Agent::new`] but keeps the host's system fonts — text metrics
+    /// then depend on the machine, which is exactly what headless
+    /// verification exists to avoid. Escape hatch for font-specific probes.
+    #[must_use]
+    pub fn with_system_fonts(target: T, scale_factor: f32) -> Self {
+        Self::with_fonts(target, scale_factor, false)
+    }
+
+    fn with_fonts(mut target: T, scale_factor: f32, bundled: bool) -> Self {
         let scale_factor = scale_factor.max(1.0);
+        if bundled {
+            target.register_bundled_font();
+        }
         target.set_scale_factor(scale_factor);
         Self {
             target,

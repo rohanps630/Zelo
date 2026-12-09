@@ -197,17 +197,34 @@ pub struct HeadlessSession {
 }
 
 impl HeadlessSession {
+    /// Creates a session with the bundled deterministic font registered
+    /// before the first frame, so text renders identically everywhere.
     #[must_use]
     pub fn new(logical_size: Size, scale_factor: f32) -> Self {
+        Self::with_fonts(logical_size, scale_factor, true)
+    }
+
+    /// Like [`HeadlessSession::new`] but keeps host system fonts (see
+    /// `Agent::with_system_fonts` for when that is ever what you want).
+    #[must_use]
+    pub fn with_system_fonts(logical_size: Size, scale_factor: f32) -> Self {
+        Self::with_fonts(logical_size, scale_factor, false)
+    }
+
+    fn with_fonts(logical_size: Size, scale_factor: f32, bundled: bool) -> Self {
         let dpr = scale_factor.max(1.0);
         let phys_w = (logical_size.width * dpr).round().max(1.0) as u32;
         let phys_h = (logical_size.height * dpr).round().max(1.0) as u32;
+        let mut renderer = CpuRenderer::new(phys_w, phys_h);
+        if bundled {
+            renderer.use_bundled_font();
+        }
         Self {
             viewport: logical_size,
             scale_factor: dpr,
             clock_ms: 0,
             paint_arena: PaintArena::new(),
-            renderer: CpuRenderer::new(phys_w, phys_h),
+            renderer,
         }
     }
 

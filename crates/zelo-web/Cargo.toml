@@ -26,4 +26,4 @@ web-sys.workspace = true
 web-time.workspace = true
 zelo.workspace = true
 zelo-core.workspace = true
-zelo-cpu.workspace = true
+zelo-cpu = { workspace = true, features = ["bundled-font"] }

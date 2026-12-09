@@ -13,7 +13,7 @@ use zelo_cpu::CpuRenderer;
 
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{WebState, apply_canvas_size, physical_dims};
-use crate::{CANVAS_ID, INTER_FONT, WebHandle};
+use crate::{CANVAS_ID, WebHandle};
 
 fn document() -> Result<web_sys::Document, String> {
     web_sys::window()
@@ -103,9 +103,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     let _ = canvas.style().set_property("touch-action", "none");
 
     let mut renderer = CpuRenderer::new(phys_w, phys_h);
-    renderer
-        .text_engine_mut()
-        .register_font_data(INTER_FONT.to_vec());
+    renderer.use_bundled_font();
     let mut runtime = Runtime::with_backend(app, Size::new(client_w, client_h), renderer);
     runtime.set_viewport(Size::new(client_w, client_h), dpr);
 

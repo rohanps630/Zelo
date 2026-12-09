@@ -195,13 +195,19 @@ at the stated DPR and times construction through the first frame.
 
 `zelo check` sweeps all 23 catalog pages at 320, 800, and 1280 px wide, in both themes, at
 1.0/1.5/2.0 DPR (1242 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
-reports geometry violations and the AccessKit state each page builds.
+reports geometry violations and the AccessKit state each page builds. Headless text always
+uses the bundled Inter font (`zelo-cpu`'s opt-in `bundled-font` feature, enabled by
+`zelo-harness`), so pixels and metrics are identical on every machine and OS — the golden
+pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
+`HeadlessSession::with_system_fonts` are the explicit opt-outs.
 
 ### What is *not* claimed
 
-- The GPU backend (`zelo-gpu`, behind the `gpu` feature) mirrors every frame to a
-  CPU surface for readback, and text/path/icon commands still rasterize on the CPU
-  into cached masks — it is a correct, parity-tested backend, not yet the fast path.
+- The GPU backend (`zelo-gpu`, behind the `gpu` feature) presents directly to the
+  swapchain on the live `run_gpu` path (one shared device, GPU-side blit, RGBA/BGRA
+  negotiated); its headless/offscreen mode still mirrors via readback for
+  `surface()`/parity, and text/path/icon commands still rasterize on the CPU into
+  cached masks.
 - Per-frame allocation counts are **not** measured: a counting global allocator needs
   `unsafe impl GlobalAlloc`, which this workspace denies. The steady state is asserted
   instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).

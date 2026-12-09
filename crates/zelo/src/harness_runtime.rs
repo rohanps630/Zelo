@@ -45,6 +45,11 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         let _ = self.send(AppEvent::Resized { size, scale_factor });
     }
 
+    /// Registers the bundled font on the backend before the first frame.
+    fn register_bundled_font(&mut self) {
+        self.use_bundled_font();
+    }
+
     /// Applies the requested device-pixel ratio before the first headless frame.
     fn set_scale_factor(&mut self, scale_factor: f32) {
         self.set_viewport(self.viewport(), scale_factor);

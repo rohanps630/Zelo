@@ -33,6 +33,12 @@ pub use surface::SurfaceBuffer;
 pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1};
 pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
 
+/// Bundled Inter font bytes (SIL OFL 1.1; see `assets/Inter-OFL.txt` in this
+/// crate), available with the `bundled-font` feature. Registering it makes
+/// text shaping/rendering identical on every machine and OS.
+#[cfg(feature = "bundled-font")]
+pub const BUNDLED_SANS: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+
 /// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`] and [`TextEngine`].
 #[derive(Debug)]
 pub struct CpuRenderer {
@@ -87,6 +93,17 @@ impl CpuRenderer {
             .images_mut()
             .insert_rgba(width, height, rgba)
             .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
+    }
+
+    /// Registers the bundled Inter font as the sans/generic family, so text
+    /// renders identically everywhere (headless verification, web). Requires
+    /// the `bundled-font` feature; without it this method does not exist and
+    /// host system fonts are used.
+    #[cfg(feature = "bundled-font")]
+    pub fn use_bundled_font(&mut self) {
+        self.resources
+            .text_engine_mut()
+            .register_font_data(BUNDLED_SANS.to_vec());
     }
 
     /// Capacities of the reused clip and transform stacks.

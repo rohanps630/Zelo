@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Deterministic headless text: the bundled Inter font (SIL OFL 1.1, now in
+  `zelo-cpu/assets` behind its opt-in `bundled-font` feature) is registered by
+  default in `zelo-harness` (`Agent`, `HeadlessSession`) before the first
+  frame, with `with_system_fonts` opt-outs. `zelo-web` consumes the same
+  `zelo_cpu::BUNDLED_SANS`. Golden pixel checksums now run on every OS.
+
 ## 0.7.0
 
 - `zelo-gpu`: direct swapchain present for `run_gpu` — one shared

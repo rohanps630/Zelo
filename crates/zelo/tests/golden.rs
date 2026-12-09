@@ -2,9 +2,12 @@
 //!
 //! The geometry invariants cannot see a one-pixel text shift, a wrong border
 //! colour, or a dropped glyph, so this test hashes the presented surface and
-//! compares it against a checked-in checksum. Regenerate deliberately with
-//! `ZELO_UPDATE_GOLDEN=1 cargo test -p zelo --test golden` on the reference
-//! machine, and commit the result.
+//! compares it against a checked-in checksum. The harness registers the
+//! bundled Inter font by default (`zelo-cpu`'s `bundled-font` feature), so
+//! shaping and rasterisation are identical on every OS and the checksum
+//! runs everywhere. Regenerate deliberately with
+//! `ZELO_UPDATE_GOLDEN=1 cargo test -p zelo --test golden` and commit the
+//! result.
 
 use std::path::{Path, PathBuf};
 
@@ -48,12 +51,6 @@ fn render_line(scale_factor: f32) -> Result<(String, String), Box<dyn std::error
 
 #[test]
 fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error::Error>> {
-    // Baselines are generated on the macOS reference machine; system-UI font
-    // shaping differs across OSes, so other platforms skip the exact hash
-    // instead of flaking (geometry invariants still run everywhere).
-    if !cfg!(target_os = "macos") && std::env::var("ZELO_UPDATE_GOLDEN").is_err() {
-        return Ok(());
-    }
     let update = std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
     std::fs::create_dir_all(golden_dir())?;
 

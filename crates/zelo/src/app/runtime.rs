@@ -239,6 +239,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.scale_factor
     }
 
+    /// Registers the bundled deterministic font on the backend (headless
+    /// verification calls this via `HarnessTarget::register_bundled_font`).
+    pub fn use_bundled_font(&mut self) {
+        self.renderer.use_bundled_font();
+    }
+
     #[must_use]
     pub fn renderer(&self) -> &R {
         &self.renderer

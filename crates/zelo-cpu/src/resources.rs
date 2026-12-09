@@ -111,6 +111,10 @@ pub trait RenderBackend: zelo_paint::Renderer<Error: std::fmt::Display> {
     fn scratch_capacity(&self) -> (usize, usize) {
         (0, 0)
     }
+
+    /// Registers the bundled deterministic font, where the backend has one
+    /// (CPU backend with the `bundled-font` feature). Default: no-op.
+    fn use_bundled_font(&mut self) {}
 }
 
 impl RenderBackend for crate::CpuRenderer {
@@ -132,5 +136,10 @@ impl RenderBackend for crate::CpuRenderer {
 
     fn scratch_capacity(&self) -> (usize, usize) {
         Self::scratch_capacity(self)
+    }
+
+    fn use_bundled_font(&mut self) {
+        #[cfg(feature = "bundled-font")]
+        Self::use_bundled_font(self);
     }
 }
