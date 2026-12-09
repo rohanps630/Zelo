@@ -335,6 +335,7 @@ fn code_body(theme: &Theme, snippet: &str, code: &mut CodePanel) -> El {
         .iter()
         .map(|line| {
             text(if line.is_empty() { " " } else { line })
+                .monospace()
                 .font_size(theme.font_sm)
                 .fg(well_fg)
                 .h(CODE_LINE_H)

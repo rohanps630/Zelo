@@ -12,7 +12,7 @@ use std::hash::Hash;
 
 use zelo_core::{
     ActionId, AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection,
-    FlexWrap, FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset,
+    FlexWrap, FontFamily, FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset,
     JustifyContent, Node, NodeId, NodeKey, NumericValue, Overflow, PhaseError, Position,
     SemanticRole, TextAlign,
 };
@@ -330,6 +330,21 @@ impl El {
     pub fn font_weight(mut self, weight: FontWeight) -> Self {
         self.node.font_weight = weight;
         self
+    }
+
+    /// Family of the element's text: proportional sans (default) or
+    /// monospace for code and tabular figures. Layout, paint, and
+    /// text hit-testing all measure in the same family.
+    #[must_use]
+    pub fn font_family(mut self, family: FontFamily) -> Self {
+        self.node.font_family = family;
+        self
+    }
+
+    /// Monospace text (see [`El::font_family`]).
+    #[must_use]
+    pub fn monospace(self) -> Self {
+        self.font_family(FontFamily::Monospace)
     }
 
     /// Soft analytic drop shadow painted behind this element's surface.

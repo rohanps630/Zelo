@@ -8,7 +8,7 @@ use crate::geometry::{BoxShadow, Color, Point, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
-use crate::text::{FontWeight, TextAlign};
+use crate::text::{FontFamily, FontWeight, TextAlign};
 
 pub use crate::geometry::IconKind;
 pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
@@ -97,6 +97,7 @@ pub struct Node {
     pub font_size: f32,
     /// Weight of [`Node::text`], resolved by the shaping engine at measure and paint.
     pub font_weight: FontWeight,
+    pub font_family: FontFamily,
     /// Horizontal alignment of [`Node::text`] inside the content box.
     pub text_align: TextAlign,
     /// Centers [`Node::text`] vertically inside the content box.
@@ -156,6 +157,7 @@ impl Default for Node {
             text: None,
             font_size: 14.0,
             font_weight: FontWeight::Regular,
+            font_family: FontFamily::Sans,
             text_align: TextAlign::Start,
             center_vertical: false,
             wrap: true,

@@ -13,6 +13,20 @@ pub enum TextAlign {
     End,
 }
 
+/// Font family of a text run: the proportional UI sans, or a monospace
+/// face where column alignment matters (code, tabular figures). Which
+/// concrete face backs each family is the shaping backend's decision
+/// (bundled fonts register deterministically; otherwise the platform
+/// generic families resolve).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FontFamily {
+    /// Proportional sans (the default everywhere).
+    #[default]
+    Sans,
+    /// Monospace: every glyph advances the same amount.
+    Monospace,
+}
+
 /// Font weight of a text run, on the CSS numeric scale.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FontWeight {
@@ -143,6 +157,21 @@ pub trait TextMeasure {
         let _ = weight;
         self.measure_text(text, font_size, max_width)
     }
+
+    /// Like [`Self::measure_text_styled`], at an explicit [`FontFamily`].
+    /// The default ignores the family; shaping backends with a real
+    /// monospace face override it so layout reserves the painted width.
+    fn measure_text_family(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        weight: FontWeight,
+        family: FontFamily,
+        max_width: Option<f32>,
+    ) -> Size {
+        let _ = family;
+        self.measure_text_styled(text, font_size, weight, max_width)
+    }
 }
 
 /// One point-to-caret query against a shaped text run.
@@ -156,6 +185,7 @@ pub struct TextHitRequest<'a> {
     pub text: &'a str,
     pub font_size: f32,
     pub weight: FontWeight,
+    pub family: FontFamily,
     /// Width the run wraps at, or [`None`] for a single unwrapped line.
     pub max_width: Option<f32>,
     /// Content-box origin of the run, in logical pixels.
@@ -173,6 +203,7 @@ impl<'a> TextHitRequest<'a> {
             text,
             font_size,
             weight: FontWeight::Regular,
+            family: FontFamily::Sans,
             max_width: None,
             origin,
             point,
@@ -183,6 +214,12 @@ impl<'a> TextHitRequest<'a> {
     #[must_use]
     pub const fn weight(mut self, weight: FontWeight) -> Self {
         self.weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn family(mut self, family: FontFamily) -> Self {
+        self.family = family;
         self
     }
 

@@ -116,6 +116,23 @@ mod tests {
     }
 
     #[test]
+    fn monospace_builder_sets_the_node_family() {
+        use zelo_core::FontFamily;
+        assert_eq!(
+            text("code").monospace().node().font_family,
+            FontFamily::Monospace
+        );
+        assert_eq!(text("prose").node().font_family, FontFamily::Sans);
+        assert_eq!(
+            text("prose")
+                .font_family(FontFamily::Monospace)
+                .node()
+                .font_family,
+            FontFamily::Monospace
+        );
+    }
+
+    #[test]
     fn button_labels_never_wrap_out_of_the_pill() {
         // A button whose label wraps spills a second line outside its
         // fixed height (observed in the catalog at narrow widths).

@@ -71,7 +71,14 @@ impl TextEngine {
             let prefix = if trailing_newline {
                 0.0
             } else {
-                self.measure_prefix(line_slice, rel, draw.font_size, draw.weight, scale)
+                self.measure_prefix(
+                    line_slice,
+                    rel,
+                    draw.font_size,
+                    draw.weight,
+                    draw.family,
+                    scale,
+                )
             };
             let height = f64::from(metrics.line_height.max(metrics.ascent + metrics.descent));
             let top = origin_y
@@ -108,6 +115,7 @@ impl TextEngine {
                 line_start - line_range.start,
                 draw.font_size,
                 draw.weight,
+                draw.family,
                 scale,
             );
             let prefix_end = self.measure_prefix(
@@ -115,6 +123,7 @@ impl TextEngine {
                 line_end - line_range.start,
                 draw.font_size,
                 draw.weight,
+                draw.family,
                 scale,
             );
             let metrics = line.metrics();
@@ -149,12 +158,13 @@ impl TextEngine {
         len: usize,
         font_size: f32,
         weight: FontWeight,
+        family: zelo_core::FontFamily,
         scale: f32,
     ) -> f64 {
         if len == 0 || !text.is_char_boundary(len) {
             return 0.0;
         }
-        let layout = self.build_layout(&text[..len], font_size, weight, scale, None, &[]);
+        let layout = self.build_layout(&text[..len], font_size, weight, family, scale, None, &[]);
         f64::from(layout.width())
     }
 }

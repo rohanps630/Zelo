@@ -47,6 +47,7 @@ pub enum PaintCommand<'a> {
         text: &'a str,
         font_size: f32,
         weight: FontWeight,
+        family: zelo_core::FontFamily,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.
         frame: Size,
@@ -306,6 +307,7 @@ impl<'a> PaintList<'a> {
             text: bumped_text,
             font_size: run.font_size.max(6.0),
             weight: run.weight,
+            family: run.family,
             color: run.color,
             frame: Size::new(run.frame.width.max(0.0), run.frame.height.max(0.0)),
             wrap: run.wrap,

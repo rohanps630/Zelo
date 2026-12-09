@@ -330,6 +330,7 @@ fn emit_node(
         paint.push_text_run(
             TextRunSpec::new(origin, text, node.font_size, color)
                 .weight(node.font_weight)
+                .family(node.font_family)
                 .frame(Size::new(inner_w, inner_h))
                 .wrap(node.wrap)
                 .align(node.text_align)
