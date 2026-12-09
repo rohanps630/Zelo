@@ -3,7 +3,7 @@
 //! merely exist on some node. Companion to kit's declaration-level
 //! parity tests in `zelo-kit/tests/auto_variants.rs`.
 
-use zelo_core::{PhaseError, Rect};
+use zelo_core::PhaseError;
 
 fn mount(el: zelo::prelude::El) -> Result<(zelo_core::Arena, zelo_core::NodeId), PhaseError> {
     let mut arena = zelo_core::Arena::new();
@@ -22,7 +22,6 @@ fn child(arena: &zelo_core::Arena, parent: zelo_core::NodeId, index: usize) -> z
 #[test]
 fn slider_auto_hover_paints_the_fill_and_thumb_not_the_lane() -> Result<(), PhaseError> {
     use zelo::prelude::*;
-    use zelo_core::{Arena, NodeId};
     use zelo_core::{FramePhase, Size, compute_layout};
     use zelo_paint::{DirtyRegions, PaintArena, PaintCommand, emit_arena_with_interaction};
 

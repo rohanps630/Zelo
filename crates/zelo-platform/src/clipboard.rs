@@ -74,6 +74,7 @@ pub(crate) fn clipboard_reachable(secure_context: bool, has_api: bool) -> bool {
 
 /// Cap on cached clipboard text (bytes): enough for any paste, bounded
 /// against a hostile clipboard payload pinning memory.
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) const MAX_CLIPBOARD_CACHE_BYTES: usize = 1024 * 1024;
 
 /// The wasm clipboard's synchronous face: a capped text cache the async
