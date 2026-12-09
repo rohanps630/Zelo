@@ -74,8 +74,15 @@ fn hundred_thousand_row_list_lays_out_and_renders_within_budget()
     );
 
     // Laying out a 100,000-row list is a viewport-sized operation, never row-sized.
+    // Debug layout is unoptimised; the limit still catches row-sized blowups
+    // (which would take seconds) without flaking on loaded runners.
+    let layout_limit = if cfg!(debug_assertions) {
+        Duration::from_millis(50)
+    } else {
+        Duration::from_millis(1)
+    };
     assert!(
-        layout_budget < Duration::from_millis(1),
+        layout_budget < layout_limit,
         "layout took {layout_budget:?}"
     );
     // A warm repaint only blends cached glyph masks; debug builds are much slower

@@ -223,8 +223,7 @@ fn os_theme_drop_and_context_menu_events_reach_the_app() -> Result<(), Box<dyn s
 #[test]
 fn timer_fired_event_delivers_due_timers_exactly_once() {
     let mut runtime = app();
-    std::thread::sleep(Duration::from_millis(70));
-    assert!(runtime.on_event(PlatformEvent::TimerFired));
+    assert!(runtime.advance_timers(Duration::from_millis(70)));
     assert_eq!(runtime.app().fired, 1);
     let _ = runtime.on_event(PlatformEvent::TimerFired);
     assert_eq!(runtime.app().fired, 1, "a fired timer never fires twice");

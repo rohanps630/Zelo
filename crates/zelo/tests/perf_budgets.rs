@@ -99,10 +99,13 @@ fn idle_frames_skip_rendering_and_dirty_nothing() -> Result<(), Box<dyn std::err
         "an idle frame leaves every node clean"
     );
     println!("idle_frame_us={:.3}", per_frame.as_secs_f64() * 1.0e6);
-    assert!(
-        per_frame <= Duration::from_micros(400),
-        "an idle frame took {per_frame:?}"
-    );
+    // Debug runners get 20x headroom (same split as neighboring budgets).
+    let idle_limit = if cfg!(debug_assertions) {
+        Duration::from_micros(8_000)
+    } else {
+        Duration::from_micros(400)
+    };
+    assert!(per_frame <= idle_limit, "an idle frame took {per_frame:?}");
     Ok(())
 }
 

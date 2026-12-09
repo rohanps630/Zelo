@@ -217,6 +217,18 @@ mod tests {
             None,
             "the compile-time chord no longer fires under the override"
         );
+
+        // Explicit non-primary chords are untouched by the override: an
+        // app that bound Alt+Q on purpose keeps Alt+Q. (A chord exactly
+        // equal to the compile-time primary is indistinguishable from
+        // primary() and always retargets — that is the documented seam.)
+        let explicit = KeyChord::with_modifiers(Key::Character('q'), Modifiers::ALT);
+        keymap.bind(None, explicit, CLOSE);
+        assert_eq!(
+            keymap.resolve(&arena, None, explicit),
+            Some(CLOSE),
+            "explicit chords resolve as bound"
+        );
         Ok(())
     }
 

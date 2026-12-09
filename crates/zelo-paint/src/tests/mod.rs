@@ -1,7 +1,8 @@
 //! Paint-IR tests: dirty-region coalescing, pixel snapping, and stale-pixel tracking.
 
 use zelo_core::{
-    Arena, BoxShadow, Color, FramePhase, Inset, LayoutStyle, Node, Point, Position, Rect, Size,
+    Arena, BoxShadow, Color, FramePhase, Inset, LayoutStyle, Node, NodeId, Point, Position, Rect,
+    Size,
 };
 
 use super::*;
@@ -472,3 +473,5 @@ fn descendants_inherit_interaction_but_nested_controls_do_not() -> Result<(), ze
     );
     Ok(())
 }
+
+mod interaction;
