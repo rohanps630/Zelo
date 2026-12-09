@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::arena::{Arena, NodeId};
-use crate::input::KeyChord;
+use crate::input::{KeyChord, Modifiers};
 
 /// Stable identifier for an application action, unique per name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,9 +43,21 @@ type Binding = (Option<NodeId>, ActionId);
 /// A binding scoped to the focused node wins over one scoped to an ancestor,
 /// which in turn wins over a global binding, so overlays and editors can shadow
 /// application shortcuts without touching global state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Keymap {
     bindings: FxHashMap<KeyChord, SmallVec<[Binding; 2]>>,
+    /// Runtime-detected primary modifier (see [`Self::set_primary`]).
+    /// Defaults to the compile-time [`Modifiers::primary`].
+    primary: Modifiers,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self {
+            bindings: FxHashMap::default(),
+            primary: Modifiers::primary(),
+        }
+    }
 }
 
 impl Keymap {
@@ -54,8 +66,31 @@ impl Keymap {
         Self::default()
     }
 
+    /// Overrides the primary modifier resolved chords are matched
+    /// against. Frontends that learn the platform at runtime (a Mac
+    /// browser, where the compile-time const says Ctrl) set this before
+    /// the app binds its shortcuts: [`KeyChord::primary`] bindings are
+    /// retargeted to `primary`, explicit chords are untouched.
+    pub fn set_primary(&mut self, primary: Modifiers) {
+        self.primary = primary;
+    }
+
+    /// The primary modifier this keymap currently resolves against.
+    #[must_use]
+    pub fn primary(&self) -> Modifiers {
+        self.primary
+    }
+
     /// Binds `chord` inside `scope` (or globally when `scope` is [`None`]).
     pub fn bind(&mut self, scope: Option<NodeId>, chord: KeyChord, action: ActionId) {
+        let chord = if chord.modifiers == Modifiers::primary() {
+            KeyChord {
+                modifiers: self.primary,
+                ..chord
+            }
+        } else {
+            chord
+        };
         let entries = self.bindings.entry(chord).or_default();
         if let Some(slot) = entries.iter_mut().find(|(bound, _)| *bound == scope) {
             slot.1 = action;
@@ -155,6 +190,33 @@ mod tests {
         // Unmounting the dialog drops its scoped binding.
         keymap.unbind_scope(dialog);
         assert_eq!(keymap.resolve(&arena, Some(button), escape), Some(QUIT));
+        Ok(())
+    }
+
+    #[test]
+    fn primary_override_retargets_primary_bindings() -> Result<(), crate::arena::PhaseError> {
+        // Runtime-detected primary (e.g. Cmd in a Mac browser, where the
+        // compile-time const says Ctrl): chords bound as primary() must
+        // resolve against the override, not the const.
+        let arena = Arena::new();
+        let override_primary = if Modifiers::primary().meta {
+            Modifiers::CTRL
+        } else {
+            Modifiers::META
+        };
+        let mut keymap = Keymap::new();
+        keymap.set_primary(override_primary);
+        assert_eq!(keymap.primary(), override_primary);
+        keymap.bind(None, KeyChord::primary(Key::Character('k')), TOGGLE);
+
+        let overridden = KeyChord::with_modifiers(Key::Character('k'), override_primary);
+        let const_chord = KeyChord::primary(Key::Character('k'));
+        assert_eq!(keymap.resolve(&arena, None, overridden), Some(TOGGLE));
+        assert_eq!(
+            keymap.resolve(&arena, None, const_chord),
+            None,
+            "the compile-time chord no longer fires under the override"
+        );
         Ok(())
     }
 
