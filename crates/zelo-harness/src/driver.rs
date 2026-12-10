@@ -2,10 +2,21 @@
 
 use std::path::Path;
 
-use zelo_core::{Arena, Key, Modifiers, Point, Rect, Size};
+use zelo_core::{Arena, Key, Modifiers, Point, PointerButton, Rect, Size};
 use zelo_cpu::SurfaceBuffer;
 
 use crate::HarnessError;
+
+/// AccessKit-style actions an [`Agent`] can request by label (T31a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessActionKind {
+    Click,
+    Focus,
+    Increment,
+    Decrement,
+    Expand,
+    Collapse,
+}
 
 /// The narrow surface a headless app exposes so an [`Agent`] can script it.
 ///
@@ -18,8 +29,43 @@ pub trait HarnessTarget {
     fn pointer_down(&mut self, position: Point);
     /// Releases the primary pointer at `position`.
     fn pointer_up(&mut self, position: Point);
+    /// Presses `button` at `position`. Provided: routes to [`Self::pointer_down`]
+    /// (primary semantics) unless overridden, so existing targets keep compiling.
+    fn pointer_down_button(&mut self, _button: PointerButton, position: Point) {
+        self.pointer_down(position);
+    }
+    /// Releases `button` at `position`. Provided, like [`Self::pointer_down_button`].
+    fn pointer_up_button(&mut self, _button: PointerButton, position: Point) {
+        self.pointer_up(position);
+    }
     /// Scrolls by a logical delta.
     fn scroll(&mut self, delta_x: f32, delta_y: f32);
+    /// Key press only (no release).
+    fn key_down(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = (key, modifiers);
+    }
+    /// Key release only.
+    fn key_up(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = (key, modifiers);
+    }
+    /// Held-key repeat.
+    fn key_repeat(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = (key, modifiers);
+    }
+    /// IME preedit update (`None` text clears the composition).
+    fn ime_preedit(&mut self, _text: Option<String>, _cursor: Option<(usize, usize)>) {}
+    /// Window focus gained/lost.
+    fn window_focus(&mut self, _focused: bool) {}
+    /// OS appearance switched (`true` = dark).
+    fn theme_change(&mut self, _dark: bool) {}
+    /// Window close requested; returns `true` when the close is allowed.
+    fn close_request(&mut self) -> bool {
+        true
+    }
+    /// AccessKit action on the node labelled `label`.
+    fn access_action(&mut self, _label: &str, _action: AccessActionKind) -> bool {
+        false
+    }
     /// Presses `key` with `modifiers`.
     fn key(&mut self, key: Key, modifiers: Modifiers);
     /// Commits typed text.
@@ -39,6 +85,15 @@ pub trait HarnessTarget {
     fn surface(&self) -> &SurfaceBuffer;
     /// Clears every dirty flag and commits the painted frame baseline.
     fn settle(&mut self);
+    /// First pipeline error of the last settled frame(s), when the
+    /// target tracks one (the runtime does; fakes may not).
+    fn last_error(&self) -> Option<&str> {
+        None
+    }
+    /// AccessKit summary when the target exposes an access tree.
+    fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
+        None
+    }
     /// Registers the bundled deterministic font before the first frame
     /// (provided no-op for targets without a font backend). `Agent::new`
     /// calls this by default; `Agent::with_system_fonts` opts out.
@@ -54,6 +109,7 @@ pub struct Agent<T: HarnessTarget> {
     last_dirty: bool,
     quiescent_frames: u32,
     paused: bool,
+    window_size: Option<Size>,
 }
 
 impl<T: HarnessTarget> Agent<T> {
@@ -63,6 +119,18 @@ impl<T: HarnessTarget> Agent<T> {
     #[must_use]
     pub fn new(target: T, scale_factor: f32) -> Self {
         Self::with_fonts(target, scale_factor, true)
+    }
+
+    /// Validated constructor: rejects non-finite or non-positive scale
+    /// factors instead of silently clamping them (T31d). Values below
+    /// 1.0 are accepted.
+    pub fn try_new(target: T, scale_factor: f32) -> Result<Self, HarnessError> {
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return Err(HarnessError::InvalidScale {
+                scale: scale_factor,
+            });
+        }
+        Ok(Self::with_fonts(target, scale_factor, true))
     }
 
     /// Like [`Agent::new`] but keeps the host's system fonts — text metrics
@@ -86,6 +154,7 @@ impl<T: HarnessTarget> Agent<T> {
             last_dirty: true,
             quiescent_frames: 0,
             paused: false,
+            window_size: None,
         }
     }
 
@@ -168,7 +237,9 @@ impl<T: HarnessTarget> Agent<T> {
             }
         }
         Err(HarnessError::QuiescenceTimeout {
-            max_ms: u64::from(max_frames) * 8,
+            frames: rendered,
+            // Nominal virtual time at the harness's fixed 120 Hz step.
+            virtual_ms: u64::from(rendered) * 25 / 3,
         })
     }
 
@@ -181,13 +252,78 @@ impl<T: HarnessTarget> Agent<T> {
         Ok(())
     }
 
-    /// Clicks the center of the first visible node carrying `label`.
-    pub fn click_label(&mut self, label: &str) -> Result<Point, HarnessError> {
+    /// Clicks `position` with an explicit pointer `button` (down + up).
+    pub fn click_at_with(
+        &mut self,
+        button: PointerButton,
+        position: Point,
+    ) -> Result<(), HarnessError> {
+        self.target.pointer_move(position);
+        self.target.pointer_down_button(button, position);
+        self.target.pointer_up_button(button, position);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// Clicks the center of the first visible node carrying `label` with
+    /// an explicit pointer `button`.
+    pub fn click_label_with(
+        &mut self,
+        button: PointerButton,
+        label: &str,
+    ) -> Result<Point, HarnessError> {
         let point = self.label_center(label).ok_or(HarnessError::MissingLabel {
             label: label.to_owned(),
         })?;
+        self.click_at_with(button, point)?;
+        Ok(point)
+    }
+
+    /// Clicks the center of the `n`-th (0-based) visible node carrying
+    /// `label`, in arena order.
+    pub fn click_label_nth(&mut self, label: &str, nth: usize) -> Result<Point, HarnessError> {
+        let arena = self.target.arena();
+        let centers: Vec<Point> = arena
+            .iter()
+            .filter(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+            .filter_map(|(id, _)| {
+                let bounds = zelo_core::effective_bounds(arena, id)?;
+                Some(Point::new(
+                    bounds.x + bounds.width * 0.5,
+                    bounds.y + bounds.height * 0.5,
+                ))
+            })
+            .collect();
+        let point = centers
+            .get(nth)
+            .copied()
+            .ok_or(HarnessError::MissingLabel {
+                label: label.to_owned(),
+            })?;
         self.click_at(point)?;
         Ok(point)
+    }
+
+    /// Clicks the center of the visible node carrying `label`.
+    /// Ambiguous labels (more than one visible match) are an error —
+    /// use [`Agent::click_label_nth`] to pick one explicitly (T31d).
+    pub fn click_label(&mut self, label: &str) -> Result<Point, HarnessError> {
+        let count = self
+            .target
+            .arena()
+            .iter()
+            .filter(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+            .count();
+        match count {
+            0 => Err(HarnessError::MissingLabel {
+                label: label.to_owned(),
+            }),
+            1 => self.click_label_nth(label, 0),
+            _ => Err(HarnessError::AmbiguousLabel {
+                label: label.to_owned(),
+                count,
+            }),
+        }
     }
 
     /// Center of the first visible node carrying `label`, in logical pixels.
@@ -223,6 +359,70 @@ impl<T: HarnessTarget> Agent<T> {
         Ok(())
     }
 
+    /// Key press only (no release); see [`Agent::key_up`].
+    pub fn key_down(&mut self, key: Key, modifiers: Modifiers) -> Result<(), HarnessError> {
+        self.target.key_down(key, modifiers);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// Key release only.
+    pub fn key_up(&mut self, key: Key, modifiers: Modifiers) -> Result<(), HarnessError> {
+        self.target.key_up(key, modifiers);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// Held-key repeat (one repeat event).
+    pub fn key_repeat(&mut self, key: Key, modifiers: Modifiers) -> Result<(), HarnessError> {
+        self.target.key_repeat(key, modifiers);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// IME preedit update (`None` clears the composition).
+    pub fn ime_preedit(
+        &mut self,
+        text: Option<String>,
+        cursor: Option<(usize, usize)>,
+    ) -> Result<(), HarnessError> {
+        self.target.ime_preedit(text, cursor);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// Window focus gained/lost.
+    pub fn set_window_focus(&mut self, focused: bool) -> Result<(), HarnessError> {
+        self.target.window_focus(focused);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// OS appearance switch (`true` = dark).
+    pub fn theme_change(&mut self, dark: bool) -> Result<(), HarnessError> {
+        self.target.theme_change(dark);
+        self.wait_until_quiescent(8)?;
+        Ok(())
+    }
+
+    /// Requests window close; returns `true` when the app allows it.
+    pub fn close_request(&mut self) -> Result<bool, HarnessError> {
+        let allowed = self.target.close_request();
+        self.wait_until_quiescent(8)?;
+        Ok(allowed)
+    }
+
+    /// Requests an AccessKit-style action on the node labelled `label`.
+    pub fn access_action_on(
+        &mut self,
+        label: &str,
+        action: AccessActionKind,
+    ) -> Result<bool, HarnessError> {
+        let handled = self.target.access_action(label, action);
+        self.wait_until_quiescent(8)?;
+        Ok(handled)
+    }
+
     /// Scrolls by a logical delta and settles the frames.
     pub fn scroll(&mut self, delta_x: f32, delta_y: f32) -> Result<(), HarnessError> {
         self.target.scroll(delta_x, delta_y);
@@ -230,10 +430,17 @@ impl<T: HarnessTarget> Agent<T> {
         Ok(())
     }
 
-    /// Resizes the viewport at a new device-pixel ratio.
+    /// Resizes the viewport at a new device-pixel ratio. Scale factors
+    /// below 1.0 are accepted; non-finite or non-positive scales error.
     pub fn resize(&mut self, size: Size, scale_factor: f32) -> Result<(), HarnessError> {
-        self.scale_factor = scale_factor.max(1.0);
-        self.target.resize(size, self.scale_factor);
+        if !scale_factor.is_finite() || scale_factor <= 0.0 {
+            return Err(HarnessError::InvalidScale {
+                scale: scale_factor,
+            });
+        }
+        self.scale_factor = scale_factor;
+        self.window_size = Some(size);
+        self.target.resize(size, scale_factor);
         self.wait_until_quiescent(8)?;
         Ok(())
     }
@@ -245,9 +452,13 @@ impl<T: HarnessTarget> Agent<T> {
         crate::check_invariants(self.target.arena(), viewport)
     }
 
-    /// Viewport rect implied by the current arena root.
+    /// Viewport rect: the window size the harness set via `resize`
+    /// (falling back to the arena root's bounds before any resize).
     #[must_use]
     pub fn viewport_rect(&self) -> Rect {
+        if let Some(size) = self.window_size {
+            return Rect::new(0.0, 0.0, size.width, size.height);
+        }
         let root = self.target.arena().root();
         root.and_then(|root| self.target.arena().get(root).map(|node| node.bounds))
             .unwrap_or(Rect::ZERO)

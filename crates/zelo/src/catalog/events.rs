@@ -6,11 +6,12 @@
 //! press on a `Slider`-role control — the split handles and the scrollbar thumbs —
 //! starts a drag, because those controls never take a pointer activation.
 
-use zelo_core::{Arena, Key, KeyChord, NodeId, Point, Rect, SemanticRole};
-use zelo_kit::{OverlayKind, ScrollState, SplitOrientation, SplitState};
+use zelo_core::{Arena, Key, KeyChord, Point, Rect, SemanticRole};
+use zelo_kit::{OverlayKind, SplitOrientation};
 
+use super::helpers::{is_overlay_target, node_label, over_box, slider_ratio, step_bar, step_split};
 use super::page::PageId;
-use super::{Catalog, Drag, MENU_ITEMS, labels, rebuild_if, util::focus_label};
+use super::{Catalog, Drag, labels, rebuild_if, util::focus_label};
 use crate::app::{AppEvent, Cx, Update};
 
 impl Catalog {
@@ -19,6 +20,7 @@ impl Catalog {
             AppEvent::KeyDown { key } if key.key == Key::Escape => {
                 self.escape_overlay(&mut *cx.arena)
             }
+            AppEvent::Dismiss { .. } => self.escape_overlay(&mut *cx.arena),
             AppEvent::Activate {
                 node,
                 label: Some(label),
@@ -33,6 +35,13 @@ impl Catalog {
             AppEvent::Resized { .. } => self.resized(&mut *cx.arena),
             AppEvent::Scroll { delta_y, .. } => self.wheel(delta_y, cx),
             AppEvent::KeyDown { key } => self.key_down(key, cx),
+            AppEvent::KeyRepeat { key } => {
+                if self.focused_field(cx).is_some() {
+                    self.type_into_focus(&AppEvent::KeyRepeat { key }, cx)
+                } else {
+                    Update::None
+                }
+            }
             AppEvent::Step {
                 label, direction, ..
             } => self.step_by(label.as_deref().unwrap_or_default(), direction),
@@ -371,6 +380,24 @@ impl Catalog {
 
     /// Runtime-dispatched arrow stepping for the focused range control.
     fn step_by(&mut self, label: &str, direction: i32) -> Update {
+        // Framework roving moves table focus and reports the new row
+        // here; selection follows (T28).
+        if let Some(rest) = label.strip_prefix(labels::TABLE_ROW_PREFIX)
+            && let Ok(index) = rest.parse::<usize>()
+        {
+            self.table.select(Some(index));
+            return Update::Rebuild;
+        }
+        // Rows are labelled by their first cell (T28e): match on it in
+        // the sorted order the widget paints.
+        if let Some(index) = self
+            .sorted_rows()
+            .iter()
+            .position(|row| row.first().is_some_and(|first| first == label))
+        {
+            self.table.select(Some(index));
+            return Update::Rebuild;
+        }
         match label {
             labels::STATEFUL_RANGE => {
                 let changed = match direction {
@@ -476,59 +503,5 @@ impl Catalog {
         if self.overlays.top_kind() == Some(OverlayKind::Menu) {
             let _ = self.overlays.close_top_restoring(arena);
         }
-    }
-}
-
-/// True when `label` belongs to an open overlay panel rather than the page.
-fn is_overlay_target(label: &str) -> bool {
-    labels::SELECT_OPTIONS.contains(&label)
-        || label == labels::PALETTE_FIELD
-        || label.starts_with(super::palette::ROW_PREFIX)
-        || MENU_ITEMS
-            .iter()
-            .any(|item| !item.is_divider() && item.label == label)
-}
-
-/// True when `point` lies inside the visible node carrying `label`.
-fn over_box(cx: &Cx<'_>, label: &str, point: Point) -> bool {
-    cx.bounds_of(label)
-        .is_some_and(|bounds| bounds.contains(point))
-}
-
-/// Node carrying `label`, if it is mounted.
-fn node_label(cx: &Cx<'_>, label: &str) -> Option<NodeId> {
-    cx.arena
-        .iter()
-        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
-        .map(|(id, _)| id)
-}
-
-/// Slider value under `point`, using the same 8px thumb inset as the widget.
-fn slider_ratio(bounds: Rect, point: Point) -> f32 {
-    let inner = (bounds.width - 16.0).max(1.0);
-    ((point.x - bounds.x - 8.0) / inner).clamp(0.0, 1.0)
-}
-
-/// Nudges a split ratio from the keyboard, or pins it to an edge with Home/End.
-fn step_split(split: &mut SplitState, direction: i32) -> Update {
-    let next = match direction {
-        i32::MIN => 0.15,
-        i32::MAX => 0.85,
-        d if d > 0 => split.ratio() + 0.02,
-        _ => split.ratio() - 0.02,
-    };
-    rebuild_if(split.set_ratio(next))
-}
-
-/// Scrolls a scrollable region from the keyboard.
-fn step_bar(state: &mut ScrollState, direction: i32) -> Update {
-    let page = state.viewport_height() * 0.5;
-    match direction {
-        i32::MIN => rebuild_if(state.scroll_to_start()),
-        i32::MAX => rebuild_if(state.scroll_to_end()),
-        d if d <= -10 => rebuild_if(state.scroll_by(-page)),
-        d if d >= 10 => rebuild_if(state.scroll_by(page)),
-        d if d > 0 => rebuild_if(state.scroll_by(40.0)),
-        _ => rebuild_if(state.scroll_by(-40.0)),
     }
 }

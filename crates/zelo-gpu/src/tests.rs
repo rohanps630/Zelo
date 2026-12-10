@@ -65,7 +65,7 @@ fn new_surface_renders_the_scene_exactly_in_flat_areas() {
 /// `Some` renderer on an adapter-ful machine. Adapter-less environments
 /// skip explicitly (never silently green): set `ZELO_REQUIRE_GPU_TESTS=1`
 /// (CI does, on macOS runners) to turn a missing adapter into a failure.
-fn try_gpu_or_report() -> Option<GpuRenderer> {
+pub(super) fn try_gpu_or_report() -> Option<GpuRenderer> {
     match GpuRenderer::try_new(200, 140) {
         Some(gpu) => Some(gpu),
         None => {
@@ -172,9 +172,9 @@ fn gpu_cpu_parity_covers_gradients_beyond_eight_stops() {
     let Some(mut gpu) = try_gpu_or_report() else {
         return;
     };
-    // 12 stops: beyond the GPU's old 8-stop cap, inside the shared
-    // MAX_GRADIENT_STOPS=32 both backends honour. A regression to per-backend
-    // caps shows up here as a CPU/GPU midpoint divergence.
+    // 12 stops inside the shared MAX_GRADIENT_STOPS=32 both backends
+    // honour. A regression to per-backend caps shows up here as a
+    // CPU/GPU midpoint divergence.
     let stops: Vec<_> = (0..12)
         .map(|index| {
             let t = index as f32 / 11.0;
@@ -213,6 +213,25 @@ fn gpu_cpu_parity_covers_gradients_beyond_eight_stops() {
             "12-stop gradient parity at x={x}: gpu={a:?} cpu={b:?}"
         );
     }
+    // Whole-rectangle parity (T31l): the 5-point probe above can miss a
+    // stop-band regression; count every differing pixel in the rect.
+    let mut differing = 0usize;
+    for y in 10..130_u32 {
+        for x in 10..190_u32 {
+            let a = gpu.surface().pixel_at(x, y).unwrap_or(Color::TRANSPARENT);
+            let b = cpu.surface().pixel_at(x, y).unwrap_or(Color::TRANSPARENT);
+            let delta = (i32::from(a.r) - i32::from(b.r)).abs()
+                + (i32::from(a.g) - i32::from(b.g)).abs()
+                + (i32::from(a.b) - i32::from(b.b)).abs();
+            if delta > 12 {
+                differing += 1;
+            }
+        }
+    }
+    assert!(
+        differing == 0,
+        "12-stop gradient diverges across the rect: {differing} px"
+    );
 }
 
 /// Builds a direct-present renderer on a pre-installed shared device at

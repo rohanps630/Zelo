@@ -60,7 +60,24 @@ impl PathMaskCache {
 
     /// Evicts every cached mask for `id` (all scales), e.g. on path removal.
     pub fn remove_path(&mut self, id: PathId) {
-        self.masks.retain(|(cached_id, _), _| *cached_id != id);
+        let mut freed = 0_usize;
+        self.masks.retain(|(cached_id, _), mask| {
+            if *cached_id == id {
+                freed += mask.mask.len();
+                false
+            } else {
+                true
+            }
+        });
+        self.bytes = self.bytes.saturating_sub(freed);
+    }
+
+    /// Cached mask dimensions for `(id, scale)`, for tests (T37c).
+    #[must_use]
+    pub fn cached_dims(&self, id: PathId, scale: f32) -> Option<(u32, u32)> {
+        self.masks
+            .get(&(id, scale.to_bits()))
+            .map(|mask| (mask.width, mask.height))
     }
 
     fn get_or_rasterize(
@@ -68,12 +85,13 @@ impl PathMaskCache {
         id: PathId,
         data: &PathData,
         scale: f32,
+        surface: (u32, u32),
     ) -> Option<Arc<CachedMask>> {
         let key = (id, scale.to_bits());
         if let Some(mask) = self.masks.get(&key) {
             return Some(Arc::clone(mask));
         }
-        let cached = rasterize(data, scale)?;
+        let cached = rasterize(data, scale, surface)?;
         let cached = Arc::new(cached);
         if self.masks.len() >= MAX_CACHED_MASKS
             || self.bytes + cached.mask.len() > MAX_CACHED_MASK_BYTES
@@ -124,8 +142,53 @@ fn geometry_acceptable(data: &PathData, scale: f32) -> bool {
     (max_x - min_x) * scale <= MAX_RASTER_EXTENT && (max_y - min_y) * scale <= MAX_RASTER_EXTENT
 }
 
-fn rasterize(data: &PathData, scale: f32) -> Option<CachedMask> {
+/// Estimated alpha-mask bytes for `data` at `scale` (whole-pixel extent,
+/// checked arithmetic); `None` for non-finite geometry or overflow (T37c).
+fn estimated_mask_bytes(data: &PathData, scale: f32) -> Option<usize> {
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let mut visit = |p: Point| {
+        if !p.x.is_finite() || !p.y.is_finite() {
+            return false;
+        }
+        min_x = min_x.min(p.x);
+        max_x = max_x.max(p.x);
+        min_y = min_y.min(p.y);
+        max_y = max_y.max(p.y);
+        true
+    };
+    for segment in &data.segments {
+        let ok = match *segment {
+            PathSegment::MoveTo(p) | PathSegment::LineTo(p) => visit(p),
+            PathSegment::QuadTo(c, p) => visit(c) && visit(p),
+            PathSegment::CubicTo(c1, c2, p) => visit(c1) && visit(c2) && visit(p),
+            PathSegment::Close => true,
+        };
+        if !ok {
+            return None;
+        }
+    }
+    if !(max_x >= min_x && max_y >= min_y) {
+        return Some(0);
+    }
+    let w = ((max_x - min_x) * scale).ceil().max(0.0) as usize;
+    let h = ((max_y - min_y) * scale).ceil().max(0.0) as usize;
+    w.checked_mul(h)
+}
+
+fn rasterize(data: &PathData, scale: f32, surface: (u32, u32)) -> Option<CachedMask> {
     if !geometry_acceptable(data, scale) {
+        return None;
+    }
+    // T37c: refuse BEFORE allocating when the estimated mask would
+    // exceed the cache byte budget or dwarf the surface it paints onto
+    // (4x surface area of bleed allowance). Estimated from the same
+    // bounds geometry_acceptable computed, in whole pixels.
+    let estimated = estimated_mask_bytes(data, scale)?;
+    let surface_px = (surface.0 as usize).saturating_mul(surface.1 as usize);
+    if estimated > MAX_CACHED_MASK_BYTES || estimated > surface_px.saturating_mul(4).max(1) {
         return None;
     }
     let commands: Vec<Command> = data
@@ -170,7 +233,9 @@ fn rasterize(data: &PathData, scale: f32) -> Option<CachedMask> {
         top: placement.top,
         width: placement.width,
         height: placement.height,
-        mask: Arc::from(mask.as_slice()),
+        // Vec -> Arc<[u8]> is a realloc-free conversion (T37c: the old
+        // as_slice() copy doubled the peak allocation).
+        mask: Arc::from(mask),
     })
 }
 
@@ -188,7 +253,8 @@ pub(crate) fn draw_path(
         return;
     }
     let scale = ctx.scale.max(1.0);
-    let Some(cached) = cache.get_or_rasterize(id, data, scale) else {
+    let Some(cached) = cache.get_or_rasterize(id, data, scale, (surface.width(), surface.height()))
+    else {
         return;
     };
     let gx0 = ((origin.x * scale).round() as i32).saturating_add(cached.left);
@@ -237,10 +303,50 @@ mod tests {
     #[test]
     fn rasterize_rejects_hostile_geometry() {
         // Non-finite coordinates never reach the rasterizer.
-        assert!(rasterize(&path_with(&[(0.0, 0.0), (f32::NAN, 1.0)]), 1.0).is_none());
-        assert!(rasterize(&path_with(&[(0.0, 0.0), (f32::INFINITY, 1.0)]), 1.0).is_none());
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (f32::NAN, 1.0)]), 1.0, (100, 100)).is_none());
+        assert!(
+            rasterize(
+                &path_with(&[(0.0, 0.0), (f32::INFINITY, 1.0)]),
+                1.0,
+                (100, 100)
+            )
+            .is_none()
+        );
         // Absurd extents are refused instead of allocating giant masks.
-        assert!(rasterize(&path_with(&[(0.0, 0.0), (1.0e9, 1.0)]), 1.0).is_none());
-        assert!(rasterize(&path_with(&[(0.0, 0.0), (10.0, 10.0)]), 4.0).is_some());
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (1.0e9, 1.0)]), 1.0, (100, 100)).is_none());
+        assert!(rasterize(&path_with(&[(0.0, 0.0), (10.0, 10.0)]), 4.0, (100, 100)).is_some());
+    }
+
+    #[test]
+    fn huge_path_on_small_surface_is_refused_before_allocating() {
+        // T37c: a 16000x16000 path (256M px mask) on a 100x100 surface
+        // allocates nothing: refusal happens from the bounds estimate,
+        // and no cache entry (hence no mask dims) is produced.
+        let huge = path_with(&[
+            (0.0, 0.0),
+            (16000.0, 0.0),
+            (16000.0, 16000.0),
+            (0.0, 16000.0),
+        ]);
+        assert_eq!(estimated_mask_bytes(&huge, 1.0), Some(16000 * 16000));
+        assert!(rasterize(&huge, 1.0, (100, 100)).is_none());
+        let mut cache = PathMaskCache::new();
+        let id = PathId::from_raw(7);
+        assert!(cache.get_or_rasterize(id, &huge, 1.0, (100, 100)).is_none());
+        assert_eq!(cache.cached_dims(id, 1.0), None);
+        assert!(cache.is_empty());
+        // The same path on a surface that can hold it (within the 4x
+        // bleed allowance is still refused at this size, but a modest
+        // path rasterizes and reports its dims).
+        let modest = path_with(&[(0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0)]);
+        let mask = cache.get_or_rasterize(id, &modest, 1.0, (100, 100));
+        assert!(mask.is_some());
+        assert_eq!(cache.cached_dims(id, 1.0), Some((40, 30)));
+        // Removal frees the entry AND the byte accounting (T37c).
+        let bytes_before = cache.bytes;
+        assert!(bytes_before > 0);
+        cache.remove_path(id);
+        assert!(cache.is_empty());
+        assert_eq!(cache.bytes, 0);
     }
 }

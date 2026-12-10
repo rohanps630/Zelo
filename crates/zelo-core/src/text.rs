@@ -133,11 +133,41 @@ impl TextSpan {
     }
 }
 
+/// Overflow behaviour for single-line text wider than its frame (T33c).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TextOverflow {
+    /// Paint past the frame (clipped only by ancestors).
+    #[default]
+    Visible,
+    /// Truncate at a grapheme boundary with an ellipsis so the result fits.
+    Ellipsis,
+}
+
+/// Per-run typographic style inputs beyond weight/family/spans (T33a/b/c):
+/// `line_height` is a multiple of the font size (`None` = engine default),
+/// `letter_spacing` is extra advance in logical pixels per gap between
+/// characters (`None` = engine default tracking).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TextStyle {
+    pub line_height: Option<f32>,
+    pub letter_spacing: Option<f32>,
+    pub overflow: Option<TextOverflow>,
+}
+
+/// Everything a measure needs besides the text itself (T33).
+#[derive(Debug, Clone, Copy)]
+pub struct MeasureSpec<'a> {
+    pub weight: FontWeight,
+    pub family: FontFamily,
+    pub spans: &'a [TextSpan],
+    pub style: TextStyle,
+}
+
 /// Measures shaped text so layout and paint agree on line breaks and extents.
 ///
 /// `zelo-core` never links a shaping engine; the CPU text engine (or any other
 /// backend) injects itself when layout runs.
-pub trait TextMeasure {
+pub trait TextMeasure: Send {
     /// Returns the logical-pixel extent of `text` wrapped at `max_width`.
     ///
     /// A `max_width` of [`None`] means "no wrapping" (intrinsic width).
@@ -171,6 +201,44 @@ pub trait TextMeasure {
     ) -> Size {
         let _ = family;
         self.measure_text_styled(text, font_size, weight, max_width)
+    }
+
+    /// Like [`Self::measure_text_family`], with the node's inline rich-text
+    /// `spans` applied exactly as paint applies them. The default ignores
+    /// the spans, so measures without span-aware shaping keep working;
+    /// shaping backends override it (the real text engine does).
+    fn measure_text_spanned(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        weight: FontWeight,
+        family: FontFamily,
+        spans: &[TextSpan],
+        max_width: Option<f32>,
+    ) -> Size {
+        let _ = spans;
+        self.measure_text_family(text, font_size, weight, family, max_width)
+    }
+
+    /// Like [`Self::measure_text_spanned`], with per-run [`TextStyle`]
+    /// (line height, letter spacing, overflow) applied exactly as paint
+    /// applies it. The default ignores the style.
+    fn measure_text_full(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        max_width: Option<f32>,
+        spec: MeasureSpec<'_>,
+    ) -> Size {
+        let _ = spec.style;
+        self.measure_text_spanned(
+            text,
+            font_size,
+            spec.weight,
+            spec.family,
+            spec.spans,
+            max_width,
+        )
     }
 }
 
@@ -246,6 +314,14 @@ pub trait TextHitTest {
     /// The index always sits on a character boundary, so a caret can be placed
     /// there without splitting a grapheme.
     fn hit_test_index(&mut self, request: &TextHitRequest<'_>) -> usize;
+
+    /// Logical-pixel caret rect for byte `index` in `request.text`
+    /// (the request's `point` is ignored). `None` keeps the caller's
+    /// approximation. Shaping backends override with real geometry.
+    fn caret_rect_for(&mut self, request: &TextHitRequest<'_>, index: usize) -> Option<Rect> {
+        let _ = (request, index);
+        None
+    }
 }
 
 /// Approximate caret rect for `caret` inside `bounds`, using fallback metrics.
@@ -288,6 +364,39 @@ impl ApproxTextMeasure {
 impl TextMeasure for ApproxTextMeasure {
     fn measure_text(&mut self, text: &str, font_size: f32, max_width: Option<f32>) -> Size {
         self.measure_text_styled(text, font_size, FontWeight::Regular, max_width)
+    }
+
+    fn measure_text_full(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        max_width: Option<f32>,
+        spec: MeasureSpec<'_>,
+    ) -> Size {
+        let mut size =
+            self.measure_text_family(text, font_size, spec.weight, spec.family, max_width);
+        if let Some(multiple) = spec.style.line_height
+            && multiple.is_finite()
+            && multiple > 0.0
+        {
+            size.height *= multiple / Self::LINE_HEIGHT_RATIO;
+        }
+        if let Some(spacing) = spec.style.letter_spacing
+            && spacing.is_finite()
+        {
+            let gaps = text.chars().count().saturating_sub(1) as f32;
+            size.width += gaps * spacing;
+        }
+        if spec.style.overflow == Some(TextOverflow::Ellipsis)
+            && let Some(max) = max_width
+            && size.width > max
+            && max > 0.0
+        {
+            // Approximate ellipsis: shrink to the frame (paint truncates
+            // at a grapheme boundary; the width is the contract here).
+            size.width = max;
+        }
+        size
     }
 
     fn measure_text_styled(

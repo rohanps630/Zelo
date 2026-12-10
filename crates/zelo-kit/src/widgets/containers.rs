@@ -32,6 +32,7 @@ pub fn card(theme: &Theme, title: &str, body: El) -> El {
     if !title.is_empty() {
         content = content.child(
             crate::text(title)
+                .role(SemanticRole::Heading)
                 .font_size(theme.font_lg)
                 .font_weight(FontWeight::SemiBold)
                 .fg(theme.text),
@@ -125,7 +126,9 @@ pub fn tabs(
         .children(tabs)
 }
 
-/// Vertical scroll view that clips `content` to `height` and its own radius.
+/// Clip-only viewport: clips `content` to `height` and its own radius but
+/// holds no scroll state — offsetting is the caller's job. For scrolling
+/// use `scroll_view_stateful` / [`ScrollState`](crate::ScrollState).
 #[must_use]
 pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
     crate::col()
@@ -207,6 +210,7 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
         .align(AlignItems::Stretch)
         .children([
             crate::text(title)
+                .role(SemanticRole::Heading)
                 .font_size(theme.font_title)
                 .font_weight(FontWeight::SemiBold)
                 .fg(theme.text),

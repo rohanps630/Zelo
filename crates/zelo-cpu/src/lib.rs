@@ -26,12 +26,12 @@ use crate::gradient::draw_linear_gradient;
 use crate::image::{decode_png, draw_image};
 use crate::path::draw_path;
 use crate::shadow::draw_box_shadow;
-use crate::shapes::{draw_icon, draw_rounded_rect};
+use crate::shapes::{IconCache, draw_icon, draw_rounded_rect};
 
 pub use resources::{RenderBackend, RenderResources};
-pub use surface::SurfaceBuffer;
 pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1};
-pub use text::{EngineMeasure, GlyphAtlas, TextDraw, TextEngine};
+pub use surface::{SurfaceBuffer, SurfaceError};
+pub use text::{EngineMeasure, GlyphAtlas, MeasureStyle, TextDraw, TextEngine};
 
 /// Bundled Inter font bytes (SIL OFL 1.1; see `assets/Inter-OFL.txt` in this
 /// crate), available with the `bundled-font` feature. Registering it makes
@@ -42,17 +42,23 @@ pub const BUNDLED_SANS: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
 /// as the monospace generic so code renders identically on every OS.
 pub const BUNDLED_MONO: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
 
+/// One clip-stack entry: (rect clip, innermost rounded box + radius,
+/// parent rounded box + radius) in physical pixels (T37a).
+type ClipEntry = ([u32; 4], [f32; 4], f32, [f32; 4], f32);
+
 /// CPU rasterizer implementing [`Renderer`] over a pooled [`SurfaceBuffer`] and [`TextEngine`].
 #[derive(Debug)]
 pub struct CpuRenderer {
     surface: SurfaceBuffer,
     resources: RenderResources,
     /// Reused clip stack, so a frame never allocates one per render.
-    clip_stack: Vec<([u32; 4], [f32; 4], f32)>,
+    clip_stack: Vec<ClipEntry>,
     /// Reused transform stack for the same reason.
     transform_stack: Vec<(Point, f32)>,
     /// Reused coalesced-dirty-region scratch for per-region repaints.
     dirty_scratch: Vec<Rect>,
+    /// Bounded icon-mask cache (T37d).
+    icon_cache: IconCache,
 }
 
 impl CpuRenderer {
@@ -64,6 +70,7 @@ impl CpuRenderer {
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
             dirty_scratch: Vec::new(),
+            icon_cache: IconCache::default(),
         }
     }
 
@@ -231,17 +238,16 @@ impl CpuRenderer {
         // so rendering never allocates a fresh pair per frame.
         let mut clip_stack = std::mem::take(&mut self.clip_stack);
         clip_stack.clear();
-        clip_stack.push((active_clip, full_box, 0.0_f32));
+        clip_stack.push((active_clip, full_box, 0.0_f32, full_box, 0.0_f32));
         let mut transform_stack = std::mem::take(&mut self.transform_stack);
         transform_stack.clear();
         transform_stack.push((Point::ZERO, 1.0_f32));
 
         for cmd in paint.commands() {
-            let (current_clip, current_box, clip_radius) =
-                clip_stack
-                    .last()
-                    .copied()
-                    .unwrap_or((active_clip, full_box, 0.0));
+            let (current_clip, current_box, clip_radius, parent_box, parent_radius) = clip_stack
+                .last()
+                .copied()
+                .unwrap_or((active_clip, full_box, 0.0, full_box, 0.0));
             let (offset, opacity) = transform_stack
                 .last()
                 .copied()
@@ -252,6 +258,8 @@ impl CpuRenderer {
                 clip: current_clip,
                 clip_box: current_box,
                 clip_radius,
+                clip_box2: parent_box,
+                clip_radius2: parent_radius,
             };
 
             match *cmd {
@@ -332,6 +340,11 @@ impl CpuRenderer {
                     center_vertical,
                     selection,
                     spans,
+                    line_height,
+                    letter_spacing,
+                    text_overflow,
+                    selection_color,
+                    caret_color,
                 } => {
                     let translated = Point::new(origin.x + offset.x, origin.y + offset.y);
                     let draw = TextDraw {
@@ -347,6 +360,11 @@ impl CpuRenderer {
                         center_vertical,
                         selection,
                         spans,
+                        line_height,
+                        letter_spacing,
+                        text_overflow,
+                        selection_color,
+                        caret_color,
                     };
                     self.resources.text_engine_mut().draw_text_run(
                         &mut self.surface,
@@ -364,12 +382,20 @@ impl CpuRenderer {
                     let nx1 = (rx1.ceil().max(0.0) as u32).min(current_clip[2]);
                     let ny1 = (ry1.ceil().max(0.0) as u32).min(current_clip[3]);
                     let r = (radius * scale).max(0.0);
-                    let (next_box, next_radius) = if r > 0.0 {
-                        ([rx0, ry0, rx1, ry1], r)
+                    // T37a: the previous rounded box becomes the parent;
+                    // coverage is the minimum over the two innermost.
+                    let (next_box, next_radius, next_parent, next_parent_radius) = if r > 0.0 {
+                        ([rx0, ry0, rx1, ry1], r, current_box, clip_radius)
                     } else {
-                        (current_box, clip_radius)
+                        (current_box, clip_radius, parent_box, parent_radius)
                     };
-                    clip_stack.push(([nx0, ny0, nx1, ny1], next_box, next_radius));
+                    clip_stack.push((
+                        [nx0, ny0, nx1, ny1],
+                        next_box,
+                        next_radius,
+                        next_parent,
+                        next_parent_radius,
+                    ));
                 }
                 PaintCommand::PopClip => {
                     if clip_stack.len() > 1 {
@@ -397,7 +423,14 @@ impl CpuRenderer {
                         rect.width,
                         rect.height,
                     );
-                    draw_icon(&mut self.surface, translated, kind, color, draw_ctx);
+                    draw_icon(
+                        &mut self.surface,
+                        translated,
+                        kind,
+                        color,
+                        draw_ctx,
+                        &mut self.icon_cache,
+                    );
                 }
                 PaintCommand::Image {
                     rect,

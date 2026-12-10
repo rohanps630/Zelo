@@ -10,7 +10,12 @@ pub fn snap_grapheme(text: &str, index: usize) -> usize {
         index -= 1;
     }
     if index == 0 || text.is_ascii() {
-        // ASCII: every byte is its own grapheme cluster.
+        // ASCII: every byte is its own grapheme cluster — except CRLF,
+        // which is one cluster (T27c).
+        let bytes = text.as_bytes();
+        if index >= 1 && bytes[index - 1] == b'\r' && bytes.get(index) == Some(&b'\n') {
+            return index - 1;
+        }
         return index;
     }
     let mut last = 0;
@@ -32,6 +37,10 @@ pub fn snap_grapheme(text: &str, index: usize) -> usize {
 pub fn previous_grapheme(text: &str, index: usize) -> usize {
     let index = snap_grapheme(text, index);
     if text.is_ascii() {
+        let bytes = text.as_bytes();
+        if index >= 2 && bytes[index - 2] == b'\r' && bytes[index - 1] == b'\n' {
+            return index - 2;
+        }
         return index.saturating_sub(1);
     }
     let mut previous = 0;
@@ -52,6 +61,10 @@ pub fn next_grapheme(text: &str, index: usize) -> usize {
         return text.len();
     }
     if text.is_ascii() {
+        let bytes = text.as_bytes();
+        if bytes.get(index) == Some(&b'\r') && bytes.get(index + 1) == Some(&b'\n') {
+            return index + 2;
+        }
         return index + 1;
     }
     text[index..]

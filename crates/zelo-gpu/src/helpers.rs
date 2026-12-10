@@ -26,7 +26,7 @@ impl GpuRenderer {
         else {
             return false;
         };
-        let (width, height) = (self.mirror.width().max(1), self.mirror.height().max(1));
+        let (width, height) = (self.physical_size.0.max(1), self.physical_size.1.max(1));
         self.device = Some(build_gpu_device(device, queue, format, width, height));
         true
     }
@@ -86,7 +86,8 @@ impl GpuRenderer {
     }
 
     pub(crate) fn image_texture(&mut self, image: ImageId) -> Option<wgpu::TextureView> {
-        if let Some((_, view)) = self.image_textures.get(&image) {
+        let cache_key = crate::cache::TextureKey::Image(image);
+        if let Some((_, view, _, _)) = self.textures.get(cache_key) {
             return Some(view.clone());
         }
         let data = self.resources.images().get(image)?.clone();
@@ -101,15 +102,45 @@ impl GpuRenderer {
         }
         let texture = self.upload_texture(&premultiplied, data.width(), data.height())?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.image_textures.len() >= MAX_CACHED_TEXTURES {
-            self.image_textures.clear();
-        }
-        self.image_textures.insert(image, (texture, view.clone()));
+        let bytes = premultiplied.len();
+        let evicted = self.textures.insert(
+            cache_key,
+            (texture, view.clone(), data.width(), data.height()),
+            bytes,
+        );
+        self.evict_bind_groups(evicted);
         Some(view)
     }
 
-    pub(crate) fn cached_mask_view(&self, key: u64) -> Option<wgpu::TextureView> {
-        self.mask_textures.get(&key).map(|(_, view)| view.clone())
+    /// Drops cached bind groups for evicted textures in the same code
+    /// path that evicts them, so a stale group can never pin an old
+    /// texture under a reused identity.
+    pub(crate) fn evict_bind_groups(&mut self, keys: Vec<crate::cache::TextureKey>) {
+        if let Some(gpu) = self.device.as_mut() {
+            for key in keys {
+                gpu.textured_groups.remove(&key.group_key());
+            }
+        }
+    }
+
+    pub(crate) fn cached_mask_view(&mut self, key: u64) -> Option<wgpu::TextureView> {
+        self.textures
+            .get(crate::cache::TextureKey::Mask(key))
+            .map(|(_, view, _, _)| view.clone())
+    }
+
+    /// Physical pixel dims of a cached mask (the draw rect on a hit).
+    pub(crate) fn cached_mask_dims(&mut self, key: u64) -> Option<(u32, u32)> {
+        self.textures
+            .get(crate::cache::TextureKey::Mask(key))
+            .map(|(_, _, w, h)| (*w, *h))
+    }
+
+    /// `(hits, misses, cached bytes)` for the texture LRU (tests/bench).
+    #[cfg(test)]
+    pub(crate) fn texture_cache_stats(&self) -> (usize, usize, usize) {
+        let (hits, misses) = self.textures.stats();
+        (hits, misses, self.textures.bytes())
     }
 
     /// Cached mask texture for a fallback command's rasterized surface.
@@ -120,15 +151,18 @@ impl GpuRenderer {
         width: u32,
         height: u32,
     ) -> Option<wgpu::TextureView> {
-        if let Some((_, view)) = self.mask_textures.get(&key) {
+        let cache_key = crate::cache::TextureKey::Mask(key);
+        if let Some((_, view, _, _)) = self.textures.get(cache_key) {
             return Some(view.clone());
         }
         let texture = self.upload_texture(pixels, width, height)?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        if self.mask_textures.len() >= MAX_CACHED_TEXTURES {
-            self.mask_textures.clear();
-        }
-        self.mask_textures.insert(key, (texture, view.clone()));
+        let evicted = self.textures.insert(
+            cache_key,
+            (texture, view.clone(), width, height),
+            pixels.len(),
+        );
+        self.evict_bind_groups(evicted);
         Some(view)
     }
 
@@ -230,16 +264,24 @@ impl GpuRenderer {
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
-        gpu.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(5)),
-            })
-            .map_err(|error| format!("wgpu poll failed: {error:?}"))?;
-        receiver
-            .recv()
-            .map_err(|_| "wgpu readback channel closed".to_owned())?
-            .map_err(|error| format!("wgpu map failed: {error:?}"))?;
+        if let Err(error) = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(5)),
+        }) {
+            buffer.unmap();
+            return Err(format!("wgpu poll failed: {error:?}"));
+        }
+        match receiver.recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                buffer.unmap();
+                return Err(format!("wgpu map failed: {error:?}"));
+            }
+            Err(_) => {
+                buffer.unmap();
+                return Err("wgpu readback channel closed".to_owned());
+            }
+        }
         let mapped = slice.get_mapped_range();
         self.mirror.resize(width, height);
         let row_bytes = (width * 4) as usize;
@@ -259,6 +301,9 @@ impl GpuRenderer {
             }
         }
         drop(mapped);
+        // The pooled buffer must be unmapped before reuse: submitting a
+        // still-mapped buffer panics in wgpu on the next frame.
+        buffer.unmap();
         if let Some(gpu) = self.device.as_mut() {
             gpu.readback_buffer = Some(buffer);
         }

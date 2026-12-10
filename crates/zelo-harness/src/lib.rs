@@ -1,7 +1,9 @@
 //! Deterministic virtual-clock headless engine, JSON geometry-invariant checks, and PNG export.
 
 pub mod audit;
+pub mod contrast;
 pub mod driver;
+pub mod sweep;
 
 use std::path::Path;
 
@@ -20,8 +22,12 @@ pub enum HarnessError {
     Io(#[from] std::io::Error),
     #[error("failed to serialize semantic tree: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("session did not reach quiescence within {max_ms}ms")]
-    QuiescenceTimeout { max_ms: u64 },
+    #[error("session did not reach quiescence within {frames} frames ({virtual_ms}ms nominal)")]
+    QuiescenceTimeout { frames: u32, virtual_ms: u64 },
+    #[error("label {label:?} matches {count} visible nodes; use click_label_nth")]
+    AmbiguousLabel { label: String, count: usize },
+    #[error("invalid scale factor {scale}: must be finite and positive")]
+    InvalidScale { scale: f32 },
     #[error("no visible node is labelled {label:?}")]
     MissingLabel { label: String },
     #[error("agent is paused; unpause before waiting for quiescence")]
@@ -75,7 +81,8 @@ pub struct SemanticNode {
 }
 
 pub use audit::{SnapshotReport, ViewportSpec};
-pub use driver::{Agent, HarnessTarget};
+pub use driver::{AccessActionKind, Agent, HarnessTarget};
+pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
 
 /// Runs automatic geometry and contrast invariant checks directly against the post-layout [`Arena`].
 #[must_use]
@@ -135,6 +142,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
                 });
             }
         }
+        contrast::check_state_contrast(arena, id, node, &mut violations);
         if let Some(parent_id) = node.parent
             && let Some(parent) = arena.get(parent_id)
             && !parent.bounds.is_empty()
@@ -143,7 +151,12 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         {
             let overflow_right = (node.bounds.right() - parent.bounds.right()).max(0.0);
             let overflow_bottom = (node.bounds.bottom() - parent.bounds.bottom()).max(0.0);
-            let overflow = overflow_right.max(overflow_bottom);
+            let overflow_left = (parent.bounds.x - node.bounds.x).max(0.0);
+            let overflow_top = (parent.bounds.y - node.bounds.y).max(0.0);
+            let overflow = overflow_right
+                .max(overflow_bottom)
+                .max(overflow_left)
+                .max(overflow_top);
             if overflow > 0.5 {
                 violations.push(InvariantViolation::ClippedByParent {
                     child_label: node.label.clone(),
@@ -153,23 +166,114 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
             }
         }
         if node.focusable && !node.bounds.is_empty() {
-            interactive.push((node.parent, node.label.clone(), node.bounds));
+            interactive.push((id, node.label.clone(), node.bounds));
         }
     }
 
+    // Overlap rule (T31a): flag focusable pairs that overlap by more
+    // than half of the smaller bounds, unless one contains the other
+    // (ancestor/descendant) or either lives inside an overlay scope
+    // (Dialog/Menu/Popover), where stacking is intentional. Only
+    // paint-order siblings count: the lowest common ancestor must be
+    // within two levels of both nodes (deeper cross-subtree pairs are
+    // usually scroll/shrink artefacts, not competing hit targets).
+    // (Half, not a quarter: adjacent scrolled/shrunk neighbours can
+    // share a few edge pixels without competing for clicks.)
     for i in 0..interactive.len() {
         for j in (i + 1)..interactive.len() {
-            if interactive[i].0 == interactive[j].0 && interactive[i].2.intersects(interactive[j].2)
-            {
+            let (a_id, a_label, a_bounds) = &interactive[i];
+            let (b_id, b_label, b_bounds) = &interactive[j];
+            if is_ancestor(arena, *a_id, *b_id) || is_ancestor(arena, *b_id, *a_id) {
+                continue;
+            }
+            if !paint_order_siblings(arena, *a_id, *b_id) {
+                continue;
+            }
+            if inside_overlay_scope(arena, *a_id) || inside_overlay_scope(arena, *b_id) {
+                continue;
+            }
+            let intersection = a_bounds.intersect(*b_bounds);
+            if intersection.is_empty() {
+                continue;
+            }
+            let area = |b: &Rect| (b.width * b.height).max(0.0);
+            let smaller = area(a_bounds).min(area(b_bounds));
+            if smaller > 0.0 && intersection.width * intersection.height > smaller * 0.5 {
                 violations.push(InvariantViolation::OverlappingInteractiveTargets {
-                    first_label: interactive[i].1.clone(),
-                    second_label: interactive[j].1.clone(),
+                    first_label: a_label.clone(),
+                    second_label: b_label.clone(),
                 });
             }
         }
     }
 
     violations
+}
+
+/// True when `ancestor` is a strict ancestor of `node`.
+fn is_ancestor(arena: &Arena, ancestor: NodeId, node: NodeId) -> bool {
+    let mut current = arena.get(node).and_then(|n| n.parent);
+    let mut steps = 0usize;
+    while let Some(id) = current {
+        if id == ancestor {
+            return true;
+        }
+        steps += 1;
+        if steps > arena.len() + 1 {
+            return false;
+        }
+        current = arena.get(id).and_then(|n| n.parent);
+    }
+    false
+}
+
+/// True when `node` is or sits inside a Dialog/Menu/Popover scope.
+fn inside_overlay_scope(arena: &Arena, node: NodeId) -> bool {
+    let mut current = Some(node);
+    let mut steps = 0usize;
+    while let Some(id) = current {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            return false;
+        }
+        let Some(current_node) = arena.get(id) else {
+            return false;
+        };
+        if matches!(
+            current_node.role,
+            SemanticRole::Dialog | SemanticRole::Menu | SemanticRole::Popover
+        ) {
+            return true;
+        }
+        current = current_node.parent;
+    }
+    false
+}
+
+/// True when `a` and `b` share a lowest common ancestor within two
+/// levels of both (paint-order siblings for overlap purposes).
+fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
+    fn chain(arena: &Arena, mut node: NodeId) -> Vec<NodeId> {
+        let mut out = vec![node];
+        let mut steps = 0usize;
+        while let Some(parent) = arena.get(node).and_then(|n| n.parent) {
+            out.push(parent);
+            node = parent;
+            steps += 1;
+            if steps > arena.len() + 1 {
+                break;
+            }
+        }
+        out
+    }
+    let a_chain = chain(arena, a);
+    let b_chain = chain(arena, b);
+    for (depth_a, ancestor) in a_chain.iter().enumerate() {
+        if let Some(depth_b) = b_chain.iter().position(|id| id == ancestor) {
+            return depth_a <= 2 && depth_b <= 2;
+        }
+    }
+    false
 }
 
 /// True when any ancestor clips its subtree (`overflow` other than
@@ -318,7 +422,10 @@ impl HeadlessSession {
             self.step_ms(step);
             elapsed = elapsed.saturating_add(step);
         }
-        Err(HarnessError::QuiescenceTimeout { max_ms })
+        Err(HarnessError::QuiescenceTimeout {
+            frames: u32::try_from(elapsed / step).unwrap_or(u32::MAX),
+            virtual_ms: elapsed,
+        })
     }
 
     /// Emits `PaintIR` from a post-layout read-only [`Arena`] and renders to the CPU buffer.

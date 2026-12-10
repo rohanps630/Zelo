@@ -103,21 +103,15 @@ pub(crate) fn draw_image(
 
     let img_w = image.width() as f32;
     let img_h = image.height() as f32;
-    let (draw_x, draw_y, draw_w, draw_h) = match fit {
-        ImageFit::Fill => (rx0, ry0, box_w, box_h),
-        ImageFit::Contain => {
-            let scale = (box_w / img_w).min(box_h / img_h);
-            let w = img_w * scale;
-            let h = img_h * scale;
-            (rx0 + (box_w - w) * 0.5, ry0 + (box_h - h) * 0.5, w, h)
-        }
-        ImageFit::Cover => {
-            let scale = (box_w / img_w).max(box_h / img_h);
-            let w = img_w * scale;
-            let h = img_h * scale;
-            (rx0 + (box_w - w) * 0.5, ry0 + (box_h - h) * 0.5, w, h)
-        }
-    };
+    // Shared fit math (identical on the GPU path): destination rect and
+    // normalized source rect in logical space, scaled to physical here.
+    let (dst, src) = zelo_core::fit_into(rect, zelo_core::Size::new(img_w, img_h), fit);
+    let (draw_x, draw_y, draw_w, draw_h) = (
+        dst.x * ctx.scale,
+        dst.y * ctx.scale,
+        dst.width * ctx.scale,
+        dst.height * ctx.scale,
+    );
 
     let x0 = (rx0.max(draw_x).floor().max(0.0) as u32).max(ctx.clip[0]);
     let y0 = (ry0.max(draw_y).floor().max(0.0) as u32).max(ctx.clip[1]);
@@ -135,7 +129,7 @@ pub(crate) fn draw_image(
 
     for y in y0..y1 {
         let py = (y as f32) + 0.5;
-        let v = ((py - draw_y) / draw_h).clamp(0.0, 1.0);
+        let v = src.y + ((py - draw_y) / draw_h).clamp(0.0, 1.0) * src.height;
         for x in x0..x1 {
             let px = (x as f32) + 0.5;
             let rounded_cov = if r > 0.0 {
@@ -150,7 +144,7 @@ pub(crate) fn draw_image(
             if cov <= 0.0 {
                 continue;
             }
-            let u = ((px - draw_x) / draw_w).clamp(0.0, 1.0);
+            let u = src.x + ((px - draw_x) / draw_w).clamp(0.0, 1.0) * src.width;
             let sample = sample_bilinear(image, u, v);
             surface.blend_pixel(x, y, sample, cov);
         }

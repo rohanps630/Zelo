@@ -184,10 +184,15 @@ impl LinearGradient {
         }
     }
 
-    /// The same ramp with one more stop inserted (kept sorted by offset,
-    /// clamped to the 32-stop rasterizer budget).
+    /// The same ramp with one more stop inserted (kept sorted by offset).
+    /// Beyond the 32-stop rasterizer budget the ramp is returned
+    /// unchanged — the extra stop is ignored rather than evicting the
+    /// highest-offset (end) stop (T37b).
     #[must_use]
     pub fn with_stop(mut self, stop: GradientStop) -> Self {
+        if self.stops.len() >= 32 {
+            return self;
+        }
         let stop = GradientStop::new(stop.offset, stop.color);
         let position = self
             .stops

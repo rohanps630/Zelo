@@ -3,6 +3,56 @@
 
 use super::*;
 
+/// Per-draw uniforms; field order and padding mirror the WGSL layout exactly.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct DrawUniforms {
+    pub(crate) rect: [f32; 4],
+    pub(crate) radius: f32,
+    pub(crate) kind: f32,
+    pub(crate) angle: f32,
+    pub(crate) border_width: f32,
+    pub(crate) fill: [f32; 4],
+    pub(crate) border_color: [f32; 4],
+    pub(crate) clip_rect: [f32; 4],
+    pub(crate) clip_radius: f32,
+    pub(crate) opacity: f32,
+    pub(crate) stop_count: f32,
+    pub(crate) viewport_w: f32,
+    pub(crate) viewport_h: f32,
+    pub(crate) _pad1: [f32; 3],
+    pub(crate) stops: [[f32; 4]; MAX_STOPS],
+    // WGSL uniform arrays stride by 16 bytes even for scalars.
+    pub(crate) offsets: [[f32; 4]; MAX_STOPS],
+    pub(crate) quad: [f32; 4],
+    /// Normalized source rect (x, y, w, h) for textured draws; image
+    /// `ImageFit` crops land here. Zero = full texture (encoded default).
+    pub(crate) uv: [f32; 4],
+    /// Parent (second-innermost) rounded clip (T37a); radius 0 = none.
+    pub(crate) clip_rect2: [f32; 4],
+    pub(crate) clip_radius2: f32,
+    // Pad to the WGSL struct size (1200): the uniform binding size is
+    // size_of::<DrawUniforms>() and must cover the shader's layout (T37a).
+    pub(crate) _pad2: [f32; 7],
+}
+
+impl Default for DrawUniforms {
+    fn default() -> Self {
+        Self::zeroed()
+    }
+}
+
+const _: () = assert!(std::mem::size_of::<DrawUniforms>() <= DRAW_STRIDE as usize);
+
+pub(crate) fn rgba(color: Color) -> [f32; 4] {
+    [
+        f32::from(color.r) / 255.0,
+        f32::from(color.g) / 255.0,
+        f32::from(color.b) / 255.0,
+        f32::from(color.a) / 255.0,
+    ]
+}
+
 impl GpuRenderer {
     pub(super) fn encode(
         &mut self,
@@ -26,6 +76,13 @@ impl GpuRenderer {
                 Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => *u,
             };
             uniforms._pad1[0] = if srgb_output { 1.0 } else { 0.0 };
+            if uniforms.kind > 2.5 && uniforms.uv == [0.0; 4] {
+                uniforms.uv = [0.0, 0.0, 1.0, 1.0];
+            }
+            if uniforms.kind > 2.5 && uniforms.fill == [0.0; 4] {
+                // Untinted textured draws (paths, images): identity tint.
+                uniforms.fill = [1.0, 1.0, 1.0, 1.0];
+            }
             if uniforms.quad == [0.0; 4] {
                 uniforms.quad = uniforms.rect;
             }
@@ -140,16 +197,18 @@ impl GpuRenderer {
                             pass.set_bind_group(0, group, &[dynamic]);
                         }
                     }
-                    Draw::Textured { view, .. } => {
+                    Draw::Textured {
+                        view, id, linear, ..
+                    } => {
                         if !textured_active {
                             pass.set_pipeline(&textured_pipeline);
                             textured_active = true;
                         }
-                        // Cached by view identity: steady-state frames create
-                        // no bind groups. The cache keeps the view alive, so
-                        // its address cannot be reused by another texture
-                        // while the entry exists.
-                        let key = std::ptr::from_ref(view) as usize;
+                        // Cached by stable texture identity: steady-state
+                        // frames create no bind groups, and a group can
+                        // never outlive the texture it was built for
+                        // (eviction removes the entry in the same path).
+                        let key = (*id, *linear);
                         if !gpu.textured_groups.contains_key(&key) {
                             if gpu.textured_groups.len() >= MAX_CACHED_TEXTURES {
                                 gpu.textured_groups.clear();
@@ -177,7 +236,11 @@ impl GpuRenderer {
                                         },
                                         wgpu::BindGroupEntry {
                                             binding: 2,
-                                            resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                                            resource: wgpu::BindingResource::Sampler(if *linear {
+                                                &gpu.sampler_linear
+                                            } else {
+                                                &gpu.sampler
+                                            }),
                                         },
                                     ],
                                 });

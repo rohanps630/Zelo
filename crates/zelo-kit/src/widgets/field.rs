@@ -128,6 +128,10 @@ pub fn field_with(
     }
     if let Some(error) = error {
         control = control.invalid(true).description(error.to_owned());
+    } else if let Some(helper) = helper {
+        // Helper text is the control's description too (T28e), exactly
+        // like error text — screen readers announce it with the field.
+        control = control.description(helper.to_owned());
     }
     let mut column = crate::col()
         .gap(theme.space_xs)
@@ -286,7 +290,11 @@ mod tests {
             .ok_or("labelled control present")?;
         assert!(!control.1.invalid, "no error, no invalid state");
         assert!(!control.1.required, "unmarked fields are not required");
-        assert_eq!(control.1.description, None);
+        // Helper text links as the description, like error text (T28e).
+        assert_eq!(
+            control.1.description.as_deref(),
+            Some("As on your passport.")
+        );
         let _ = root;
         Ok(())
     }

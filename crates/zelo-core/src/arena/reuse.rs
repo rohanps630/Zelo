@@ -50,13 +50,21 @@ impl Node {
     }
 
     /// True when the rebuild would change geometry, text shaping, or visibility.
-    fn layout_differs(&self, next: &Self) -> bool {
+    pub(crate) fn layout_differs(&self, next: &Self) -> bool {
+        // Every input of the text-measure function (text, size, weight,
+        // family, spans, wrap) plus the box style must appear here, or a
+        // change is misclassified PAINT-only and keeps stale geometry.
         self.layout != next.layout
             || self.text != next.text
             || self.visible != next.visible
             || self.font_size != next.font_size
             || self.font_weight != next.font_weight
+            || self.font_family != next.font_family
+            || self.text_spans != next.text_spans
             || self.wrap != next.wrap
+            || self.line_height != next.line_height
+            || self.letter_spacing != next.letter_spacing
+            || self.text_overflow != next.text_overflow
     }
 
     /// True when the rebuild would change what this node paints or announces.
@@ -70,7 +78,6 @@ impl Node {
             || self.icon != next.icon
             || self.gradient != next.gradient
             || self.path != next.path
-            || self.text_spans != next.text_spans
             || self.image != next.image
             || self.image_fit != next.image_fit
             || self.selection != next.selection
@@ -87,7 +94,6 @@ impl Node {
             || self.live != next.live
             || self.interaction_styles != next.interaction_styles
             || self.pointer_events != next.pointer_events
-            || self.font_family != next.font_family
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical
     }

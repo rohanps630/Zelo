@@ -27,49 +27,62 @@ impl GpuRenderer {
         // Direct-present mode: adopt the presenter's device on first use
         // (populated at window creation, before the first frame).
         self.adopt_shared();
+        // Surface the first recorded device error as this frame's Err
+        // (instead of wgpu's default panic) so the frame transaction
+        // reports and retries it (T17).
+        if let Some(gpu) = &self.device
+            && let Ok(mut slot) = gpu.device_error.lock()
+            && let Some(message) = slot.take()
+        {
+            return Err(message);
+        }
         if self.device.is_none() {
+            // Lazily create the CPU fallback on first use (T20).
+            if self.fallback.is_none() {
+                let (fw, fh) = self.physical_size;
+                self.fallback = Some(CpuRenderer::new(fw.max(1), fh.max(1)));
+            }
+            let Some(fallback) = self.fallback.as_mut() else {
+                return Err("gpu fallback renderer missing".to_owned());
+            };
             // Share this renderer's resources with the fallback face so
             // images, paths, and fonts registered through the runtime are
             // visible to it (swapped back out after the frame).
             let shared = std::mem::take(&mut self.resources);
-            let spare = self.fallback.take_resources();
-            self.fallback.install_resources(shared);
+            let spare = fallback.take_resources();
+            fallback.install_resources(shared);
             // The CPU fallback's error type is `Infallible` today; match it
             // exhaustively so a future fallible backend fails to compile
             // here instead of silently leaving a stale mirror.
-            match self.fallback.render(paint, dirty, clear_color) {
+            match fallback.render(paint, dirty, clear_color) {
                 Ok(()) => {}
                 Err(never) => match never {},
             }
-            let back = self.fallback.take_resources();
-            self.fallback.install_resources(spare);
+            let back = fallback.take_resources();
+            fallback.install_resources(spare);
             self.resources = back;
-            self.mirror.resize(
-                self.fallback.surface().width(),
-                self.fallback.surface().height(),
-            );
+            self.mirror
+                .resize(fallback.surface().width(), fallback.surface().height());
             self.mirror
                 .pixels_mut()
-                .copy_from_slice(self.fallback.surface().pixels());
+                .copy_from_slice(fallback.surface().pixels());
             return Ok(());
         }
         let scale = paint.scale_factor();
-        let (width, height) = (self.mirror.width().max(1), self.mirror.height().max(1));
+        let (width, height) = (self.physical_size.0.max(1), self.physical_size.1.max(1));
         let format = self.render_format();
         self.ensure_target(width, height, format);
 
         self.clip_stack.clear();
-        self.clip_stack.push((
-            Rect::new(0.0, 0.0, width as f32 / scale, height as f32 / scale),
-            0.0,
-        ));
+        let full = Rect::new(0.0, 0.0, width as f32 / scale, height as f32 / scale);
+        self.clip_stack.push((full, 0.0, full, 0.0));
         self.transform_stack.clear();
         self.transform_stack.push((Point::ZERO, 1.0));
 
         let mut draws = std::mem::take(&mut self.draws_pool);
         draws.clear();
         for cmd in paint.commands() {
-            let (clip_rect, clip_radius) = *self
+            let (clip_rect, clip_radius, clip_rect2, clip_radius2) = *self
                 .clip_stack
                 .last()
                 .ok_or_else(|| "empty clip stack".to_owned())?;
@@ -85,6 +98,13 @@ impl GpuRenderer {
                     clip_rect.height * scale,
                 ],
                 clip_radius: clip_radius * scale,
+                clip_rect2: [
+                    clip_rect2.x * scale,
+                    clip_rect2.y * scale,
+                    clip_rect2.width * scale,
+                    clip_rect2.height * scale,
+                ],
+                clip_radius2: clip_radius2 * scale,
                 opacity,
                 viewport_w: width as f32,
                 viewport_h: height as f32,
@@ -170,14 +190,19 @@ impl GpuRenderer {
                         rect.width,
                         rect.height,
                     );
-                    let (top_rect, top_radius) = *self.clip_stack.last().unwrap_or(&(
-                        Rect::new(0.0, 0.0, width as f32 / scale, height as f32 / scale),
-                        0.0,
-                    ));
+                    let full = Rect::new(0.0, 0.0, width as f32 / scale, height as f32 / scale);
+                    let (top_rect, top_radius, top_parent, top_parent_radius) =
+                        *self.clip_stack.last().unwrap_or(&(full, 0.0, full, 0.0));
+                    // T37a: previous rounded box becomes the parent box.
                     let intersected = if radius > 0.0 {
-                        (translated, radius)
+                        (top_rect.intersect(translated), radius, top_rect, top_radius)
                     } else {
-                        (top_rect.intersect(translated), top_radius)
+                        (
+                            top_rect.intersect(translated),
+                            top_radius,
+                            top_parent,
+                            top_parent_radius,
+                        )
                     };
                     self.clip_stack.push(intersected);
                 }
@@ -213,33 +238,29 @@ impl GpuRenderer {
                     center_vertical,
                     selection,
                     spans,
+                    line_height,
+                    letter_spacing,
+                    text_overflow,
+                    selection_color,
+                    caret_color,
                 } => {
-                    let est_w = if frame.width > 0.0 {
-                        frame.width
-                    } else {
-                        (text.chars().count() as f32 * font_size * 0.6).max(1.0)
-                    };
-                    let est_h = if frame.height > 0.0 {
-                        frame.height
-                    } else {
-                        font_size * 1.5
-                    };
-                    let rect = Rect::new(origin.x, origin.y, est_w, est_h);
                     let key = command_key(1, scale, |hasher| {
                         use std::hash::Hash;
                         text.hash(hasher);
                         font_size.to_bits().hash(hasher);
                         weight.value().to_bits().hash(hasher);
                         family.hash(hasher);
-                        color.r.hash(hasher);
-                        color.g.hash(hasher);
-                        color.b.hash(hasher);
-                        color.a.hash(hasher);
+                        // Colour is a draw-time tint (T21), not mask-key material.
                         frame.width.to_bits().hash(hasher);
                         frame.height.to_bits().hash(hasher);
                         wrap.hash(hasher);
                         align.hash(hasher);
                         center_vertical.hash(hasher);
+                        line_height.map_or(0, f32::to_bits).hash(hasher);
+                        letter_spacing.map_or(0, f32::to_bits).hash(hasher);
+                        text_overflow.map_or(0, |o| o as u8).hash(hasher);
+                        selection_color.hash(hasher);
+                        caret_color.hash(hasher);
                         selection.hash(hasher);
                         for span in spans {
                             span.start.hash(hasher);
@@ -249,53 +270,95 @@ impl GpuRenderer {
                             span.underline.hash(hasher);
                         }
                     });
-                    let view = match self.cached_mask_view(key) {
-                        Some(view) => Some(view),
+                    // Mask extent comes from the shaped layout (T21), not
+                    // a chars*0.6 estimate: unwrapped runs wider than
+                    // their frame keep every glyph.
+                    let (view, est_w, est_h) = match self.cached_mask_view(key) {
+                        Some(view) => {
+                            let (mw, mh) = self.cached_mask_dims(key).unwrap_or((1, 1));
+                            (Some(view), mw as f32 / scale, mh as f32 / scale)
+                        }
                         None => {
+                            let shaped = self.resources.text_engine_mut().measure_text_spanned(
+                                text,
+                                font_size,
+                                (wrap || text_overflow.is_some()).then(|| frame.width.max(1.0)),
+                                scale,
+                                zelo_cpu::MeasureStyle {
+                                    weight,
+                                    family,
+                                    spans,
+                                    line_height,
+                                    letter_spacing,
+                                    text_overflow,
+                                },
+                            );
+                            let mask_w = if frame.width > 0.0 {
+                                frame.width.max(shaped.width)
+                            } else {
+                                shaped.width.max(1.0)
+                            };
+                            let mask_h = (if frame.height > 0.0 {
+                                frame.height.max(shaped.height)
+                            } else {
+                                shaped.height
+                            })
+                            .max(1.0);
                             let mask = self.rasterize_fallback(
-                                (est_w * scale).ceil() as u32,
-                                (est_h * scale).ceil() as u32,
+                                (mask_w * scale).ceil() as u32,
+                                (mask_h * scale).ceil() as u32,
                                 |list| {
-                                    list.push_text_run(
-                                        zelo_paint::TextRunSpec::new(
-                                            Point::ZERO,
-                                            text,
-                                            font_size,
-                                            color,
-                                        )
-                                        .weight(weight)
-                                        .frame(frame)
-                                        .wrap(wrap)
-                                        .align(align)
-                                        .center_vertical(center_vertical)
-                                        .selection(selection)
-                                        .spans(spans),
-                                    );
+                                    let mut spec = zelo_paint::TextRunSpec::new(
+                                        Point::ZERO,
+                                        text,
+                                        font_size,
+                                        Color::WHITE,
+                                    )
+                                    .weight(weight)
+                                    .family(family)
+                                    .frame(frame)
+                                    .wrap(wrap)
+                                    .align(align)
+                                    .center_vertical(center_vertical)
+                                    .selection(selection)
+                                    .spans(spans);
+                                    spec.line_height = line_height;
+                                    spec.letter_spacing = letter_spacing;
+                                    spec.text_overflow = text_overflow;
+                                    spec.selection_color = selection_color;
+                                    spec.caret_color = caret_color;
+                                    list.push_text_run(spec);
                                 },
                                 scale,
                             );
-                            self.mask_texture(key, mask.pixels(), mask.width(), mask.height())
+                            let view =
+                                self.mask_texture(key, mask.pixels(), mask.width(), mask.height());
+                            (
+                                view,
+                                mask.width() as f32 / scale,
+                                mask.height() as f32 / scale,
+                            )
                         }
                     };
                     if let Some(view) = view {
-                        base.rect = physical(rect);
+                        base.rect = physical(Rect::new(origin.x, origin.y, est_w, est_h));
                         base.kind = 3.0;
+                        base.fill = rgba(color);
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view,
+                            id: key,
+                            linear: false,
                         });
                     }
                 }
                 PaintCommand::Icon { rect, kind, color } => {
+                    // Colour tints at draw time (T21), never in the key.
                     let key = command_key(2, scale, |hasher| {
                         use std::hash::Hash;
                         format!("{kind:?}").hash(hasher);
                         rect.width.to_bits().hash(hasher);
                         rect.height.to_bits().hash(hasher);
-                        color.r.hash(hasher);
-                        color.g.hash(hasher);
-                        color.b.hash(hasher);
-                        color.a.hash(hasher);
                     });
                     let view = match self.cached_mask_view(key) {
                         Some(view) => Some(view),
@@ -307,7 +370,7 @@ impl GpuRenderer {
                                     list.push_icon(
                                         Rect::new(0.0, 0.0, rect.width, rect.height),
                                         kind,
-                                        color,
+                                        Color::WHITE,
                                     );
                                 },
                                 scale,
@@ -318,17 +381,20 @@ impl GpuRenderer {
                     if let Some(view) = view {
                         base.rect = physical(rect);
                         base.kind = 3.0;
+                        base.fill = rgba(color);
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view,
+                            id: key,
+                            linear: false,
                         });
                     }
                 }
                 PaintCommand::Path { origin, path } => {
-                    let Some(data) = self.resources.paths().get(path) else {
+                    let Some(data) = self.resources.paths().get(path).cloned() else {
                         continue;
                     };
-                    let (min, max) = path_bounds(data);
+                    let (min, max) = path_bounds(&data);
                     if !min.x.is_finite()
                         || !min.y.is_finite()
                         || !max.x.is_finite()
@@ -354,7 +420,7 @@ impl GpuRenderer {
                         Some(view) => Some(view),
                         None => {
                             let shifted =
-                                shifted_path(data, Point::new(-local_origin.x, -local_origin.y));
+                                shifted_path(&data, Point::new(-local_origin.x, -local_origin.y));
                             let mask = self.rasterize_path_mask(&shifted, w, h, scale);
                             self.mask_texture(key, mask.pixels(), mask.width(), mask.height())
                         }
@@ -365,19 +431,37 @@ impl GpuRenderer {
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view,
+                            id: key,
+                            linear: false,
                         });
                     }
                 }
-                PaintCommand::Image { rect, image, .. } => {
+                PaintCommand::Image {
+                    rect,
+                    image,
+                    fit,
+                    radius,
+                } => {
                     if let Some(texture) = self.image_texture(image) {
-                        base.rect = physical(rect);
+                        // Shared CPU-reference fit math (T12): destination
+                        // rect for Contain letterboxing, source crop for Cover.
+                        let size = self
+                            .resources
+                            .images()
+                            .get(image)
+                            .map_or(zelo_core::Size::ZERO, |data| {
+                                zelo_core::Size::new(data.width() as f32, data.height() as f32)
+                            });
+                        let (dst, src) = zelo_core::fit_into(rect, size, fit);
+                        base.rect = physical(dst);
                         base.kind = 3.0;
-                        if let PaintCommand::Image { radius, .. } = *cmd {
-                            base.radius = radius * scale;
-                        }
+                        base.radius = radius * scale;
+                        base.uv = [src.x, src.y, src.width, src.height];
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view: texture,
+                            id: image.raw(),
+                            linear: true,
                         });
                     }
                 }

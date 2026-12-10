@@ -39,6 +39,25 @@ impl std::fmt::Debug for SoftbufferPresenter {
     }
 }
 
+/// Startup presenter choice (T19): decided once, before the first
+/// frame — never switched live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartupPresenter {
+    /// The factory-built presenter (e.g. GPU direct-present).
+    Factory,
+    /// The factory failed: fall back to the CPU softbuffer presenter.
+    CpuFallback,
+}
+
+#[must_use]
+pub(crate) const fn startup_presenter(factory_ok: bool) -> StartupPresenter {
+    if factory_ok {
+        StartupPresenter::Factory
+    } else {
+        StartupPresenter::CpuFallback
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl SoftbufferPresenter {
     pub fn new(window: Arc<Window>) -> Result<Self, PlatformError> {
@@ -161,5 +180,16 @@ impl Presenter for SoftbufferPresenter {
 
     fn present(&mut self, _rgba: &[u8]) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported("no native window on web"))
+    }
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::{StartupPresenter, startup_presenter};
+
+    #[test]
+    fn startup_decision_table() {
+        assert_eq!(startup_presenter(true), StartupPresenter::Factory);
+        assert_eq!(startup_presenter(false), StartupPresenter::CpuFallback);
     }
 }

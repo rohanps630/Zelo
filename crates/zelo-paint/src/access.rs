@@ -34,6 +34,14 @@ pub fn access_role(role: SemanticRole) -> Role {
         SemanticRole::TableRow => Role::Row,
         SemanticRole::ProgressBar => Role::ProgressIndicator,
         SemanticRole::ComboBox => Role::ComboBox,
+        SemanticRole::RadioGroup => Role::RadioGroup,
+        SemanticRole::List => Role::List,
+        SemanticRole::ListItem => Role::ListItem,
+        SemanticRole::Table => Role::Table,
+        SemanticRole::Cell => Role::Cell,
+        SemanticRole::ColumnHeader => Role::ColumnHeader,
+        SemanticRole::Group => Role::Group,
+        SemanticRole::Popover => Role::Dialog,
     }
 }
 
@@ -107,11 +115,29 @@ pub fn build_tree_update(
             access.set_children(children);
         }
 
+        // Advertised actions follow the role (T24d): every handler below
+        // has a matching request path in the runtime — no dead actions.
         if node.focusable && !node.disabled {
             access.add_action(Action::Focus);
         }
         if node.role.is_control() && node.role != SemanticRole::TextInput && !node.disabled {
             access.add_action(Action::Click);
+        }
+        if node.role == SemanticRole::Dialog {
+            access.set_modal();
+        }
+        if node.role == SemanticRole::Slider && !node.disabled {
+            access.add_action(Action::Increment);
+            access.add_action(Action::Decrement);
+        }
+        if !node.disabled
+            && let Some(expanded) = node.expanded
+        {
+            if expanded {
+                access.add_action(Action::Collapse);
+            } else {
+                access.add_action(Action::Expand);
+            }
         }
         if let Some(checked) = node.checked {
             // Toggled state is for on/off controls; selection state is for
@@ -210,7 +236,7 @@ fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
 }
 
 /// What an `AccessKit` tree update announces, for `zelo check` and `zelo doctor`.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct AccessSummary {
     /// Nodes present in the update.
     pub nodes: usize,

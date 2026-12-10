@@ -58,6 +58,11 @@ pub enum PaintCommand<'a> {
         selection: Option<(usize, usize)>,
         /// Inline rich-text ranges overriding colour/weight/underline per span.
         spans: &'a [TextSpan],
+        line_height: Option<f32>,
+        letter_spacing: Option<f32>,
+        text_overflow: Option<zelo_core::TextOverflow>,
+        selection_color: Option<Color>,
+        caret_color: Option<Color>,
     },
     PushClip {
         rect: Rect,
@@ -316,6 +321,11 @@ impl<'a> PaintList<'a> {
             center_vertical: run.center_vertical,
             selection: run.selection,
             spans: bumped_spans,
+            line_height: run.line_height,
+            letter_spacing: run.letter_spacing,
+            text_overflow: run.text_overflow,
+            selection_color: run.selection_color,
+            caret_color: run.caret_color,
         });
     }
 

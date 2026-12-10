@@ -17,6 +17,7 @@ pub mod data_auto;
 pub mod field;
 pub mod menus;
 pub mod meters;
+pub mod placement;
 pub mod select;
 pub mod stateful;
 pub mod stateful_auto;
@@ -24,7 +25,7 @@ pub mod tree;
 
 pub use advanced::{
     ComboboxState, ContextMenuState, DrawerState, PopoverState, combobox, combobox_styled,
-    context_menu, drawer, popover,
+    context_menu, drawer, popover, popover_with_label,
 };
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
@@ -44,7 +45,8 @@ pub use field::{
     FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
 pub use menus::{MenuItem, menu, menu_auto, tooltip};
-pub use meters::{badge, progress};
+pub use meters::{badge, progress, progress_labeled};
+pub use placement::place_overlay;
 pub use select::{select, select_auto, select_menu, select_menu_auto};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
@@ -60,17 +62,17 @@ use crate::{El, TextEdit, Theme};
 
 /// Text input widget backed by a [`TextEdit`].
 ///
-/// Always renders unfocused (no focus ring can ever paint); prefer
-/// `edit.view_state(theme, cx.state_of_key(..))` in apps with a runtime.
+/// State-free like the other `*_auto` widgets: hover/press/focus paint
+/// declaratively from runtime interaction state, so the focus ring and
+/// caret show exactly when the field holds focus.
 #[must_use]
 pub fn text_input(edit: &TextEdit, theme: &Theme) -> El {
-    edit.view_focused(theme, false)
+    edit.view_auto(theme, true)
 }
 
 /// Multi-line textarea widget backed by a multi-line [`TextEdit`].
-///
-/// Always renders unfocused; see [`text_input`] for the stateful path.
+/// See [`text_input`] for the state-free focus contract.
 #[must_use]
 pub fn textarea(edit: &TextEdit, theme: &Theme) -> El {
-    edit.view_focused(theme, false)
+    edit.view_auto(theme, true)
 }

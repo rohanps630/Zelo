@@ -361,7 +361,13 @@ pub fn table(
                 .role(SemanticRole::TableRow)
                 .focusable(true)
                 .checked(selected)
-                .label(format!("Table row {row_index}"))
+                .label(
+                    cells
+                        .first()
+                        .filter(|first| !first.is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| format!("Table row {row_index}")),
+                )
                 .h(TABLE_ROW_HEIGHT)
                 .align(AlignItems::Center)
                 .bg(bg)
@@ -418,7 +424,6 @@ pub fn scrollbar_interactive(
 
     crate::col()
         .role(SemanticRole::Slider)
-        .focusable(true)
         .label(label)
         .numeric(f64::from(state.progress()), 0.0, 1.0)
         .w(12.0)

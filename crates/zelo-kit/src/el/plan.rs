@@ -15,6 +15,14 @@ pub struct PlannedNode {
     /// Stable identity used to match this element against a live node.
     pub key: NodeKey,
     pub children: Vec<Self>,
+    /// True when this subtree lost children to the `MAX_EL_DEPTH` cap
+    /// (content dropped, never silently — T10b).
+    pub truncated: bool,
+    /// Duplicate sibling keys found in this subtree and deterministically
+    /// re-keyed positionally by `into_plan` (T10a).
+    pub duplicate_keys: usize,
+    /// First duplicated key, for error reporting.
+    pub duplicate_example: Option<NodeKey>,
 }
 
 impl Drop for PlannedNode {
@@ -86,6 +94,7 @@ impl El {
             depth: usize,
             next_child: usize,
             built: Vec<PlannedNode>,
+            truncated: bool,
         }
         let root_key = match self.node.key {
             Some(local) => NodeKey::scoped(None, local),
@@ -98,9 +107,15 @@ impl El {
             depth: 0,
             next_child: 0,
             built: Vec::new(),
+            truncated: false,
         }];
         loop {
             let top = stack.len() - 1;
+            if stack[top].depth >= MAX_EL_DEPTH
+                && stack[top].next_child < stack[top].el.children.len()
+            {
+                stack[top].truncated = true;
+            }
             let descend = stack[top].depth < MAX_EL_DEPTH
                 && stack[top].next_child < stack[top].el.children.len();
             if descend {
@@ -120,6 +135,7 @@ impl El {
                     depth,
                     next_child: 0,
                     built: Vec::new(),
+                    truncated: false,
                 });
                 continue;
             }
@@ -129,12 +145,46 @@ impl El {
                     node: Node::default(),
                     key: root_key,
                     children: Vec::new(),
+                    truncated: false,
+                    duplicate_keys: 0,
+                    duplicate_example: None,
                 };
             };
+            // Duplicate sibling keys under this parent (T10a): first
+            // occurrence keeps its key; later duplicates get the stable
+            // positional fallback for their index, counted for reporting.
+            let mut seen: std::collections::HashSet<NodeKey> =
+                std::collections::HashSet::with_capacity(frame.built.len());
+            let mut dup_count = 0usize;
+            let mut dup_example: Option<NodeKey> = None;
+            for (index, child) in frame.built.iter_mut().enumerate() {
+                if seen.contains(&child.key) {
+                    dup_count += 1;
+                    if dup_example.is_none() {
+                        dup_example = Some(child.key);
+                    }
+                    let fallback = NodeKey::child(Some(frame.key), index);
+                    child.key = fallback;
+                    child.node.key = Some(fallback);
+                }
+                seen.insert(child.key);
+            }
+            let truncated = frame.truncated || frame.built.iter().any(|child| child.truncated);
+            let duplicate_keys = dup_count
+                + frame
+                    .built
+                    .iter()
+                    .map(|child| child.duplicate_keys)
+                    .sum::<usize>();
+            let duplicate_example = dup_example
+                .or_else(|| frame.built.iter().find_map(|child| child.duplicate_example));
             let planned = PlannedNode {
                 node: std::mem::take(&mut frame.el.node),
                 key: frame.key,
                 children: std::mem::take(&mut frame.built),
+                truncated,
+                duplicate_keys,
+                duplicate_example,
             };
             match stack.last_mut() {
                 Some(parent) => parent.built.push(planned),

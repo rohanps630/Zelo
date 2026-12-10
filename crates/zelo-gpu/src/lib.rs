@@ -22,15 +22,21 @@
 //!
 //! With no adapter present the renderer degrades to the CPU rasterizer.
 
+mod cache;
 mod encode;
 mod helpers;
 mod masks;
+mod present_policy;
 mod presenter;
 mod render;
 mod shader;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_multiframe;
+
+use encode::{DrawUniforms, rgba};
 
 pub use presenter::{SharedGpu, WgpuPresenter};
 
@@ -48,68 +54,38 @@ const DRAW_STRIDE: u64 = 1280;
 const MAX_STOPS: usize = zelo_paint::MAX_GRADIENT_STOPS;
 /// Hard cap for fallback mask surfaces (hostile sizes cannot force huge allocs).
 const MAX_MASK_DIM: u32 = 16384;
-/// Entries kept in the image/mask texture caches before a wholesale clear.
-const MAX_CACHED_TEXTURES: usize = 256;
-
-/// Per-draw uniforms; field order and padding mirror the WGSL layout exactly.
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct DrawUniforms {
-    rect: [f32; 4],
-    radius: f32,
-    kind: f32,
-    angle: f32,
-    border_width: f32,
-    fill: [f32; 4],
-    border_color: [f32; 4],
-    clip_rect: [f32; 4],
-    clip_radius: f32,
-    opacity: f32,
-    stop_count: f32,
-    viewport_w: f32,
-    viewport_h: f32,
-    _pad1: [f32; 3],
-    stops: [[f32; 4]; MAX_STOPS],
-    // WGSL uniform arrays stride by 16 bytes even for scalars.
-    offsets: [[f32; 4]; MAX_STOPS],
-    quad: [f32; 4],
-}
-
-impl Default for DrawUniforms {
-    fn default() -> Self {
-        Self::zeroed()
-    }
-}
-
-const _: () = assert!(std::mem::size_of::<DrawUniforms>() <= DRAW_STRIDE as usize);
-
-fn rgba(color: Color) -> [f32; 4] {
-    [
-        f32::from(color.r) / 255.0,
-        f32::from(color.g) / 255.0,
-        f32::from(color.b) / 255.0,
-        f32::from(color.a) / 255.0,
-    ]
-}
+/// Safety cap on cached bind groups (textures themselves live in the
+/// byte-budgeted LRU in `cache.rs`); cleared wholesale only past this
+/// generous bound, where group recreation is still cheap.
+const MAX_CACHED_TEXTURES: usize = 4096;
 
 enum Draw {
     Shaded(DrawUniforms),
     Textured {
         uniforms: DrawUniforms,
         view: wgpu::TextureView,
+        /// Stable texture identity (mask cache key or `ImageId` raw value):
+        /// bind groups are cached by this, never by a pooled slot address.
+        id: u64,
+        /// Images sample linearly like the CPU; masks stay nearest.
+        linear: bool,
     },
 }
 
-/// GPU renderer with a CPU mirror surface and a full CPU fallback.
+/// GPU renderer with a lazily allocated CPU mirror surface and fallback
+/// (T20: direct-present mode allocates neither until actually needed).
 pub struct GpuRenderer {
     device: Option<GpuDevice>,
-    fallback: CpuRenderer,
+    fallback: Option<CpuRenderer>,
+    /// Starts 1x1; allocated by `resize_surface` (headless) or the first
+    /// fallback/readback frame. `surface()` returns it as-is.
     mirror: SurfaceBuffer,
+    /// Requested physical size (mirror source dims without allocating).
+    physical_size: (u32, u32),
     resources: RenderResources,
-    clip_stack: Vec<(Rect, f32)>,
+    clip_stack: Vec<(Rect, f32, Rect, f32)>,
     transform_stack: Vec<(Point, f32)>,
-    image_textures: std::collections::HashMap<ImageId, (wgpu::Texture, wgpu::TextureView)>,
-    mask_textures: std::collections::HashMap<u64, (wgpu::Texture, wgpu::TextureView)>,
+    textures: cache::TextureCache<(wgpu::Texture, wgpu::TextureView, u32, u32)>,
     scratch: Option<CpuRenderer>,
     scratch_arena: zelo_paint::PaintArena,
     /// Pooled per-frame draw list (cleared and reused every frame).
@@ -130,16 +106,27 @@ struct GpuDevice {
         (wgpu::RenderPipeline, wgpu::RenderPipeline),
     >,
     bind_group_layout: wgpu::BindGroupLayout,
+    /// Compiled once and shared by every format's pipeline pair (T20b).
+    shader_module: wgpu::ShaderModule,
+    #[cfg(test)]
+    shader_modules_created: u32,
     sampler: wgpu::Sampler,
+    /// Linear sampler for image draws (masks keep the nearest `sampler`).
+    sampler_linear: wgpu::Sampler,
     dummy_view: wgpu::TextureView,
     uniform_buffer: Option<wgpu::Buffer>,
     uniform_capacity: u64,
     shaded_groups: Vec<wgpu::BindGroup>,
-    /// Textured bind groups cached by texture-view identity, so a frame
-    /// creates none in steady state. Cleared when the uniform buffer is
-    /// recreated (their bindings would point at the stale buffer).
-    textured_groups: std::collections::HashMap<usize, wgpu::BindGroup>,
+    /// Textured bind groups cached by stable texture identity
+    /// (`(id, linear)`), so a frame creates none in steady state. Cleared
+    /// when the uniform buffer is recreated (their bindings would point
+    /// at the stale buffer); entries are removed when their texture is
+    /// evicted.
+    textured_groups: std::collections::HashMap<(u64, bool), wgpu::BindGroup>,
     readback_buffer: Option<wgpu::Buffer>,
+    /// First uncaptured/device-lost error recorded by the handlers
+    /// installed at device build; drained by the next `render` (T17).
+    device_error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     target: wgpu::Texture,
     target_size: (u32, u32),
     target_format: wgpu::TextureFormat,
@@ -151,17 +138,20 @@ impl GpuDevice {
         &mut self,
         format: wgpu::TextureFormat,
     ) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
+        let module = self.shader_module.clone();
         self.pipelines.entry(format).or_insert_with(|| {
             (
                 build_pipeline(
                     &self.device,
                     &self.bind_group_layout,
+                    &module,
                     format,
                     Some(wgpu::BlendState::ALPHA_BLENDING),
                 ),
                 build_pipeline(
                     &self.device,
                     &self.bind_group_layout,
+                    &module,
                     format,
                     Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 ),
@@ -236,13 +226,10 @@ fn make_target(
 fn build_pipeline(
     device: &wgpu::Device,
     bind_group_layout: &wgpu::BindGroupLayout,
+    module: &wgpu::ShaderModule,
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("zelo-gpu paint"),
-        source: wgpu::ShaderSource::Wgsl(shader::SHADER.into()),
-    });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("zelo-gpu layout"),
         bind_group_layouts: &[Some(bind_group_layout)],
@@ -252,7 +239,7 @@ fn build_pipeline(
         label: Some("zelo-gpu pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
-            module: &module,
+            module,
             entry_point: Some("vs"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             buffers: &[],
@@ -261,7 +248,7 @@ fn build_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
-            module: &module,
+            module,
             entry_point: Some("fs"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
@@ -324,6 +311,12 @@ fn build_gpu_device(
         min_filter: wgpu::FilterMode::Nearest,
         ..Default::default()
     });
+    let sampler_linear = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("zelo-gpu sampler linear"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
     let dummy_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("zelo-gpu dummy"),
         size: wgpu::Extent3d {
@@ -358,20 +351,31 @@ fn build_gpu_device(
         },
     );
     let dummy_view = dummy_texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let device_error = std::sync::Arc::new(std::sync::Mutex::new(None));
+    presenter::install_device_handlers(&device, device_error.clone());
     let target_size = (physical_width.max(1), physical_height.max(1));
     let target = make_target(&device, target_size.0, target_size.1, format);
+    let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("zelo-gpu paint"),
+        source: wgpu::ShaderSource::Wgsl(shader::SHADER.into()),
+    });
     GpuDevice {
         device,
         queue,
         pipelines: std::collections::HashMap::new(),
         bind_group_layout,
+        shader_module,
+        #[cfg(test)]
+        shader_modules_created: 1,
         sampler,
+        sampler_linear,
         dummy_view,
         uniform_buffer: None,
         uniform_capacity: 0,
         shaded_groups: Vec::new(),
         textured_groups: std::collections::HashMap::new(),
         readback_buffer: None,
+        device_error,
         target,
         target_size,
         target_format: format,
@@ -379,6 +383,18 @@ fn build_gpu_device(
 }
 
 impl GpuRenderer {
+    /// Cheap startup probe (T19): adapter present? No device, targets,
+    /// or fallback renderer are built — this replaces probing with a
+    /// throwaway full `try_new` renderer in `run_gpu`.
+    #[must_use]
+    pub fn probe_adapter() -> bool {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        futures::executor::block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .is_ok()
+    }
+
     /// Creates a GPU renderer, or `None` when no adapter/device is available
     /// (the caller then falls back to `CpuRenderer`).
     #[must_use]
@@ -393,13 +409,13 @@ impl GpuRenderer {
         );
         Some(Self {
             device: Some(device),
-            fallback: CpuRenderer::new(physical_width, physical_height),
-            mirror: SurfaceBuffer::new(physical_width, physical_height),
+            fallback: None,
+            mirror: SurfaceBuffer::new(1, 1),
+            physical_size: (physical_width.max(1), physical_height.max(1)),
             resources: RenderResources::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
-            image_textures: std::collections::HashMap::new(),
-            mask_textures: std::collections::HashMap::new(),
+            textures: cache::TextureCache::new(cache::TEXTURE_CACHE_BUDGET_BYTES),
             scratch: None,
             scratch_arena: zelo_paint::PaintArena::new(),
             draws_pool: Vec::new(),
@@ -421,13 +437,13 @@ impl GpuRenderer {
     ) -> Self {
         Self {
             device: None,
-            fallback: CpuRenderer::new(physical_width, physical_height),
-            mirror: SurfaceBuffer::new(physical_width, physical_height),
+            fallback: None,
+            mirror: SurfaceBuffer::new(1, 1),
+            physical_size: (physical_width.max(1), physical_height.max(1)),
             resources: RenderResources::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
-            image_textures: std::collections::HashMap::new(),
-            mask_textures: std::collections::HashMap::new(),
+            textures: cache::TextureCache::new(cache::TEXTURE_CACHE_BUDGET_BYTES),
             scratch: None,
             scratch_arena: zelo_paint::PaintArena::new(),
             draws_pool: Vec::new(),
@@ -439,13 +455,13 @@ impl GpuRenderer {
     fn fallback_only(physical_width: u32, physical_height: u32) -> Self {
         Self {
             device: None,
-            fallback: CpuRenderer::new(physical_width, physical_height),
-            mirror: SurfaceBuffer::new(physical_width, physical_height),
+            fallback: None,
+            mirror: SurfaceBuffer::new(1, 1),
+            physical_size: (physical_width.max(1), physical_height.max(1)),
             resources: RenderResources::new(),
             clip_stack: Vec::new(),
             transform_stack: Vec::new(),
-            image_textures: std::collections::HashMap::new(),
-            mask_textures: std::collections::HashMap::new(),
+            textures: cache::TextureCache::new(cache::TEXTURE_CACHE_BUDGET_BYTES),
             scratch: None,
             scratch_arena: zelo_paint::PaintArena::new(),
             draws_pool: Vec::new(),
@@ -458,6 +474,14 @@ impl GpuRenderer {
     #[must_use]
     pub fn is_gpu(&self) -> bool {
         self.device.is_some()
+    }
+
+    /// Bytes currently allocated for the CPU mirror surface (T20):
+    /// zero-ish (1x1) for a direct-present renderer that has not needed
+    /// a mirror, full frame size once headless/fallback rendering ran.
+    #[must_use]
+    pub fn mirror_allocated_bytes(&self) -> usize {
+        self.mirror.pixels().len()
     }
 
     /// Uploads a vector path into the shared path store.
@@ -481,14 +505,23 @@ impl RenderBackend for GpuRenderer {
     }
 
     fn resize_surface(&mut self, physical_width: u32, physical_height: u32) {
+        self.physical_size = (physical_width.max(1), physical_height.max(1));
         let format = self.render_format();
         self.ensure_target(physical_width, physical_height, format);
-        self.mirror.resize(physical_width, physical_height);
-        self.fallback.resize(physical_width, physical_height);
+        // Direct-present mode never reads the mirror back: keep it
+        // unallocated there. Headless mode's surface is the frame.
+        if self.shared.is_none() {
+            self.mirror.resize(physical_width, physical_height);
+        }
+        if let Some(fallback) = self.fallback.as_mut() {
+            fallback.resize(physical_width, physical_height);
+        }
     }
 
     fn scratch_capacity(&self) -> (usize, usize) {
-        self.fallback.scratch_capacity()
+        self.fallback
+            .as_ref()
+            .map_or((0, 0), CpuRenderer::scratch_capacity)
     }
 }
 

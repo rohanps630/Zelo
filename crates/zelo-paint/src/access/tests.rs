@@ -330,3 +330,150 @@ fn accesskit_tree_carries_invalid_required_description_and_live()
     assert_eq!(status_node.live(), Some(accesskit::Live::Assertive));
     Ok(())
 }
+
+#[test]
+fn dialog_is_modal_and_slider_advertises_increment_decrement()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            direction: FlexDirection::Column,
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let dialog = arena.insert(Node {
+        role: SemanticRole::Dialog,
+        label: Some("Settings".to_owned()),
+        ..Node::default()
+    })?;
+    let slider = arena.insert(Node {
+        role: SemanticRole::Slider,
+        focusable: true,
+        label: Some("Volume".to_owned()),
+        numeric: Some(zelo_core::NumericValue::between(0.5, 0.0, 1.0)),
+        ..Node::default()
+    })?;
+    let collapsed = arena.insert(Node {
+        role: SemanticRole::TreeItem,
+        focusable: true,
+        label: Some("Folder".to_owned()),
+        expanded: Some(false),
+        ..Node::default()
+    })?;
+    let expanded = arena.insert(Node {
+        role: SemanticRole::TreeItem,
+        focusable: true,
+        label: Some("Open folder".to_owned()),
+        expanded: Some(true),
+        ..Node::default()
+    })?;
+    for child in [dialog, slider, collapsed, expanded] {
+        arena.append_child(root, child)?;
+    }
+    let update = build_tree_update(&arena, root, 1.0, None);
+    let find = |id: NodeId| {
+        update
+            .nodes
+            .iter()
+            .find(|(node_id, _)| *node_id == access_node_id(id))
+            .map(|(_, node)| node)
+            .ok_or("node missing from tree")
+    };
+    assert!(find(dialog)?.is_modal(), "Dialog must be modal (T24a)");
+    assert!(!find(slider)?.is_modal());
+    let slider = find(slider)?;
+    assert!(
+        slider.supports_action(Action::Increment),
+        "slider Increment"
+    );
+    assert!(
+        slider.supports_action(Action::Decrement),
+        "slider Decrement"
+    );
+    assert!(
+        find(collapsed)?.supports_action(Action::Expand),
+        "collapsed node advertises Expand"
+    );
+    assert!(
+        !find(collapsed)?.supports_action(Action::Collapse),
+        "collapsed node does not advertise Collapse"
+    );
+    assert!(find(expanded)?.supports_action(Action::Collapse));
+    assert!(!find(expanded)?.supports_action(Action::Expand));
+    Ok(())
+}
+
+#[test]
+fn advertised_actions_follow_the_role() -> Result<(), Box<dyn std::error::Error>> {
+    // The table is the specification (T24d): only supported actions are
+    // advertised, and every advertised action has a runtime handler.
+    let cases: [(SemanticRole, bool, Option<bool>, &[Action]); 6] = [
+        // (role, focusable, expanded, expected extra actions beyond Focus/Click rules)
+        (SemanticRole::Text, false, None, &[]),
+        (SemanticRole::Button, true, None, &[Action::Click]),
+        (SemanticRole::TextInput, true, None, &[]),
+        (
+            SemanticRole::Slider,
+            true,
+            None,
+            &[Action::Click, Action::Increment, Action::Decrement],
+        ),
+        (SemanticRole::Heading, false, None, &[]),
+        (SemanticRole::Dialog, false, None, &[]),
+    ];
+    let _ = cases;
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let mut ids = Vec::new();
+    for (role, focusable, expanded, _) in &cases {
+        let id = arena.insert(Node {
+            role: *role,
+            focusable: *focusable,
+            expanded: *expanded,
+            label: Some(format!("{role:?}")),
+            ..Node::default()
+        })?;
+        arena.append_child(root, id)?;
+        ids.push(id);
+    }
+    let update = build_tree_update(&arena, root, 1.0, None);
+    for (id, (role, focusable, _, expected)) in ids.iter().zip(cases.iter()) {
+        let node = update
+            .nodes
+            .iter()
+            .find(|(node_id, _)| node_id == &access_node_id(*id))
+            .map(|(_, node)| node)
+            .ok_or("node missing")?;
+        let supports = |action: Action| node.supports_action(action);
+        assert_eq!(
+            supports(Action::Focus),
+            *focusable,
+            "{role:?} Focus advertisement"
+        );
+        let click_expected = expected.contains(&Action::Click);
+        assert_eq!(
+            supports(Action::Click),
+            click_expected,
+            "{role:?} Click advertisement"
+        );
+        assert_eq!(
+            supports(Action::Increment),
+            expected.contains(&Action::Increment),
+            "{role:?} Increment advertisement"
+        );
+        assert_eq!(
+            supports(Action::Decrement),
+            expected.contains(&Action::Decrement),
+            "{role:?} Decrement advertisement"
+        );
+        assert!(
+            !supports(Action::Expand) && !supports(Action::Collapse),
+            "{role:?} must not advertise Expand/Collapse without expanded state"
+        );
+        if *role == SemanticRole::Dialog {
+            assert!(node.is_modal(), "Dialog modal (T24a)");
+        }
+    }
+    Ok(())
+}

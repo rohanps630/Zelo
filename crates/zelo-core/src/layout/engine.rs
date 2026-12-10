@@ -26,6 +26,13 @@ pub struct LayoutEngine {
     layout_epoch: Option<u64>,
     viewport: Size,
     measured: FxHashMap<NodeId, Size>,
+    /// Device-pixel ratio the measure function shapes at; a change must
+    /// re-measure even when epochs and viewport are unchanged (T5d).
+    measure_scale: f32,
+    computed_scale: Option<f32>,
+    /// First backend (taffy) error of the last pass, if any (T25a).
+    first_error: Option<String>,
+    inject_failure: bool,
 }
 
 impl Default for LayoutEngine {
@@ -47,7 +54,37 @@ impl LayoutEngine {
             layout_epoch: None,
             viewport: Size::ZERO,
             measured: FxHashMap::default(),
+            measure_scale: 1.0,
+            computed_scale: None,
+            first_error: None,
+            inject_failure: false,
         }
+    }
+
+    /// Sets the device-pixel ratio the measure function shapes at. A
+    /// changed scale invalidates the early return, so text re-measures.
+    pub fn set_measure_scale(&mut self, scale: f32) {
+        if scale.is_finite() && scale > 0.0 {
+            self.measure_scale = scale;
+        }
+    }
+
+    /// Takes the first backend error recorded by the last compute pass.
+    pub fn take_layout_error(&mut self) -> Option<String> {
+        self.first_error.take()
+    }
+
+    fn record_error(&mut self, error: String) {
+        if self.first_error.is_none() {
+            self.first_error = Some(error);
+        }
+    }
+
+    /// Test seam (hidden): makes every compute pass fail without touching
+    /// epochs, so callers must not record the layout as done (T25a).
+    #[doc(hidden)]
+    pub fn inject_layout_failure_for_test(&mut self, on: bool) {
+        self.inject_failure = on;
     }
 
     /// Number of backend nodes currently mirrored from the arena.
@@ -85,8 +122,24 @@ impl LayoutEngine {
         let structure_changed =
             self.root != Some(root) || self.structure_epoch != Some(structure_epoch);
         let viewport_changed = self.viewport != viewport;
-        if !structure_changed && !viewport_changed && self.layout_epoch == Some(layout_epoch) {
+        if !structure_changed
+            && !viewport_changed
+            && self.layout_epoch == Some(layout_epoch)
+            && self.computed_scale == Some(self.measure_scale)
+        {
             return Ok(());
+        }
+        if self.inject_failure {
+            self.record_error("injected layout failure".to_owned());
+            return Ok(());
+        }
+
+        // Deep trees: taffy's recursive compute would overflow small
+        // debug stacks, so the whole pass runs on a large-stack worker
+        // over an owned snapshot (see `layout/deep.rs`, T10c).
+        #[cfg(not(target_arch = "wasm32"))]
+        if exceeds_depth(arena, root, 96) {
+            return self.compute_deep(arena, root, viewport, measure, structure_epoch);
         }
 
         if structure_changed {
@@ -96,10 +149,13 @@ impl LayoutEngine {
         }
 
         if let Some(&backend_root) = self.handles.get(&root) {
-            if viewport_changed && let Some(node) = arena.get(root) {
-                let _ = self
+            if viewport_changed
+                && let Some(node) = arena.get(root)
+                && let Err(error) = self
                     .tree
-                    .set_style(backend_root, root_style(node, viewport));
+                    .set_style(backend_root, root_style(node, viewport))
+            {
+                self.record_error(format!("taffy set_style: {error:?}"));
             }
             let available = TaffySize {
                 width: AvailableSpace::Definite(viewport.width),
@@ -131,13 +187,25 @@ impl LayoutEngine {
                             AvailableSpace::Definite(width) => Some(width),
                             AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
                         });
-                let max_width = if node.wrap { available_width } else { None };
-                let size = measure.measure_text_family(
+                let max_width = if node.wrap || node.text_overflow.is_some() {
+                    available_width
+                } else {
+                    None
+                };
+                let size = measure.measure_text_full(
                     text,
                     node.font_size,
-                    node.font_weight,
-                    node.font_family,
                     max_width,
+                    crate::text::MeasureSpec {
+                        weight: node.font_weight,
+                        family: node.font_family,
+                        spans: &node.text_spans,
+                        style: crate::text::TextStyle {
+                            line_height: node.line_height,
+                            letter_spacing: node.letter_spacing,
+                            overflow: node.text_overflow,
+                        },
+                    },
                 );
                 measured_ref.insert(id, size);
                 let content = TaffySize {
@@ -151,9 +219,12 @@ impl LayoutEngine {
                     move |_known, _available| content,
                 )
             };
-            let _ = self
-                .tree
-                .compute_layout_with_measure(backend_root, available, measure_fn);
+            if let Err(error) =
+                self.tree
+                    .compute_layout_with_measure(backend_root, available, measure_fn)
+            {
+                self.record_error(format!("taffy compute_layout: {error:?}"));
+            }
             self.measured = measured;
         }
 
@@ -163,6 +234,48 @@ impl LayoutEngine {
         self.structure_epoch = Some(structure_epoch);
         self.layout_epoch = Some(arena.layout_epoch());
         self.viewport = viewport;
+        self.computed_scale = Some(self.measure_scale);
+        Ok(())
+    }
+
+    /// Deep-tree layout pass on a large-stack worker over an owned
+    /// snapshot (T10c). Writes bounds back exactly like `write_back`;
+    /// the mirrored backend tree is left untouched while deep (the
+    /// arena is the source of truth, and a later shallow tree rebuilds
+    /// the backend tree from structure change).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn compute_deep(
+        &mut self,
+        arena: &mut Arena,
+        root: NodeId,
+        viewport: Size,
+        measure: &mut dyn TextMeasure,
+        structure_epoch: u64,
+    ) -> Result<(), PhaseError> {
+        match super::deep::run_deep_layout(arena, root, viewport, measure) {
+            Ok(results) => {
+                for (id, bounds, measured) in results {
+                    let Some(node) = arena.get_mut(id)? else {
+                        continue;
+                    };
+                    if node.bounds != bounds {
+                        node.prev_bounds = node.bounds;
+                        node.bounds = bounds;
+                    }
+                    if let Some(size) = measured {
+                        node.text_size = size;
+                    }
+                }
+                self.root = Some(root);
+                self.structure_epoch = Some(structure_epoch);
+                self.layout_epoch = Some(arena.layout_epoch());
+                self.viewport = viewport;
+                self.computed_scale = Some(self.measure_scale);
+            }
+            Err(error) => {
+                self.record_error(error);
+            }
+        }
         Ok(())
     }
 
@@ -202,10 +315,12 @@ impl LayoutEngine {
                 .collect();
             let created = if !children.is_empty() {
                 self.tree.new_with_children(style, &children)
-            } else if node.text.is_some() {
-                self.tree.new_leaf_with_context(style, id)
             } else {
-                self.tree.new_leaf(style)
+                // Every leaf carries a measure context: the closure
+                // returns zero size for text-less nodes, and a node that
+                // later gains text is then measured on the incremental
+                // path instead of keeping a stale context-less leaf (T5b).
+                self.tree.new_leaf_with_context(style, id)
             };
             if let Ok(backend) = created {
                 self.handles.insert(id, backend);
@@ -227,19 +342,25 @@ impl LayoutEngine {
             } else {
                 to_taffy_style(&node.layout, node.visible)
             };
-            let _ = self.tree.set_style(backend, style);
+            if let Err(error) = self.tree.set_style(backend, style) {
+                self.record_error(format!("taffy set_style: {error:?}"));
+            }
         }
     }
 
     /// Copies backend geometry back into the arena, tracking `prev_bounds` for dirty rects.
-    fn write_back(&self, arena: &mut Arena, root: NodeId) -> Result<(), PhaseError> {
+    fn write_back(&mut self, arena: &mut Arena, root: NodeId) -> Result<(), PhaseError> {
         let mut stack = vec![(root, 0.0_f32, 0.0_f32)];
         while let Some((id, parent_x, parent_y)) = stack.pop() {
             let Some(&backend) = self.handles.get(&id) else {
                 continue;
             };
-            let Ok(layout) = self.tree.layout(backend) else {
-                continue;
+            let layout = match self.tree.layout(backend) {
+                Ok(layout) => layout,
+                Err(error) => {
+                    self.record_error(format!("taffy layout: {error:?}"));
+                    continue;
+                }
             };
             let bounds = Rect::new(
                 finite_coordinate(parent_x + layout.location.x),
@@ -268,7 +389,7 @@ impl LayoutEngine {
 }
 
 /// Sanitizes a length to a finite, non-negative value (never `NaN` or infinite).
-fn finite_length(value: f32) -> f32 {
+pub(super) fn finite_length(value: f32) -> f32 {
     if value.is_finite() {
         value.max(0.0)
     } else {
@@ -277,6 +398,24 @@ fn finite_length(value: f32) -> f32 {
 }
 
 /// Sanitizes a coordinate to a finite value, keeping legitimate negative insets.
-fn finite_coordinate(value: f32) -> f32 {
+pub(super) fn finite_coordinate(value: f32) -> f32 {
     if value.is_finite() { value } else { 0.0 }
+}
+
+/// True when the tree under `root` exceeds `limit` depth (iterative DFS
+/// with early exit; used to keep taffy's recursive compute off small
+/// stacks — T10c).
+fn exceeds_depth(arena: &Arena, root: NodeId, limit: usize) -> bool {
+    let mut stack = vec![(root, 0usize)];
+    while let Some((id, depth)) = stack.pop() {
+        if depth > limit {
+            return true;
+        }
+        if let Some(node) = arena.get(id) {
+            for &child in &node.children {
+                stack.push((child, depth + 1));
+            }
+        }
+    }
+    false
 }

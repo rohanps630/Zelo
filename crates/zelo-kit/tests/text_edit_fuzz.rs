@@ -180,3 +180,196 @@ fn a_replayed_seed_reproduces_the_same_buffer() {
     assert_eq!(first.text(), second.text());
     assert_eq!(first.cursor(), second.cursor());
 }
+
+// ---------- Shadow-model oracle (T31i) ----------
+
+/// Plain-String model of the covered operations, computed with the
+/// simplest possible rules on grapheme boundaries. The edit model must
+/// match it after every step — divergence means the state machine, not
+/// the segmentation, is wrong.
+struct Shadow {
+    text: String,
+    cursor: usize,
+    anchor: usize,
+    multiline: bool,
+}
+
+impl Shadow {
+    fn new(multiline: bool) -> Self {
+        Self {
+            text: String::new(),
+            cursor: 0,
+            anchor: 0,
+            multiline,
+        }
+    }
+    fn selection(&self) -> Option<(usize, usize)> {
+        (self.anchor != self.cursor)
+            .then(|| (self.anchor.min(self.cursor), self.anchor.max(self.cursor)))
+    }
+    fn filtered(&self, input: &str) -> String {
+        if self.multiline {
+            return input.to_owned();
+        }
+        let mut out = String::new();
+        let mut chars = input.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\r' {
+                if chars.peek() == Some(&'\n') {
+                    let _ = chars.next();
+                }
+                out.push(' ');
+            } else if c == '\n' {
+                out.push(' ');
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+    fn insert(&mut self, input: &str) {
+        let filtered = self.filtered(input);
+        if filtered.is_empty() {
+            return;
+        }
+        if let Some((start, end)) = self.selection() {
+            self.text.replace_range(start..end, "");
+            self.cursor = start;
+            self.anchor = start;
+        }
+        let at = self.cursor.min(self.text.len());
+        self.text.insert_str(at, &filtered);
+        self.cursor = at + filtered.len();
+        self.anchor = self.cursor;
+    }
+    fn backspace(&mut self) {
+        if let Some((start, end)) = self.selection() {
+            self.text.replace_range(start..end, "");
+            self.cursor = start;
+            self.anchor = start;
+            return;
+        }
+        if self.cursor == 0 {
+            return;
+        }
+        let start = zelo_kit::previous_grapheme(&self.text, self.cursor);
+        self.text.replace_range(start..self.cursor, "");
+        self.cursor = start;
+        self.anchor = start;
+    }
+    fn delete_forward(&mut self) {
+        if let Some((start, end)) = self.selection() {
+            self.text.replace_range(start..end, "");
+            self.cursor = start;
+            self.anchor = start;
+            return;
+        }
+        if self.cursor >= self.text.len() {
+            return;
+        }
+        let end = zelo_kit::next_grapheme(&self.text, self.cursor);
+        self.text.replace_range(self.cursor..end, "");
+        self.anchor = self.cursor;
+    }
+    fn move_caret(&mut self, target: usize, extend: bool) {
+        self.cursor = target;
+        if !extend {
+            self.anchor = target;
+        }
+    }
+    fn move_left(&mut self, extend: bool) {
+        if !extend && let Some((start, _)) = self.selection() {
+            self.move_caret(start, false);
+            return;
+        }
+        let target = zelo_kit::previous_grapheme(&self.text, self.cursor.min(self.text.len()));
+        self.move_caret(target, extend);
+    }
+    fn move_right(&mut self, extend: bool) {
+        if !extend && let Some((_, end)) = self.selection() {
+            self.move_caret(end, false);
+            return;
+        }
+        let target = zelo_kit::next_grapheme(&self.text, self.cursor.min(self.text.len()));
+        self.move_caret(target, extend);
+    }
+    fn select_all(&mut self) {
+        self.anchor = 0;
+        self.cursor = self.text.len();
+    }
+    fn set_cursor(&mut self, index: usize) {
+        self.cursor = zelo_kit::snap_grapheme(&self.text, index);
+        self.anchor = self.cursor;
+    }
+}
+
+fn shadow_step(edit: &mut TextEdit, shadow: &mut Shadow, rng: &mut Rng) {
+    let offset = rng.below(shadow.text.len() + 1);
+    match rng.below(8) {
+        0 => {
+            let piece = piece(rng);
+            edit.insert(piece);
+            shadow.insert(piece);
+        }
+        1 => {
+            edit.backspace();
+            shadow.backspace();
+        }
+        2 => {
+            edit.delete_forward();
+            shadow.delete_forward();
+        }
+        3 => {
+            let extend = rng.below(2) == 0;
+            edit.move_left(extend);
+            shadow.move_left(extend);
+        }
+        4 => {
+            let extend = rng.below(2) == 0;
+            edit.move_right(extend);
+            shadow.move_right(extend);
+        }
+        5 => {
+            edit.select_all();
+            shadow.select_all();
+        }
+        6 => {
+            edit.set_cursor(offset);
+            shadow.set_cursor(offset);
+        }
+        _ => {
+            let piece = piece(rng);
+            edit.paste(piece);
+            shadow.insert(piece);
+        }
+    }
+}
+
+#[test]
+fn shadow_model_matches_text_edit_step_for_step() {
+    for multiline in [false, true] {
+        for seed in [0x1111_2222_3333_u64, 0x4444_5555_6666_u64] {
+            let mut rng = Rng::new(seed);
+            let mut edit = if multiline {
+                TextEdit::multiline()
+            } else {
+                TextEdit::single_line()
+            };
+            let mut shadow = Shadow::new(multiline);
+            for step_index in 0..400 {
+                shadow_step(&mut edit, &mut shadow, &mut rng);
+                assert_eq!(edit.text(), shadow.text, "step {step_index} text diverged");
+                assert_eq!(
+                    edit.cursor(),
+                    shadow.cursor,
+                    "step {step_index} cursor diverged"
+                );
+                assert_eq!(
+                    edit.anchor(),
+                    shadow.anchor,
+                    "step {step_index} anchor diverged"
+                );
+            }
+        }
+    }
+}

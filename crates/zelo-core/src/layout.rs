@@ -5,6 +5,7 @@ use crate::geometry::{Edges, Size};
 use crate::text::TextMeasure;
 
 mod convert;
+mod deep;
 mod engine;
 
 pub use engine::LayoutEngine;
@@ -205,6 +206,23 @@ pub struct LayoutStyle {
     pub flex_basis: Option<f32>,
     pub overflow: Overflow,
     /// Flow or out-of-flow positioning; overlays use [`Position::Absolute`].
+    /// Cross-axis line distribution for wrapping containers (T32e).
+    pub align_content: Option<JustifyContent>,
+    /// Space around the box, outside its border (T32a). Negative values
+    /// pull siblings closer, as in CSS.
+    pub margin: Edges,
+    /// Width as a fraction (0.0..=1.0+) of the parent's content width;
+    /// when set it wins over `width` (T32b).
+    pub width_pct: Option<f32>,
+    /// Height as a fraction of the parent's content height; wins over
+    /// `height` when set (T32b).
+    pub height_pct: Option<f32>,
+    /// Preferred aspect ratio (width / height); non-positive/NaN is
+    /// ignored at conversion (T32c).
+    pub aspect_ratio: Option<f32>,
+    /// Per-axis gap overrides; `None` falls back to `gap` (T32d).
+    pub gap_x: Option<f32>,
+    pub gap_y: Option<f32>,
     pub position: Position,
     /// Offsets used when the node is [`Position::Absolute`].
     pub inset: Inset,
@@ -234,6 +252,13 @@ impl Default for LayoutStyle {
             flex_shrink: 1.0,
             flex_basis: None,
             overflow: Overflow::Visible,
+            align_content: None,
+            margin: Edges::ZERO,
+            width_pct: None,
+            height_pct: None,
+            aspect_ratio: None,
+            gap_x: None,
+            gap_y: None,
             position: Position::Relative,
             inset: Inset::NONE,
             grid: None,

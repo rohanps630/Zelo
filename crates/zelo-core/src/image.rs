@@ -25,6 +25,56 @@ impl ImageId {
     }
 }
 
+/// Computes the destination rect and normalized source rect for `fit`
+/// of an `image_size` image inside `box_rect` (all in the box's space).
+///
+/// The single shared implementation behind both backends (CPU reference
+/// semantics): `Fill` stretches to the box, `Contain` letterboxes the
+/// whole image, `Cover` fills the box and crops the source symmetrically.
+/// Degenerate image sizes fall back to the full box with a full source.
+#[must_use]
+pub fn fit_into(
+    box_rect: crate::geometry::Rect,
+    image_size: crate::geometry::Size,
+    fit: ImageFit,
+) -> (crate::geometry::Rect, crate::geometry::Rect) {
+    use crate::geometry::Rect;
+    let full_source = Rect::new(0.0, 0.0, 1.0, 1.0);
+    let (iw, ih) = (image_size.width, image_size.height);
+    if !(iw.is_finite() && ih.is_finite() && iw > 0.0 && ih > 0.0) {
+        return (box_rect, full_source);
+    }
+    let (bw, bh) = (box_rect.width.max(0.0), box_rect.height.max(0.0));
+    match fit {
+        ImageFit::Fill => (box_rect, full_source),
+        ImageFit::Contain => {
+            let scale = (bw / iw).min(bh / ih);
+            let (dw, dh) = (iw * scale, ih * scale);
+            (
+                Rect::new(
+                    box_rect.x + (bw - dw) * 0.5,
+                    box_rect.y + (bh - dh) * 0.5,
+                    dw,
+                    dh,
+                ),
+                full_source,
+            )
+        }
+        ImageFit::Cover => {
+            let scale = (bw / iw).max(bh / ih);
+            if !(scale.is_finite() && scale > 0.0) {
+                return (box_rect, full_source);
+            }
+            let src_w = (bw / (iw * scale)).clamp(0.0, 1.0);
+            let src_h = (bh / (ih * scale)).clamp(0.0, 1.0);
+            (
+                box_rect,
+                Rect::new((1.0 - src_w) * 0.5, (1.0 - src_h) * 0.5, src_w, src_h),
+            )
+        }
+    }
+}
+
 /// How an image fits inside its laid-out element bounds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImageFit {
@@ -135,6 +185,32 @@ impl ImageStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_into_modes() {
+        use crate::geometry::{Rect, Size};
+        let boxed = Rect::new(10.0, 20.0, 100.0, 100.0);
+        let img = Size::new(40.0, 20.0);
+
+        let (dst, src) = fit_into(boxed, img, ImageFit::Fill);
+        assert_eq!(dst, boxed);
+        assert_eq!(src, Rect::new(0.0, 0.0, 1.0, 1.0));
+
+        let (dst, src) = fit_into(boxed, img, ImageFit::Contain);
+        assert_eq!(dst, Rect::new(10.0, 45.0, 100.0, 50.0), "letterboxed");
+        assert_eq!(src, Rect::new(0.0, 0.0, 1.0, 1.0));
+
+        let (dst, src) = fit_into(boxed, img, ImageFit::Cover);
+        assert_eq!(dst, boxed);
+        assert_eq!(src, Rect::new(0.25, 0.0, 0.5, 1.0), "center crop");
+
+        // Degenerate sizes never divide by zero.
+        let (dst, src) = fit_into(boxed, Size::new(0.0, 0.0), ImageFit::Cover);
+        assert_eq!(dst, boxed);
+        assert_eq!(src, Rect::new(0.0, 0.0, 1.0, 1.0));
+        let (dst, _) = fit_into(boxed, Size::new(f32::NAN, 10.0), ImageFit::Contain);
+        assert_eq!(dst, boxed);
+    }
 
     #[test]
     fn store_validates_dimensions_and_manages_handles() {

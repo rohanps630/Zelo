@@ -31,11 +31,84 @@ pub fn map_touch(touch: &Touch, scale: f32) -> (PlatformEvent, Point) {
     (event, point)
 }
 
+/// First-touch tracker (T37e): only the first active touch id drives
+/// the pointer; other simultaneous touches are ignored until it ends.
+#[derive(Debug, Default)]
+pub struct TouchTracker {
+    active: Option<u64>,
+}
+
+impl TouchTracker {
+    /// Routes `touch` if it owns the pointer slot (claiming it on
+    /// Started, releasing on Ended/Cancelled); `None` = ignore.
+    pub fn accept(&mut self, touch: &Touch, scale: f32) -> Option<(PlatformEvent, Point)> {
+        if self.accept_id(touch.id, touch.phase) {
+            Some(map_touch(touch, scale))
+        } else {
+            None
+        }
+    }
+
+    /// Ownership decision for one touch id/phase (the pure core of
+    /// [`Self::accept`], unit-tested directly).
+    pub fn accept_id(&mut self, id: u64, phase: TouchPhase) -> bool {
+        match phase {
+            TouchPhase::Started => {
+                if self.active.is_some() {
+                    return false;
+                }
+                self.active = Some(id);
+                true
+            }
+            TouchPhase::Moved => self.active == Some(id),
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                if self.active != Some(id) {
+                    return false;
+                }
+                self.active = None;
+                true
+            }
+        }
+    }
+
+    /// Currently tracked touch id, if any.
+    #[must_use]
+    pub const fn active_id(&self) -> Option<u64> {
+        self.active
+    }
+}
+
+/// Decides whether a key event's text commits as typed text (T11a).
+///
+/// Commits non-empty, non-control text unless a plain shortcut chord is
+/// held (Cmd/Meta, or Ctrl without Alt) or an IME composition is active.
+/// Option-composed characters (macOS, Alt only) and AltGr characters
+/// (Windows, Ctrl+Alt) commit; text input never depends on `map_key`.
+#[must_use]
+pub fn should_commit_text(text: Option<&str>, modifiers: Modifiers, composing: bool) -> bool {
+    let Some(text) = text else {
+        return false;
+    };
+    if text.is_empty() || text.chars().any(char::is_control) || composing {
+        return false;
+    }
+    let plain_shortcut = modifiers.meta || (modifiers.ctrl && !modifiers.alt);
+    !plain_shortcut
+}
+
 /// Maps a logical `winit` key onto a Zelo [`Key`].
 #[must_use]
 pub fn map_key(key: &WinitKey) -> Option<Key> {
     let mapped = match key {
-        WinitKey::Character(text) => text.chars().next().map(Key::from_char)?,
+        // Alphabetic characters normalize to lowercase (T11d): winit
+        // reports Shift+'s' as Character("S"), which would never equal
+        // a KeyChord bound to Character('s') + SHIFT. Text input goes
+        // through TextCommitted, so chords can safely be case-folded.
+        WinitKey::Character(text) => text
+            .chars()
+            .next()
+            .and_then(|c| c.to_lowercase().next())
+            .map(Key::from_char)?,
         WinitKey::Named(named) => match named {
             NamedKey::Enter => Key::Enter,
             NamedKey::Tab => Key::Tab,
@@ -131,5 +204,96 @@ mod tests {
 
         assert_eq!(map_button(MouseButton::Left), Some(PointerButton::Primary));
         assert_eq!(map_button(MouseButton::Back), None);
+    }
+
+    fn mods(shift: bool, ctrl: bool, alt: bool, meta: bool) -> Modifiers {
+        Modifiers {
+            shift,
+            ctrl,
+            alt,
+            meta,
+        }
+    }
+
+    #[test]
+    fn text_commit_decision_table() {
+        let none = mods(false, false, false, false);
+        // Plain typing commits.
+        assert!(should_commit_text(Some("a"), none, false));
+        // macOS Option-composed character (Alt held) commits.
+        assert!(should_commit_text(
+            Some("é"),
+            mods(false, false, true, false),
+            false
+        ));
+        // Windows AltGr (Ctrl+Alt) commits.
+        assert!(should_commit_text(
+            Some("@"),
+            mods(false, true, true, false),
+            false
+        ));
+        // Cmd+C and Ctrl+A are shortcuts, not text.
+        assert!(!should_commit_text(
+            Some("c"),
+            mods(false, false, false, true),
+            false
+        ));
+        assert!(!should_commit_text(
+            Some("a"),
+            mods(false, true, false, false),
+            false
+        ));
+        // No text (dead key before composition) commits nothing.
+        assert!(!should_commit_text(None, none, false));
+        assert!(!should_commit_text(Some(""), none, false));
+        // Control text (Enter/Backspace/Tab affordances) never commits.
+        assert!(!should_commit_text(Some("\n"), none, false));
+        assert!(!should_commit_text(Some("\u{7}"), none, false));
+        // While composing, key text is suppressed (IME owns it).
+        assert!(!should_commit_text(Some("a"), none, true));
+        // Repeat presses commit repeated text (same decision).
+        assert!(should_commit_text(Some("aaa"), none, false));
+    }
+
+    #[test]
+    fn shift_chord_normalizes_to_lowercase() {
+        use zelo_core::KeyChord;
+        let mapped = map_key(&WinitKey::Character("S".into()));
+        assert_eq!(mapped, Some(Key::Character('s')));
+        let from_winit = KeyChord::with_modifiers(
+            mapped.unwrap_or(Key::Escape),
+            Modifiers {
+                shift: true,
+                ctrl: false,
+                alt: false,
+                meta: false,
+            },
+        );
+        let bound = KeyChord::with_modifiers(Key::Character('s'), Modifiers::SHIFT);
+        assert_eq!(
+            from_winit, bound,
+            "Shift+S must match a lowercase 's' chord"
+        );
+        assert_eq!(
+            map_key(&WinitKey::Character("1".into())),
+            Some(Key::Character('1'))
+        );
+    }
+
+    #[test]
+    fn only_first_touch_owns_the_pointer() {
+        // T37e: a second simultaneous touch never produces events, and
+        // releasing the first frees the slot for the next touch.
+        let mut tracker = TouchTracker::default();
+        assert!(tracker.accept_id(1, TouchPhase::Started));
+        assert!(!tracker.accept_id(2, TouchPhase::Started));
+        assert!(!tracker.accept_id(2, TouchPhase::Moved));
+        assert!(tracker.accept_id(1, TouchPhase::Moved));
+        assert!(!tracker.accept_id(2, TouchPhase::Ended));
+        assert_eq!(tracker.active_id(), Some(1));
+        assert!(tracker.accept_id(1, TouchPhase::Ended));
+        assert_eq!(tracker.active_id(), None);
+        assert!(tracker.accept_id(2, TouchPhase::Started));
+        assert!(tracker.accept_id(2, TouchPhase::Cancelled));
     }
 }

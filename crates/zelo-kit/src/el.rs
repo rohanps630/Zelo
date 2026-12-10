@@ -3,6 +3,7 @@
 mod a11y;
 mod interaction;
 mod plan;
+mod text_style;
 mod transform;
 mod visual;
 
@@ -11,10 +12,9 @@ pub use plan::PlannedNode;
 use std::hash::Hash;
 
 use zelo_core::{
-    ActionId, AlignItems, AlignSelf, Arena, BoxShadow, Color, Display, Edges, FlexDirection,
-    FlexWrap, FontFamily, FontWeight, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset,
-    JustifyContent, Node, NodeId, NodeKey, NumericValue, Overflow, PhaseError, Position,
-    SemanticRole, TextAlign,
+    ActionId, AlignItems, AlignSelf, Arena, Color, Display, Edges, FlexDirection, FlexWrap,
+    GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node, NodeId,
+    NodeKey, NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
 pub use crate::style::Style;
@@ -144,6 +144,85 @@ impl El {
     #[must_use]
     pub fn gap(mut self, gap: f32) -> Self {
         self.node.layout.gap = gap;
+        self
+    }
+
+    /// Sets the row gap only (column gap falls back to `.gap(..)`, T32d).
+    #[must_use]
+    pub fn gap_x(mut self, gap: f32) -> Self {
+        self.node.layout.gap_x = finite_some(gap);
+        self
+    }
+
+    /// Sets the column gap only (row gap falls back to `.gap(..)`, T32d).
+    #[must_use]
+    pub fn gap_y(mut self, gap: f32) -> Self {
+        self.node.layout.gap_y = finite_some(gap);
+        self
+    }
+
+    /// Sets all margin edges (space outside the box, T32a). NaN reads as 0.
+    #[must_use]
+    pub fn m(mut self, margin: f32) -> Self {
+        self.node.layout.margin = Edges::all(finite_or_zero(margin));
+        self
+    }
+
+    /// Sets horizontal margins (left+right, T32a).
+    #[must_use]
+    pub fn mx(mut self, margin: f32) -> Self {
+        self.node.layout.margin.left = finite_or_zero(margin);
+        self.node.layout.margin.right = finite_or_zero(margin);
+        self
+    }
+
+    /// Sets vertical margins (top+bottom, T32a).
+    #[must_use]
+    pub fn my(mut self, margin: f32) -> Self {
+        self.node.layout.margin.top = finite_or_zero(margin);
+        self.node.layout.margin.bottom = finite_or_zero(margin);
+        self
+    }
+
+    /// Sets each margin edge independently (T32a).
+    #[must_use]
+    pub fn margin(mut self, margin: Edges) -> Self {
+        self.node.layout.margin = Edges {
+            left: finite_or_zero(margin.left),
+            right: finite_or_zero(margin.right),
+            top: finite_or_zero(margin.top),
+            bottom: finite_or_zero(margin.bottom),
+        };
+        self
+    }
+
+    /// Width as a fraction of the parent's content width (0.5 = 50%, T32b).
+    /// Wins over `.w(..)` when set; NaN is ignored.
+    #[must_use]
+    pub fn w_pct(mut self, fraction: f32) -> Self {
+        self.node.layout.width_pct = finite_some(fraction);
+        self
+    }
+
+    /// Height as a fraction of the parent's content height (T32b).
+    #[must_use]
+    pub fn h_pct(mut self, fraction: f32) -> Self {
+        self.node.layout.height_pct = finite_some(fraction);
+        self
+    }
+
+    /// Preferred aspect ratio (width / height, T32c). Non-positive or
+    /// NaN values are ignored (the ratio stays unset).
+    #[must_use]
+    pub fn aspect_ratio(mut self, ratio: f32) -> Self {
+        self.node.layout.aspect_ratio = finite_some(ratio).filter(|r| *r > 0.0);
+        self
+    }
+
+    /// Cross-axis line distribution for wrapping containers (T32e).
+    #[must_use]
+    pub fn align_content(mut self, align: JustifyContent) -> Self {
+        self.node.layout.align_content = Some(align);
         self
     }
 
@@ -307,86 +386,6 @@ impl El {
     }
 
     #[must_use]
-    pub fn fg(mut self, color: Color) -> Self {
-        self.node.fg_color = Some(color);
-        self
-    }
-
-    #[must_use]
-    pub fn border(mut self, width: f32, color: Color) -> Self {
-        self.node.border_width = width;
-        self.node.border_color = color;
-        self
-    }
-
-    #[must_use]
-    pub fn font_size(mut self, size: f32) -> Self {
-        self.node.font_size = size;
-        self
-    }
-
-    /// Weight of the element's text (regular body copy through bold headings).
-    #[must_use]
-    pub fn font_weight(mut self, weight: FontWeight) -> Self {
-        self.node.font_weight = weight;
-        self
-    }
-
-    /// Family of the element's text: proportional sans (default) or
-    /// monospace for code and tabular figures. Layout, paint, and
-    /// text hit-testing all measure in the same family.
-    #[must_use]
-    pub fn font_family(mut self, family: FontFamily) -> Self {
-        self.node.font_family = family;
-        self
-    }
-
-    /// Monospace text (see [`El::font_family`]).
-    #[must_use]
-    pub fn monospace(self) -> Self {
-        self.font_family(FontFamily::Monospace)
-    }
-
-    /// Soft analytic drop shadow painted behind this element's surface.
-    #[must_use]
-    pub fn shadow(mut self, shadow: BoxShadow) -> Self {
-        self.node.shadow = Some(shadow);
-        self
-    }
-
-    #[must_use]
-    pub fn text_align(mut self, align: TextAlign) -> Self {
-        self.node.text_align = align;
-        self
-    }
-
-    #[must_use]
-    pub fn center_vertical(mut self, center: bool) -> Self {
-        self.node.center_vertical = center;
-        self
-    }
-
-    #[must_use]
-    pub fn text_wrap(mut self, wrap: bool) -> Self {
-        self.node.wrap = wrap;
-        self
-    }
-
-    /// Sets the element's text content (used by text inputs and labels).
-    #[must_use]
-    pub fn text_display(mut self, text: &str) -> Self {
-        self.node.text = Some(text.to_owned());
-        self
-    }
-
-    /// Selected byte range of the element's text, highlighted behind the glyphs.
-    #[must_use]
-    pub fn selection(mut self, selection: Option<(usize, usize)>) -> Self {
-        self.node.selection = selection;
-        self
-    }
-
-    #[must_use]
     pub fn role(mut self, role: SemanticRole) -> Self {
         self.node.role = role;
         self
@@ -498,12 +497,24 @@ impl El {
         self
     }
 
+    /// Appends one child element.
+    ///
+    /// Identity is by [`NodeKey`](zelo_core::NodeKey): an explicit `.key(..)`
+    /// (scoped under this parent), or — when unkeyed — the child's
+    /// *position* among its siblings. Positional identity is the
+    /// documented contract for unkeyed children: inserting or removing
+    /// an unkeyed sibling shifts every later sibling's identity (focus,
+    /// springs, and interaction state follow the slot, not the data).
+    /// Dynamic lists whose items can change order or membership must
+    /// give each item a stable `.key(..)`.
     #[must_use]
     pub fn child(mut self, child: El) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Appends child elements; see [`El::child`] for the identity contract
+    /// (key dynamic lists explicitly or identity follows position).
     #[must_use]
     pub fn children(mut self, children: impl IntoIterator<Item = El>) -> Self {
         self.children.extend(children);
@@ -520,4 +531,12 @@ impl El {
     pub fn mount(self, arena: &mut Arena) -> Result<NodeId, PhaseError> {
         self.into_plan().mount(arena)
     }
+}
+
+pub(crate) fn finite_or_zero(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+fn finite_some(value: f32) -> Option<f32> {
+    value.is_finite().then_some(value)
 }

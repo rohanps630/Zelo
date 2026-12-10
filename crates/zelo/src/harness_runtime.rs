@@ -26,8 +26,87 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         });
     }
 
+    fn pointer_down_button(&mut self, button: PointerButton, position: Point) {
+        // Mirror the native platform path: a secondary press on a control
+        // also raises ContextMenu after the PointerDown dispatch.
+        let context = if button == PointerButton::Secondary {
+            zelo_core::hit_interactive_key(self.arena(), position).map(|(key, node)| {
+                AppEvent::ContextMenu {
+                    position,
+                    key,
+                    node,
+                }
+            })
+        } else {
+            None
+        };
+        let _ = self.send(AppEvent::PointerDown { button, position });
+        if let Some(event) = context {
+            let _ = self.send(event);
+        }
+    }
+
+    fn pointer_up_button(&mut self, button: PointerButton, position: Point) {
+        let _ = self.send(AppEvent::PointerUp { button, position });
+    }
+
     fn scroll(&mut self, delta_x: f32, delta_y: f32) {
         let _ = self.send(AppEvent::Scroll { delta_x, delta_y });
+    }
+
+    fn key_down(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = self.handle_key(KeyChord::with_modifiers(key, modifiers), true);
+    }
+
+    fn key_up(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = self.handle_key(KeyChord::with_modifiers(key, modifiers), false);
+    }
+
+    fn key_repeat(&mut self, key: Key, modifiers: Modifiers) {
+        let _ = self.handle_key_repeat(KeyChord::with_modifiers(key, modifiers));
+    }
+
+    fn ime_preedit(&mut self, text: Option<String>, cursor: Option<(usize, usize)>) {
+        let _ = self.send(AppEvent::ImePreedit { text, cursor });
+    }
+
+    fn window_focus(&mut self, focused: bool) {
+        let _ = self.send(AppEvent::FocusChanged(focused));
+    }
+
+    fn theme_change(&mut self, dark: bool) {
+        let _ = self.send(AppEvent::ThemeChanged(dark));
+    }
+
+    fn close_request(&mut self) -> bool {
+        zelo_platform::PlatformApp::on_event(self, zelo_platform::PlatformEvent::CloseRequested)
+    }
+
+    fn access_action(&mut self, label: &str, action: zelo_harness::AccessActionKind) -> bool {
+        use accesskit::{Action, ActionRequest, TreeId};
+        let Some(node) = self
+            .arena()
+            .iter()
+            .find(|(_, n)| n.visible && n.label.as_deref() == Some(label))
+            .map(|(id, _)| id)
+        else {
+            return false;
+        };
+        let action = match action {
+            zelo_harness::AccessActionKind::Click => Action::Click,
+            zelo_harness::AccessActionKind::Focus => Action::Focus,
+            zelo_harness::AccessActionKind::Increment => Action::Increment,
+            zelo_harness::AccessActionKind::Decrement => Action::Decrement,
+            zelo_harness::AccessActionKind::Expand => Action::Expand,
+            zelo_harness::AccessActionKind::Collapse => Action::Collapse,
+        };
+        let request = ActionRequest {
+            action,
+            target_tree: TreeId::ROOT,
+            target_node: zelo_paint::access::access_node_id(node),
+            data: None,
+        };
+        zelo_platform::PlatformApp::on_access_action(self, request)
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {
@@ -48,6 +127,17 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
     /// Registers the bundled font on the backend before the first frame.
     fn register_bundled_font(&mut self) {
         self.use_bundled_font();
+    }
+
+    fn last_error(&self) -> Option<&str> {
+        self.last_error()
+    }
+
+    fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
+        use zelo_platform::PlatformApp as _;
+        let scale = self.scale_factor();
+        self.access_tree(scale)
+            .map(|update| zelo_paint::access::summarize(&update))
     }
 
     /// Applies the requested device-pixel ratio before the first headless frame.

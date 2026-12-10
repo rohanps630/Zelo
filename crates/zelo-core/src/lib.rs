@@ -26,7 +26,7 @@ pub use hit_test::{
     collect_focusable, effective_bounds, focus_next, focus_prev, hit_interactive,
     hit_interactive_key, hit_interactive_node, hit_label, hit_test, next_focusable, set_focus,
 };
-pub use image::{ImageData, ImageFit, ImageId, ImageStore};
+pub use image::{ImageData, ImageFit, ImageId, ImageStore, fit_into};
 pub use input::{Key, KeyChord, Modifiers};
 pub use key::NodeKey;
 pub use layout::{
@@ -38,8 +38,8 @@ pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack
 pub use path::{PathData, PathId, PathSegment, PathStore, PathStyle};
 pub use semantic::NumericValue;
 pub use text::{
-    ApproxTextMeasure, FontFamily, FontWeight, TextAlign, TextHitRequest, TextHitTest, TextMeasure,
-    TextSpan, caret_rect,
+    ApproxTextMeasure, FontFamily, FontWeight, MeasureSpec, TextAlign, TextHitRequest, TextHitTest,
+    TextMeasure, TextOverflow, TextSpan, TextStyle, caret_rect,
 };
 
 #[cfg(test)]

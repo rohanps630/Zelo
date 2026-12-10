@@ -128,3 +128,28 @@ quick wins). Deferred items carry reasons, not wishes.
 | API/DX | Consistency 4→(fixed), Errors 7, Design 6, Evolution 5, Docs 4→(fixed) |
 | Security | No Critical/High; Mediums fixed in Batch C |
 | Performance | Startup 4→(9.5 ms cold), Rendering 7, Memory 6, Bundle 4, Lists 9 |
+
+
+## 2026-12-10 audit round — oracle index (T31e)
+
+Differential oracles now guard the properties the 2026-12-09 round
+found untestable. Each compares two independent computations of the
+same thing:
+
+| Oracle | Test(s) |
+|---|---|
+| Incremental vs fresh layout | `crates/zelo-core/tests/layout_measure.rs::incremental_layout_equals_fresh_layout_after_mutations` |
+| Dirty-rect vs full raster | `crates/zelo-cpu/tests/raster_fuzz.rs::dirty_render_over_previous_scene_equals_fresh_render` (+ sliced-vs-full inside-rect equality in `hostile_streams_render_without_panicking_or_repeating`), `crates/zelo/tests/frame_transaction.rs` |
+| GPU frame N vs CPU | `crates/zelo-gpu/src/tests_multiframe.rs` (3-frame parity + post-eviction), `crates/zelo/tests/audit_gpu.rs` g1–g6 |
+| Timers vs absolute deadlines | `crates/zelo/tests/audit_core_runtime.rs` e11/e12, `crates/zelo/tests/timers_tasks.rs` |
+| TextEdit shadow model | `crates/zelo-kit/tests/text_edit_fuzz.rs::shadow_model_matches_text_edit_step_for_step` |
+
+## Accepted transitive advisories (known, recorded 2026-12-10)
+
+`cargo audit` exits 0 with six transitive warnings accepted as-is
+(no direct dependency carries them; fixing requires upstream releases):
+
+- RUSTSEC-2024-0370 (proc-macro-error, unmaintained)
+- RUSTSEC-2024-0429 (glib)
+- RUSTSEC-2026-0192 (ttf-parser)
+- RUSTSEC-2026-0370 / 0371 / 0372 (zbus/zvariant family)

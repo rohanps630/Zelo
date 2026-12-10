@@ -1,6 +1,6 @@
 //! Declarative text-run description recorded into a [`PaintList`](crate::PaintList).
 
-use zelo_core::{Color, FontFamily, FontWeight, Point, Size, TextAlign, TextSpan};
+use zelo_core::{Color, FontFamily, FontWeight, Point, Size, TextAlign, TextOverflow, TextSpan};
 
 /// Declarative description of one text run emitted into a [`PaintList`](crate::PaintList).
 ///
@@ -23,6 +23,16 @@ pub struct TextRunSpec<'a> {
     pub selection: Option<(usize, usize)>,
     /// Inline rich-text ranges (byte offsets into `text`).
     pub spans: &'a [TextSpan],
+    /// Line-height multiple; `None` = engine default (T33a).
+    pub line_height: Option<f32>,
+    /// Extra letter-spacing in logical px; `None` = engine default (T33b).
+    pub letter_spacing: Option<f32>,
+    /// Overflow behaviour for unwrapped runs wider than the frame (T33c).
+    pub text_overflow: Option<TextOverflow>,
+    /// Selection highlight override; `None` = backend default (T34b).
+    pub selection_color: Option<Color>,
+    /// Caret colour override; `None` = backend default (T34b).
+    pub caret_color: Option<Color>,
 }
 
 impl<'a> TextRunSpec<'a> {
@@ -41,6 +51,11 @@ impl<'a> TextRunSpec<'a> {
             center_vertical: false,
             selection: None,
             spans: &[],
+            line_height: None,
+            letter_spacing: None,
+            text_overflow: None,
+            selection_color: None,
+            caret_color: None,
         }
     }
 
@@ -86,10 +101,45 @@ impl<'a> TextRunSpec<'a> {
         self
     }
 
+    /// Selection highlight colour (T34b); `None` keeps the backend default.
+    #[must_use]
+    pub const fn selection_color(mut self, color: Color) -> Self {
+        self.selection_color = Some(color);
+        self
+    }
+
+    /// Caret colour (T34b); `None` keeps the backend default.
+    #[must_use]
+    pub const fn caret_color(mut self, color: Color) -> Self {
+        self.caret_color = Some(color);
+        self
+    }
+
     /// Inline rich-text ranges overriding colour/weight/underline per range.
     #[must_use]
     pub const fn spans(mut self, spans: &'a [TextSpan]) -> Self {
         self.spans = spans;
+        self
+    }
+
+    /// Line-height multiple (T33a); `None` keeps the engine default.
+    #[must_use]
+    pub const fn line_height(mut self, multiple: f32) -> Self {
+        self.line_height = Some(multiple);
+        self
+    }
+
+    /// Extra letter-spacing in logical pixels (T33b).
+    #[must_use]
+    pub const fn letter_spacing(mut self, spacing: f32) -> Self {
+        self.letter_spacing = Some(spacing);
+        self
+    }
+
+    /// Overflow behaviour for unwrapped runs (T33c).
+    #[must_use]
+    pub const fn text_overflow(mut self, overflow: TextOverflow) -> Self {
+        self.text_overflow = Some(overflow);
         self
     }
 }

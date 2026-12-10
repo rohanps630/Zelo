@@ -1,4 +1,4 @@
-//! Phase-lock and scoped-subscription tests for the retained arena.
+//! Phase-lock and arena-invariant tests for the retained arena.
 //!
 //! Every one of these fails when its invariant is broken, so the "non-negotiable"
 //! rules in `AGENTS.md` are executable rather than prose.
@@ -207,7 +207,11 @@ fn append_child_caps_depth() -> Result<(), PhaseError> {
             .get(parent)
             .map(|node| node.children.len())
             .unwrap_or_default();
-        arena.append_child(parent, child)?;
+        match arena.append_child(parent, child) {
+            Ok(()) => {}
+            Err(PhaseError::CycleOrDepthLimit) => break,
+            Err(other) => return Err(other),
+        }
         let after = arena
             .get(parent)
             .map(|node| node.children.len())
@@ -224,4 +228,57 @@ fn append_child_caps_depth() -> Result<(), PhaseError> {
     );
     assert!(attached > 0, "shallow trees still attach");
     Ok(())
+}
+
+/// Every input of the text-measure function must dirty LAYOUT (T5a);
+/// a paint-only change (colour) must not.
+#[test]
+fn layout_differs_covers_every_measured_property() {
+    use crate::layout::LayoutStyle;
+    use crate::text::{FontFamily, FontWeight, TextSpan};
+
+    let base = Node {
+        text: Some("hello".to_owned()),
+        wrap: false,
+        ..Node::default()
+    };
+    let mut cases: Vec<(&str, Node)> = Vec::new();
+    let mut add = |name: &'static str, mutate: &dyn Fn(&mut Node)| {
+        let mut next = base.clone();
+        mutate(&mut next);
+        cases.push((name, next));
+    };
+    add("text", &|n: &mut Node| n.text = Some("bye".to_owned()));
+    add("font_size", &|n: &mut Node| n.font_size = 22.0);
+    add("font_weight", &|n: &mut Node| {
+        n.font_weight = FontWeight::Bold
+    });
+    add("font_family", &|n: &mut Node| {
+        n.font_family = FontFamily::Monospace;
+    });
+    add("text_spans", &|n: &mut Node| {
+        n.text_spans
+            .push(TextSpan::new(0, 2).weight(FontWeight::Bold));
+    });
+    add("wrap", &|n: &mut Node| n.wrap = true);
+    add("layout width", &|n: &mut Node| {
+        n.layout = LayoutStyle {
+            width: Some(120.0),
+            ..LayoutStyle::default()
+        };
+    });
+    add("visible", &|n: &mut Node| n.visible = false);
+    for (name, next) in &cases {
+        assert!(
+            base.layout_differs(next),
+            "changing {name} must dirty LAYOUT"
+        );
+    }
+
+    let mut painted = base.clone();
+    painted.bg_color = Some(crate::geometry::Color::rgb(255, 0, 0));
+    assert!(
+        !base.layout_differs(&painted),
+        "a paint-only colour change must not dirty LAYOUT"
+    );
 }

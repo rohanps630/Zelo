@@ -192,7 +192,11 @@ pub fn button_auto(
         .hover_bg(hover)
         .hover_fg(live_fg)
         .hover_border_width(theme.border_thick)
-        .hover_border_color(ring)
+        .hover_border_color(if matches!(variant, ButtonVariant::Primary) {
+            ring
+        } else {
+            theme.border_strong
+        })
         .active_bg(active)
         .active_fg(live_fg)
         .active_border_width(theme.border_thick)
@@ -387,7 +391,7 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
 /// Switch: `thumb` is the 0..=1 spring position of the knob on a 42x24 pill.
 #[must_use]
 pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: InteractionState) -> El {
-    let position = thumb.clamp(0.0, 1.0);
+    let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
     let track = if !state.is_enabled() {
         theme.surface_active
     } else if on {
@@ -443,7 +447,7 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 /// the control for assistive technology and for the app's own `state_of(..)`.
 #[must_use]
 pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: InteractionState) -> El {
-    let value = value.clamp(0.0, 1.0);
+    let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);
     let thumb_left = (inner * value).clamp(0.0, inner);
     let fill = if !state.is_enabled() {

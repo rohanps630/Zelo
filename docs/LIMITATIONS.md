@@ -1,0 +1,96 @@
+# Known Limitations
+
+What Zelo does not (yet) do, honestly. Every row here is either a
+deliberate product decision, a deferred item with a reason, or a
+measured non-issue. Fixes land with regression tests; this file is
+updated in the same change.
+
+## Platform support matrix
+
+| Surface | Status |
+|---|---|
+| macOS native window (CPU `run` and GPU `run_gpu`) | Developed and tested locally (Apple M4 / Metal). GPU parity tests require an adapter there. |
+| Linux / Windows native | CI builds and softbuffer paths only; not driven end-to-end by the maintainers. Menu bar is macOS-only (built but not attached elsewhere). |
+| Web (`zelo-web`, wasm32 Canvas 2D) | Experimental. Compile-checked in CI (native + wasm32); browser behaviour not exercised in CI. Keyboard/IME listeners are canvas-scoped and `WebHandle::unmount`/drop removes listeners and disconnects the resize observer, but no browser run has verified the focus/composition paths yet. |
+| GPU backend (`zelo-gpu`) | Optional facade feature. Parity exercised on Metal only; Linux/Windows runners skip without an adapter. |
+| Native IME / dead keys / AltGr | Text-commit policy is pureLogic-tested (`input_map::should_commit_text`); native composition itself was not exercised during development — manual checks: Option+e e on macOS, AltGr+Q on a German Windows layout. |
+| Screen readers | AccessKit trees are unit-tested; no screen-reader session was driven. Device/surface loss is **reported, not recovered** (uncaptured errors and device-lost callbacks surface as frame errors; the app does not recreate the device). |
+| Window close/resize/monitor change, menu bar | Close veto and pointer-leave are implemented and headless-tested; native window behaviour itself is not exercised in CI. |
+
+## Capability limits
+
+- **Text:** bundled-font builds ship Regular-only faces (Inter + Plex Mono), so
+  weights beyond Regular rely on system fonts and bold metrics cannot be
+  observed in the harness. No colour emoji or bitmap glyphs (`sbix`/`CBDT`/`COLR`
+  draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic fonts are bundled —
+  non-Latin text falls back to platform fonts in default native builds and is
+  missing in bundled-font (harness/catalog/web) builds. No OpenType feature
+  settings. Italic is deferred: no italic face is bundled and the glyph
+  path has no skew transform, so italic would need either a face or a
+  skew-capable rasterizer (decided against adding binary assets here).
+  Per-node line height, letter spacing, and single-line ellipsis
+  (`text_overflow`) are supported in measure and paint (T33).
+- **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
+  `align_content` are supported (T32). Borders are paint-only by decision:
+  border width never affects layout (focus rings swap inside the box; use
+  padding to reserve space). Scrolling a container whose children are
+  re-laid out per scroll step is a layout pass per step (measured: ~0.6 ms
+  at 1,000 rows, ~19 ms at 10,000 unvirtualized rows, release) —
+  `VirtualList` bounds mounted children and is the intended answer for
+  long lists.
+- **Clips:** nested rounded clips compose by minimum coverage over the
+  two innermost rounded boxes on both backends; deeper nesting uses the
+  two innermost (title T37a rule).
+- **Identity:** unkeyed children inherit positional identity (documented):
+  inserting/removing unkeyed siblings shifts focus/state by slot. Key dynamic
+  lists. Duplicate sibling keys are reported and deterministically re-keyed.
+- **View purity:** `view()` must be pure; debug builds report arena mutation
+  through `Cx` during `view`. `Cx::arena`/`Cx::keymap` remain mutable in
+  event handlers (legitimate), but mutating during `view` corrupts the plan
+  being built.
+- **Overlays:** `OverlayHost` is stack/focus bookkeeping. Content mounted with
+  `mount_into` lives outside reconcile and is removed by the next rebuild —
+  persistent overlays keep their content in the view plan (the catalog
+  pattern). Popovers use the non-trapping `Popover` role; the pure placement
+  helper (`place_overlay`) exists, but popover/tooltip widgets still position
+  relative to their anchor only (they receive no viewport).
+- **Opacity:** group opacity applies per drawn element, not as a composited
+  group: overlapping children inside an `opacity` subtree each blend at the
+  group alpha (double-blend). Avoid fading overlapping content; offscreen
+  group layers are deliberately not built.
+- **GPU text masks:** selection/caret remain part of the text-mask key (a
+  caret blink re-rasterizes that run's mask); run colour is a draw-time tint
+  and does not. Selection geometry sharing needs a TextEngine
+  selection-geometry API. AccessKit `SetTextSelection` is not advertised:
+  selections address TextRun children with character lengths, which the tree
+  does not publish yet.
+- **Catalog field routing:** the catalog identifies its fields by their
+  (unique-by-construction) labels; the reusable pattern for apps is key-based
+  (`focused_key` + `edit_text`). Two same-label fields in a user app **must**
+  use keys — label routing conflates them.
+- **VirtualList precision:** offsets are `f32`; past ~16.7M px (~840k rows at
+  20px) integer precision degrades.
+- **Dialogs block the UI thread** (synchronous `rfd` file dialogs); async
+  dialogs are deferred. Clipboard init failures retry after a 1 s
+  cooldown (T37f) instead of latching permanently.
+- **Wrapped-line Up/Down:** the kit exposes measured visual-line movement
+  (`TextEdit::move_line_by_with`) taking an engine measure + wrap width,
+  but the facade does not yet supply either (no field width on `Cx`), so
+  `Cx::edit_text` ArrowUp/Down still move by logical line with a
+  character column. Caret/selection *painting* is alignment- and
+  bidi-correct via parley cursor/selection geometry (T35b).
+- **Timers/tasks:** there is no task-spawn runtime by design. `Cx::after`
+  returns a `TimerId` for cancellation; stale worker results are suppressed
+  with the documented token recipe (tag each request, compare in
+  `on_message`). Drops at the 1024 caps are reported via `last_error`.
+- **Reduced motion** has no OS query (winit exposes none on desktop);
+  `Cx::set_reduced_motion` is the documented switch. The initial OS
+  theme, by contrast, is delivered once at startup (T34c).
+- **Touch:** only the first active touch drives the pointer; additional
+  simultaneous touches are ignored. Back/Forward mouse buttons, multi-char
+  `Character` keys beyond the first char, and the fixed 24px wheel line are
+  documented platform-surface limits.
+- **Performance claims:** README perf numbers are measured locally on an
+  Apple M4; release perf budgets now run in CI on one macOS runner, but
+  "0% idle CPU" describes the sleep-until-deadline event loop design, not a
+  guarantee on every platform.

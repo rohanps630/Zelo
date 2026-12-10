@@ -20,7 +20,7 @@
  "crates": {
   "zelo-core": {
    "path": "crates/zelo-core",
-   "role": "Retained arena, NodeKey identity, DirtyFlags, FramePhase, springs, reactivity, incremental layout, semantic roles and accessibility state, shared hit-test/focus helpers, TextMeasure/TextHitTest seams",
+   "role": "Retained arena, NodeKey identity, DirtyFlags, FramePhase, springs, incremental layout, semantic roles and accessibility state, shared hit-test/focus helpers, TextMeasure/TextHitTest seams",
    "allowed_internal": [],
    "forbidden_deps": [
     "winit",

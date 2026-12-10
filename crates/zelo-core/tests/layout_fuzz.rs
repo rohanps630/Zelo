@@ -3,7 +3,7 @@
 //! A seeded xorshift64\* PRNG builds nested rows, columns, and grids with
 //! wrapping, absolute positive/negative insets, hidden and visible overflow,
 //! unmounts, and restyles. Every combination must produce finite bounds, keep
-//! the phase lock intact, and leak no subscription.
+//! the phase lock intact, and accumulate no stale nodes.
 
 use zelo_core::{
     AlignItems, AlignSelf, Arena, Display, Edges, FlexDirection, FlexWrap, FramePhase,

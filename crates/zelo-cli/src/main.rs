@@ -8,8 +8,6 @@ use clap::{Parser, Subcommand};
 use zelo::app::{App, AppEvent, Cx, Runtime, Update};
 use zelo::catalog::{Catalog, PageId};
 use zelo::kit::{El, Theme, VirtualList, col, text};
-use zelo::paint;
-use zelo::platform::PlatformApp;
 use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, check_invariants};
 
@@ -252,7 +250,7 @@ fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> 
         let mut agent = Agent::new(Runtime::new(Catalog::with_page(page, true), size), dpr);
         // Mount, one height-convergence rebuild, then two clean frames.
         agent.wait_until_quiescent(SETTLE_FRAMES + 2)?;
-        agent.click_label(trigger)?;
+        agent.click_label_nth(trigger, 0)?;
         violations +=
             check_invariants(agent.arena(), Rect::new(0.0, 0.0, 320.0, SWEEP_HEIGHT)).len();
     }
@@ -260,69 +258,93 @@ fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> 
 }
 
 fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
-    let mut frames = 0u64;
-    let mut violations_total = 0usize;
-    // Frame-pipeline errors (layout/render/flush) recorded by the runtime
-    // must fail the sweep, not scroll past as a green check.
-    let mut frame_errors = 0usize;
-    let mut first_frame_error: Option<String> = None;
+    // One sweep item per (theme, dpr, width, page); the shared harness
+    // sweep owns settle frames, invariant checks, and frame-error
+    // accounting (T31b) — the CLI only adds catalog specifics (PNGs,
+    // narrow-overlay probes) around it.
+    struct CheckItem {
+        page: PageId,
+        dark: bool,
+        theme_name: &'static str,
+        width: f32,
+        dpr: f32,
+    }
+    let mut items: Vec<CheckItem> = Vec::new();
+    for (theme_name, dark) in [("dark", true), ("light", false)] {
+        for &dpr in dprs {
+            for &width in &WIDTHS {
+                for page in PageId::ALL {
+                    items.push(CheckItem {
+                        page,
+                        dark,
+                        theme_name,
+                        width,
+                        dpr,
+                    });
+                }
+            }
+        }
+    }
+
+    let report = zelo_harness::sweep_items(
+        &items,
+        |item| {
+            let size = Size::new(item.width, SWEEP_HEIGHT);
+            Agent::new(
+                Runtime::new(Catalog::with_page(item.page, item.dark), size),
+                item.dpr,
+            )
+        },
+        |item| zelo_harness::ViewportSpec {
+            name: item.page.title(),
+            size: Size::new(item.width, SWEEP_HEIGHT),
+            scale_factor: item.dpr,
+        },
+        SETTLE_FRAMES,
+    )?;
+
+    let mut violations_total = report.violations;
+    let frame_errors = report.frame_errors;
+    let first_frame_error = report.first_frame_error.clone();
     let mut pngs: Vec<String> = Vec::new();
     let mut details = Vec::new();
 
+    for (item, result) in items.iter().zip(report.results.iter()) {
+        let access = result.access.unwrap_or_default();
+        details.push(serde_json::json!({
+            "theme": item.theme_name,
+            "page": item.page.title(),
+            "width": item.width,
+            "dpr": item.dpr,
+            "nodes": result.nodes,
+            "violations": result.violations,
+            "access_nodes": access.nodes,
+            "access_toggled": access.toggled,
+            "access_numeric": access.numeric,
+            "access_expanded": access.expanded,
+            "access_disabled": access.disabled,
+        }));
+    }
+
     for (theme_name, dark) in [("dark", true), ("light", false)] {
         for &dpr in dprs {
-            for width in WIDTHS {
-                let size = Size::new(width, SWEEP_HEIGHT);
-                let viewport = Rect::new(0.0, 0.0, width, SWEEP_HEIGHT);
-                for page in PageId::ALL {
-                    let mut agent =
-                        Agent::new(Runtime::new(Catalog::with_page(page, dark), size), dpr);
+            violations_total += probe_narrow_overlays(dpr)?;
+            if let Some(dir) = png_dir {
+                for &width in &WIDTHS {
+                    let size = Size::new(width, SWEEP_HEIGHT);
+                    let mut agent = Agent::new(
+                        Runtime::new(Catalog::with_page(PageId::Overview, dark), size),
+                        dpr,
+                    );
                     for _ in 0..SETTLE_FRAMES {
                         let _ = agent.frame();
                     }
-                    if let Some(error) = agent.target().last_error() {
-                        frame_errors += 1;
-                        if first_frame_error.is_none() {
-                            first_frame_error = Some(format!(
-                                "{} @ {}px/{}dpr: {error}",
-                                page.title(),
-                                width,
-                                dpr
-                            ));
-                        }
-                    }
-                    frames = frames.saturating_add(u64::from(SETTLE_FRAMES));
-                    let violations = check_invariants(agent.arena(), viewport);
-                    violations_total += violations.len();
-                    let access = agent
-                        .target()
-                        .access_tree(dpr)
-                        .map(|update| paint::access::summarize(&update))
-                        .unwrap_or_default();
-
-                    if let Some(dir) = png_dir.filter(|_| page == PageId::Overview) {
-                        std::fs::create_dir_all(dir)?;
-                        let path =
-                            dir.join(format!("catalog-{theme_name}-{width:.0}px-{dpr:.1}x.png"));
-                        agent.write_png(&path)?;
-                        pngs.push(path.display().to_string());
-                    }
-                    details.push(serde_json::json!({
-                        "theme": theme_name,
-                        "page": page.title(),
-                        "width": width,
-                        "dpr": dpr,
-                        "nodes": agent.arena().len(),
-                        "violations": violations,
-                        "access_nodes": access.nodes,
-                        "access_toggled": access.toggled,
-                        "access_numeric": access.numeric,
-                        "access_expanded": access.expanded,
-                        "access_disabled": access.disabled,
-                    }));
+                    std::fs::create_dir_all(dir)?;
+                    let path = dir.join(format!("catalog-{theme_name}-{width:.0}px-{dpr:.1}x.png"));
+                    agent.write_png(&path)?;
+                    pngs.push(path.display().to_string());
                 }
             }
-            violations_total += probe_narrow_overlays(dpr)?;
         }
     }
 
@@ -332,7 +354,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         "catalog": "zelo::catalog::Catalog",
         "pages": PageId::ALL.len(),
         "widths": WIDTHS,
-        "frames": frames,
+        "frames": report.frames,
         "violations": violations_total,
         "frame_errors": frame_errors,
         "first_frame_error": first_frame_error,
@@ -353,40 +375,91 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
     }
 }
 
-fn run_doctor() {
+/// Workspace crates, as compiled into this CLI's dependency graph.
+const DOCTOR_CRATES: [&str; 10] = [
+    "zelo-core",
+    "zelo-paint",
+    "zelo-cpu",
+    "zelo-platform",
+    "zelo-harness",
+    "zelo-kit",
+    "zelo",
+    "zelo-cli",
+    "zelo-gpu",
+    "zelo-web",
+];
+
+/// Diagnostics snapshot: facts derived from the live probe, never
+/// literals (T31c). A failed probe must fail the command.
+#[derive(Debug, Clone, PartialEq)]
+struct DoctorReport {
+    version: &'static str,
+    crates: &'static [&'static str],
+    probe_ok: bool,
+    nodes: usize,
+    semantic_nodes: usize,
+    access_nodes: usize,
+    access_toggled: usize,
+    access_numeric: usize,
+    access_expanded: usize,
+    access_disabled: usize,
+}
+
+fn doctor_report() -> DoctorReport {
     let mut agent = Agent::new(Runtime::new(Catalog::new(), PROBE_VIEWPORT), 2.0);
-    let mounted = agent.wait_until_quiescent(8).is_ok();
-    let widgets = agent
+    let probe_ok = agent.wait_until_quiescent(8).is_ok();
+    let semantic_nodes = agent
         .arena()
         .iter()
         .filter(|(_, node)| node.focusable || node.role == SemanticRole::Text)
         .count();
-    let access = agent
-        .target()
-        .access_tree(2.0)
-        .map(|update| paint::access::summarize(&update))
-        .unwrap_or_default();
+    let access = agent.target().access_summary().unwrap_or_default();
+    DoctorReport {
+        version: env!("CARGO_PKG_VERSION"),
+        crates: &DOCTOR_CRATES,
+        probe_ok,
+        nodes: agent.arena().len(),
+        semantic_nodes,
+        access_nodes: access.nodes,
+        access_toggled: access.toggled,
+        access_numeric: access.numeric,
+        access_expanded: access.expanded,
+        access_disabled: access.disabled,
+    }
+}
 
-    println!(
-        "zelo-cli {} (headless CPU pipeline active)",
-        env!("CARGO_PKG_VERSION")
-    );
-    println!(
-        "  crates: zelo-core zelo-paint zelo-cpu zelo-platform zelo-harness zelo-kit zelo zelo-cli"
-    );
+fn doctor_exit_ok(report: &DoctorReport) -> bool {
+    report.probe_ok
+}
+
+fn run_doctor() -> DoctorReport {
+    let report = doctor_report();
+    let pipeline = if report.probe_ok {
+        "headless CPU pipeline active"
+    } else {
+        "headless CPU pipeline FAILED to mount"
+    };
+    println!("zelo-cli {} ({pipeline})", report.version);
+    println!("  crates: {}", report.crates.join(" "));
     println!("  layout: taffy 0.16 (flexbox + grid)  text: parley 0.9 / skrifa 0.49 / zeno 0.3");
     println!("  accessibility: accesskit 0.25  clipboard: arboard  dialogs: rfd");
     println!("  sweep: zelo::catalog::Catalog at {WIDTHS:?} px x 1.0/1.5/2.0 dpr x dark+light");
+    println!("  gpu: optional facade feature (probe with zelo::gpu::GpuRenderer::probe_adapter)");
     println!(
         "  widget probe: {} ({} nodes, {} semantic)",
-        if mounted { "ok" } else { "fail" },
-        agent.arena().len(),
-        widgets
+        if report.probe_ok { "ok" } else { "fail" },
+        report.nodes,
+        report.semantic_nodes
     );
     println!(
         "  accesskit tree: {} nodes, {} toggled, {} numeric, {} expanded, {} disabled",
-        access.nodes, access.toggled, access.numeric, access.expanded, access.disabled
+        report.access_nodes,
+        report.access_toggled,
+        report.access_numeric,
+        report.access_expanded,
+        report.access_disabled
     );
+    report
 }
 
 fn main() -> ExitCode {
@@ -400,8 +473,12 @@ fn main() -> ExitCode {
             }
         },
         Command::Doctor => {
-            run_doctor();
-            ExitCode::SUCCESS
+            let report = run_doctor();
+            if doctor_exit_ok(&report) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
         }
         Command::Bench { dpr, json } => match run_bench(dpr, json) {
             Ok(()) => ExitCode::SUCCESS,
@@ -410,5 +487,34 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(probe_ok: bool) -> DoctorReport {
+        DoctorReport {
+            version: "test",
+            crates: &[],
+            probe_ok,
+            nodes: 0,
+            semantic_nodes: 0,
+            access_nodes: 0,
+            access_toggled: 0,
+            access_numeric: 0,
+            access_expanded: 0,
+            access_disabled: 0,
+        }
+    }
+
+    #[test]
+    fn failing_probe_fails_the_doctor_command() {
+        assert!(doctor_exit_ok(&report(true)));
+        assert!(
+            !doctor_exit_ok(&report(false)),
+            "failed probe must exit non-zero"
+        );
     }
 }

@@ -1,6 +1,10 @@
 //! Prelude completeness guard: every name the facade advertises must
 //! resolve through `zelo::prelude` (widget suite included), so the
 //! "most-used widgets missing from the prelude" regression cannot recur.
+//!
+//! This is intentionally a compile-time test (T31j): the `let _ =`
+//! bindings exist only to force name resolution; runtime behaviour is
+//! covered by the widget journeys.
 
 use zelo::prelude::*;
 

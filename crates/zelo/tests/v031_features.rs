@@ -104,7 +104,7 @@ fn declarative_action_routes_activation_to_on_action() -> Result<(), Box<dyn std
     agent.wait_until_quiescent(8)?;
 
     // A node declaring .action() routes to on_action ONLY (no Activate).
-    agent.click_label("Save")?;
+    agent.click_label_nth("Save", 0)?;
     assert_eq!(agent.target().app().actions, 1);
     assert_eq!(
         agent.target().app().activations,
@@ -113,12 +113,12 @@ fn declarative_action_routes_activation_to_on_action() -> Result<(), Box<dyn std
     );
 
     // A plain button raises Activate only.
-    agent.click_label("Plain")?;
+    agent.click_label_nth("Plain", 0)?;
     assert_eq!(agent.target().app().actions, 1);
     assert_eq!(agent.target().app().activations, 1);
 
     // A disabled action node never fires either path.
-    agent.click_label("Blocked")?;
+    agent.click_label_nth("Blocked", 0)?;
     assert_eq!(agent.target().app().actions, 1);
     assert_eq!(agent.target().app().activations, 1);
 

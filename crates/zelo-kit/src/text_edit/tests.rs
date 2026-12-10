@@ -89,15 +89,16 @@ fn selection_copy_cut_paste_and_undo_redo() {
 }
 
 #[test]
-fn single_line_drops_newlines_and_placeholder_shows() {
+fn single_line_newlines_become_spaces_and_placeholder_shows() {
     let mut edit = TextEdit::single_line().with_placeholder("Search…");
     assert!(edit.is_placeholder());
     assert_eq!(edit.display_text(), "Search…");
 
     edit.insert("two\nlines\r");
-    assert_eq!(edit.text(), "twolines");
+    // T27c: each newline sequence becomes one space (never glued words).
+    assert_eq!(edit.text(), "two lines ");
     assert!(!edit.is_placeholder());
-    assert_eq!(edit.display_text(), "twolines");
+    assert_eq!(edit.display_text(), "two lines ");
 
     let mut area = TextEdit::multiline();
     area.insert("a\nb");

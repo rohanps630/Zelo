@@ -1,0 +1,277 @@
+//! Multi-frame GPU tests: one renderer across changing scenes must never
+//! panic (readback unmap) and never draw a stale texture (stable bind-group
+//! identity). Skips without an adapter, like the parity tests in `tests.rs`.
+
+use super::*;
+use zelo_core::{Color, Point, Rect};
+use zelo_cpu::{CpuRenderer, RenderBackend as _};
+use zelo_paint::{PaintArena, Renderer as _, TextRunSpec};
+
+fn text_scene<'a>(arena: &'a mut PaintArena, label: &str) -> PaintList<'a> {
+    let mut list = arena.begin_frame(1.0);
+    list.push_rounded_rect(
+        Rect::new(10.0, 10.0, 180.0, 120.0),
+        0.0,
+        Color::WHITE,
+        0.0,
+        Color::TRANSPARENT,
+    );
+    list.push_text_run(
+        TextRunSpec::new(Point::new(20.0, 20.0), label, 24.0, Color::BLACK)
+            .frame(zelo_core::Size::new(160.0, 40.0)),
+    );
+    list.push_text_run(
+        TextRunSpec::new(Point::new(20.0, 70.0), "second run", 16.0, Color::BLACK)
+            .frame(zelo_core::Size::new(160.0, 30.0)),
+    );
+    list
+}
+
+fn tint_scene<'a>(arena: &'a mut PaintArena, color: Color) -> PaintList<'a> {
+    let mut list = arena.begin_frame(1.0);
+    list.push_text_run(
+        TextRunSpec::new(Point::new(20.0, 20.0), "tint me", 24.0, color)
+            .frame(zelo_core::Size::new(160.0, 40.0)),
+    );
+    list
+}
+
+fn wide_scene<'a>(arena: &'a mut PaintArena) -> PaintList<'a> {
+    let mut list = arena.begin_frame(1.0);
+    list.push_rounded_rect(
+        Rect::new(0.0, 0.0, 200.0, 140.0),
+        0.0,
+        Color::WHITE,
+        0.0,
+        Color::TRANSPARENT,
+    );
+    list.push_text_run(
+        TextRunSpec::new(
+            Point::new(5.0, 10.0),
+            "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+            16.0,
+            Color::BLACK,
+        )
+        .frame(zelo_core::Size::new(60.0, 24.0))
+        .wrap(false),
+    );
+    list
+}
+
+fn differing_px(gpu: &SurfaceBuffer, cpu: &SurfaceBuffer, tol: u8) -> usize {
+    gpu.pixels()
+        .chunks(4)
+        .zip(cpu.pixels().chunks(4))
+        .filter(|(a, b)| {
+            a.iter()
+                .zip(b.iter())
+                .take(3)
+                .any(|(x, y)| x.abs_diff(*y) > tol)
+        })
+        .count()
+}
+
+#[test]
+fn three_frames_render_without_panic_and_match_cpu() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let mut cpu = CpuRenderer::new(200, 140);
+    let mut arena = PaintArena::new();
+    for label in ["AAAA", "BBBB", "BBBB"] {
+        {
+            let list = text_scene(&mut arena, label);
+            assert_eq!(
+                gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+                Ok(()),
+                "gpu frame for {label} must not panic or error"
+            );
+        }
+        {
+            let list = text_scene(&mut arena, label);
+            assert_eq!(
+                cpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+                Ok(())
+            );
+        }
+        let d = differing_px(gpu.surface(), cpu.surface(), 40);
+        assert!(d <= 300, "frame {label}: {d} px differ from CPU");
+    }
+}
+
+#[test]
+fn render_after_mask_cache_eviction_matches_cpu() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    // Force the mask cache past its entry cap so eviction runs and drops
+    // the evicted textures' bind groups with them.
+    let tiny = [255_u8; 4 * 4 * 4];
+    for key in 0..(MAX_CACHED_TEXTURES as u64 + 16) {
+        let _ = gpu.mask_texture(key.wrapping_mul(0x9E37_79B9_7F4A_7C15), &tiny, 4, 4);
+    }
+    let mut cpu = CpuRenderer::new(200, 140);
+    let mut arena = PaintArena::new();
+    {
+        let list = text_scene(&mut arena, "after eviction");
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    {
+        let list = text_scene(&mut arena, "after eviction");
+        assert_eq!(
+            cpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let d = differing_px(gpu.surface(), cpu.surface(), 40);
+    assert!(d <= 300, "post-eviction frame: {d} px differ from CPU");
+}
+
+#[test]
+fn direct_present_renderer_allocates_no_mirror_until_needed() {
+    let shared = std::sync::Arc::new(crate::SharedGpu::new());
+    let mut gpu = GpuRenderer::with_shared(shared, 320, 200);
+    assert_eq!(
+        gpu.mirror_allocated_bytes(),
+        4,
+        "direct-present construction must not allocate a full-size mirror"
+    );
+    gpu.resize_surface(320, 200);
+    assert_eq!(
+        gpu.mirror_allocated_bytes(),
+        4,
+        "direct-present resize keeps the mirror unallocated"
+    );
+    // Headless construction allocates on first resize (the frame path).
+    if let Some(mut headless) = GpuRenderer::try_new(320, 200) {
+        headless.resize_surface(320, 200);
+        assert_eq!(headless.mirror_allocated_bytes(), 320 * 200 * 4);
+    }
+}
+
+#[test]
+fn shader_module_is_created_once_for_all_formats() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let Some(device) = gpu.device.as_mut() else {
+        return;
+    };
+    let _a = device.pipelines_for(wgpu::TextureFormat::Rgba8Unorm);
+    let _b = device.pipelines_for(wgpu::TextureFormat::Bgra8UnormSrgb);
+    assert_eq!(
+        device.shader_modules_created, 1,
+        "both format pipeline pairs must share one shader module"
+    );
+}
+
+#[test]
+fn first_frame_vs_steady_frame_cost_is_measured() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    let start = std::time::Instant::now();
+    {
+        let list = text_scene(&mut arena, "first frame");
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let first_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        let list = text_scene(&mut arena, "first frame");
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let steady_ms = start.elapsed().as_secs_f64() * 100.0;
+    eprintln!("GPU first frame {first_ms:.2} ms vs steady {steady_ms:.2} ms/frame");
+}
+
+#[test]
+fn colour_change_does_not_rasterize_a_new_mask() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    {
+        let list = tint_scene(&mut arena, Color::BLACK);
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let (_, misses_after_black, _) = gpu.texture_cache_stats();
+    assert!(misses_after_black > 0);
+    {
+        let list = tint_scene(&mut arena, Color::rgb(200, 30, 30));
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let (_, misses_after_red, _) = gpu.texture_cache_stats();
+    assert_eq!(
+        misses_after_red, misses_after_black,
+        "colour is a draw-time tint: changing it must not miss the mask cache"
+    );
+    // And the tinted frame matches a CPU render of the red text.
+    let mut cpu = CpuRenderer::new(200, 140);
+    {
+        let list = tint_scene(&mut arena, Color::rgb(200, 30, 30));
+        assert_eq!(
+            cpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let d = differing_px(gpu.surface(), cpu.surface(), 40);
+    assert!(d <= 300, "tinted frame differs from CPU by {d} px");
+}
+
+#[test]
+fn unwrapped_run_wider_than_frame_matches_cpu() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    let mut cpu = CpuRenderer::new(200, 140);
+    {
+        let list = wide_scene(&mut arena);
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    {
+        let list = wide_scene(&mut arena);
+        assert_eq!(
+            cpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    // Ink past the 60px frame must exist on both backends.
+    let ink_right = |s: &SurfaceBuffer| {
+        let mut max_x = 0_u32;
+        for y in 0..s.height() {
+            for x in 0..s.width() {
+                if s.pixel_at(x, y).is_some_and(|p| p.r < 128) {
+                    max_x = max_x.max(x);
+                }
+            }
+        }
+        max_x
+    };
+    let (gi, ci) = (ink_right(gpu.surface()), ink_right(cpu.surface()));
+    assert!(ci > 100, "cpu fixture must overflow its frame (right={ci})");
+    assert!(
+        gi.abs_diff(ci) <= 4,
+        "gpu ink right edge {gi} vs cpu {ci}: unwrapped overflow clipped"
+    );
+}

@@ -215,7 +215,7 @@ fn the_web_event_entry_routes_keymap_chords() -> Result<(), Box<dyn std::error::
 fn the_sidebar_filter_still_filters_the_page_list() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = catalog(1.0);
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Filter components…")?;
+    agent.click_label_nth("Filter components…", 0)?;
     agent.type_text("slid")?;
     assert_eq!(agent.target().app().filter_query(), "slid");
     assert!(has_control(&agent, "Slider"), "the match stays listed");
@@ -267,7 +267,7 @@ fn the_overview_grid_jumps_straight_to_a_page() -> Result<(), Box<dyn std::error
             ));
             agent.scroll(0.0, 320.0)?;
         }
-        agent.click_label(chip)?;
+        agent.click_label_nth(chip, 0)?;
         assert_eq!(opened_page(&agent), page, "{chip} opens its page");
         assert_clean(&agent, chip);
         agent.target_mut().app_mut().open_page(PageId::Overview);
@@ -283,7 +283,7 @@ fn the_overview_settings_sample_validates_and_focuses_errors()
     let mut agent = at_page(PageId::Overview, true, Size::new(1280.0, 900.0), 1.0);
     agent.wait_until_quiescent(8)?;
     // Empty submit: both fields invalid, focus lands on the first.
-    agent.click_label("Save settings")?;
+    agent.click_label_nth("Save settings", 0)?;
     assert_eq!(focused_label(&agent).as_deref(), Some("Full name"));
     let name_invalid = agent.arena().iter().any(|(_, node)| {
         node.visible && node.label.as_deref() == Some("Full name") && node.invalid
@@ -291,9 +291,9 @@ fn the_overview_settings_sample_validates_and_focuses_errors()
     assert!(name_invalid, "empty name is invalid after submit");
     // Fix the name, leave a bad email: focus moves to Email.
     agent.type_text("Ada Lovelace")?;
-    agent.click_label("Email")?;
+    agent.click_label_nth("Email", 0)?;
     agent.type_text("not-an-email")?;
-    agent.click_label("Save settings")?;
+    agent.click_label_nth("Save settings", 0)?;
     assert_eq!(focused_label(&agent).as_deref(), Some("Email"));
     let email_invalid = agent
         .arena()
@@ -303,7 +303,7 @@ fn the_overview_settings_sample_validates_and_focuses_errors()
     // Fix the email: saved toast.
     agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
     agent.type_text("ada@example.com")?;
-    agent.click_label("Save settings")?;
+    agent.click_label_nth("Save settings", 0)?;
     assert!(
         agent.arena().iter().any(|(_, node)| node.visible
             && node
@@ -321,7 +321,7 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
     let mut agent = at_page(PageId::Button, true, Size::new(1280.0, 800.0), 1.0);
     agent.wait_until_quiescent(8)?;
     // Variant chip: snippet follows, clicks counted.
-    agent.click_label("Secondary")?;
+    agent.click_label_nth("Secondary", 0)?;
     assert_eq!(agent.target().app().clicks(), 1);
     let snippet_secondary = agent.arena().iter().any(|(_, node)| {
         node.label
@@ -330,11 +330,11 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
     });
     assert!(snippet_secondary, "code panel follows the variant prop");
     // Preview activation counts too.
-    agent.click_label("Save changes")?;
+    agent.click_label_nth("Save changes", 0)?;
     assert_eq!(agent.target().app().clicks(), 2);
     // Disabled prop reaches the preview's semantic state, and the panel
     // reports it.
-    agent.click_label("Disabled preview")?;
+    agent.click_label_nth("Disabled preview", 0)?;
     let preview_disabled = agent
         .arena()
         .iter()
@@ -346,9 +346,9 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
         .iter()
         .any(|(_, node)| node.label.as_deref() == Some("disabled") && node.visible);
     assert!(a11y_disabled, "a11y panel reports the disabled state");
-    agent.click_label("Disabled preview")?;
+    agent.click_label_nth("Disabled preview", 0)?;
     // Label prop: typing rewrites the preview label and the snippet.
-    agent.click_label("Button text…")?;
+    agent.click_label_nth("Button text…", 0)?;
     agent.press_key_with(Key::Character('a'), Modifiers::primary())?;
     agent.type_text("Fetch")?;
     assert!(
@@ -363,7 +363,7 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
         "label prop rewrites preview and snippet"
     );
     // Copy: the confirmation toast names the native clipboard.
-    agent.click_label("Copy code")?;
+    agent.click_label_nth("Copy code", 0)?;
     assert!(
         agent.arena().iter().any(|(_, node)| node.visible
             && node
@@ -386,7 +386,7 @@ fn back_and_forward_walk_page_history() -> Result<(), Box<dyn std::error::Error>
     assert_eq!(opened_page(&agent), PageId::Button, "Primary+[ goes back");
     agent.press_key_with(Key::Character(']'), Modifiers::primary())?;
     assert_eq!(opened_page(&agent), PageId::Table, "Primary+] goes forward");
-    agent.click_label("Back")?;
+    agent.click_label_nth("Back", 0)?;
     assert_eq!(opened_page(&agent), PageId::Button, "Back button goes back");
     assert_clean(&agent, "history journey");
     Ok(())

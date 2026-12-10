@@ -1,19 +1,24 @@
 //! Caret and selection highlighting positioned by the shared Parley layout.
 
-use zelo_core::{Color, FontWeight};
+use zelo_core::{Color, Point, Rect};
 
 use super::{TextDraw, TextEngine};
 use crate::{DrawContext, SurfaceBuffer};
 
 impl TextEngine {
     /// Fills a selection highlight (`start < end`) or exact Parley-positioned caret (`start == end`).
+    ///
+    /// Geometry comes from parley `Cursor`/`Selection` (T35b): visual
+    /// (bidi-correct, alignment-aware) positions in layout space, offset
+    /// by the run's painted origin (`origin` is physical px and includes the unwrapped
+    /// alignment offset; wrapped alignment is baked into the layout).
     pub(super) fn fill_selection(
         &mut self,
         surface: &mut SurfaceBuffer,
         draw: &TextDraw<'_>,
         layout: &parley::Layout<[u8; 4]>,
         range: (usize, usize),
-        origin_y: f64,
+        origin: Point,
         ctx: DrawContext,
     ) {
         let scale = ctx.scale.max(1.0);
@@ -26,16 +31,18 @@ impl TextEngine {
         }
 
         if start == end {
-            let caret_color = if draw.color.relative_luminance() > 0.3 {
-                Color::rgb(110, 168, 254)
-            } else {
-                Color::rgb(26, 86, 210)
-            };
+            let caret_color = draw.caret_color.unwrap_or_else(|| {
+                if draw.color.relative_luminance() > 0.3 {
+                    Color::rgb(110, 168, 254)
+                } else {
+                    Color::rgb(26, 86, 210)
+                }
+            });
             let caret_w = (2.0 * scale).round().max(1.0) as i64;
             if draw.text.is_empty() {
-                let top = origin_y;
+                let top = f64::from(origin.y);
                 let height = f64::from((draw.font_size * 1.32) * scale);
-                let x0 = (f64::from(draw.origin.x) * f64::from(scale)).round() as i64;
+                let x0 = f64::from(origin.x).round() as i64;
                 let x1 = x0 + caret_w;
                 let y0 = top.round() as i64;
                 let y1 = (top + height).round() as i64;
@@ -51,43 +58,13 @@ impl TextEngine {
                 }
                 return;
             }
-            let mut target_line = None;
-            for line in layout.lines() {
-                let line_range = line.text_range();
-                let line_end = line_range.end;
-                if start >= line_range.start && start <= line_end {
-                    target_line = Some((line_range, *line.metrics()));
-                    if start < line_end {
-                        break;
-                    }
-                }
-            }
-            let Some((line_range, metrics)) = target_line else {
-                return;
-            };
-            let line_slice = &draw.text[line_range.start..line_range.end];
-            let trailing_newline = start == line_range.end && line_slice.ends_with('\n');
-            let rel = start.saturating_sub(line_range.start);
-            let prefix = if trailing_newline {
-                0.0
-            } else {
-                self.measure_prefix(
-                    line_slice,
-                    rel,
-                    draw.font_size,
-                    draw.weight,
-                    draw.family,
-                    scale,
-                )
-            };
-            let height = f64::from(metrics.line_height.max(metrics.ascent + metrics.descent));
-            let top = origin_y
-                + f64::from(metrics.baseline - metrics.ascent)
-                + if trailing_newline { height } else { 0.0 };
-            let x0 = (f64::from(draw.origin.x) * f64::from(scale) + prefix).round() as i64;
-            let x1 = x0 + caret_w;
-            let y0 = top.round() as i64;
-            let y1 = (top + height).round() as i64;
+            let cursor =
+                parley::Cursor::from_byte_index(layout, start, parley::Affinity::Downstream);
+            let rect = cursor.geometry(layout, caret_w as f32);
+            let x0 = (f64::from(origin.x) + rect.x0).round() as i64;
+            let x1 = ((f64::from(origin.x) + rect.x1).round() as i64).max(x0 + 1);
+            let y0 = (f64::from(origin.y) + rect.y0).round() as i64;
+            let y1 = (f64::from(origin.y) + rect.y1).round() as i64;
             for py in y0.max(i64::from(ctx.clip[1]))..y1.min(i64::from(ctx.clip[3])) {
                 for px in x0.max(i64::from(ctx.clip[0]))..x1.min(i64::from(ctx.clip[2])) {
                     surface.blend_pixel(
@@ -101,70 +78,70 @@ impl TextEngine {
             return;
         }
 
-        let color = Color::rgba(110, 168, 254, 140);
-        for line in layout.lines() {
-            let line_range = line.text_range();
-            let line_start = start.max(line_range.start);
-            let line_end = end.min(line_range.end);
-            if line_start >= line_end {
-                continue;
-            }
-            let line_slice = &draw.text[line_range.start..line_range.end];
-            let prefix_start = self.measure_prefix(
-                line_slice,
-                line_start - line_range.start,
-                draw.font_size,
-                draw.weight,
-                draw.family,
-                scale,
-            );
-            let prefix_end = self.measure_prefix(
-                line_slice,
-                line_end - line_range.start,
-                draw.font_size,
-                draw.weight,
-                draw.family,
-                scale,
-            );
-            let metrics = line.metrics();
-            let top = origin_y + f64::from(metrics.baseline - metrics.ascent);
-            let height = f64::from(metrics.line_height.max(metrics.ascent + metrics.descent));
-
-            let x0 = (f64::from(draw.origin.x) * f64::from(scale) + prefix_start).round() as i64;
-            let x1 = (f64::from(draw.origin.x) * f64::from(scale) + prefix_end).round() as i64;
-            let y0 = top.round() as i64;
-            let y1 = (top + height).round() as i64;
+        let color = draw
+            .selection_color
+            .unwrap_or(Color::rgba(110, 168, 254, 140));
+        let selection = parley::Selection::new(
+            parley::Cursor::from_byte_index(layout, start, parley::Affinity::Downstream),
+            parley::Cursor::from_byte_index(layout, end, parley::Affinity::Upstream),
+        );
+        selection.geometry_with(layout, |rect, _line| {
+            let x0 = (f64::from(origin.x) + rect.x0).round() as i64;
+            let x1 = (f64::from(origin.x) + rect.x1).round() as i64;
+            let y0 = (f64::from(origin.y) + rect.y0).round() as i64;
+            let y1 = (f64::from(origin.y) + rect.y1).round() as i64;
             if x1 <= x0 || y1 <= y0 {
-                continue;
+                return;
             }
-
             for py in y0.max(i64::from(ctx.clip[1]))..y1.min(i64::from(ctx.clip[3])) {
                 for px in x0.max(i64::from(ctx.clip[0]))..x1.min(i64::from(ctx.clip[2])) {
                     surface.blend_pixel(
                         px as u32,
                         py as u32,
                         color,
-                        ctx.clip_coverage(px as u32, py as u32),
+                        ctx.opacity * ctx.clip_coverage(px as u32, py as u32),
                     );
                 }
             }
-        }
+        });
     }
 
-    /// Width of `text[..len]` in physical pixels, shaped with the same style.
-    pub(super) fn measure_prefix(
+    /// Real caret rect (logical px) for byte `index`, from parley
+    /// `Cursor` geometry over the shaped layout (T35b: visual/bidi-aware;
+    /// replaces the old prefix-shaping approximation, T26 -> T35b). The
+    /// request carries no alignment, so Start alignment is assumed (the
+    /// unwrapped-alignment offset lives on the paint path's origin).
+    /// `None` for empty text or an out-of-range index.
+    pub fn caret_rect_for(
         &mut self,
-        text: &str,
-        len: usize,
-        font_size: f32,
-        weight: FontWeight,
-        family: zelo_core::FontFamily,
-        scale: f32,
-    ) -> f64 {
-        if len == 0 || !text.is_char_boundary(len) {
-            return 0.0;
+        request: &zelo_core::TextHitRequest<'_>,
+        index: usize,
+    ) -> Option<Rect> {
+        let text = request.text;
+        if text.is_empty() || index > text.len() || !text.is_char_boundary(index) {
+            return None;
         }
-        let layout = self.build_layout(&text[..len], font_size, weight, family, scale, None, &[]);
-        f64::from(layout.width())
+        let scale = request.dpr.max(1.0);
+        let layout = self.build_layout(
+            text,
+            request.font_size,
+            request.weight,
+            request.family,
+            scale,
+            request.max_width,
+            &[],
+            None,
+            None,
+        );
+        let cursor = parley::Cursor::from_byte_index(&layout, index, parley::Affinity::Downstream);
+        let rect = cursor.geometry(&layout, 2.0 * scale);
+        let width = ((rect.x1 - rect.x0) as f32 / scale).max(1.0);
+        let height = ((rect.y1 - rect.y0) as f32 / scale).max(1.0);
+        Some(Rect::new(
+            request.origin.x + (rect.x0 as f32) / scale,
+            request.origin.y + (rect.y0 as f32) / scale,
+            width,
+            height,
+        ))
     }
 }

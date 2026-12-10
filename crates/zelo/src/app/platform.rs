@@ -5,7 +5,9 @@ use std::time::Instant;
 use accesskit::ActionRequest;
 
 use super::{App, AppEvent, Runtime, Update};
-use zelo_core::{Arena, KeyChord, NodeId, Rect, SemanticRole, caret_rect};
+use zelo_core::{
+    KeyChord, NodeId, Point, Rect, SemanticRole, TextHitRequest, TextHitTest, caret_rect,
+};
 use zelo_cpu::RenderBackend;
 use zelo_platform::{CursorIcon, PlatformApp, PlatformEvent, WakeCallback};
 
@@ -60,8 +62,15 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             PlatformEvent::KeyDown {
                 key,
                 modifiers,
-                repeat: _,
-            } => self.handle_key(KeyChord::with_modifiers(key, modifiers), true),
+                repeat,
+            } => {
+                let chord = KeyChord::with_modifiers(key, modifiers);
+                if repeat {
+                    self.handle_key_repeat(chord)
+                } else {
+                    self.handle_key(chord, true)
+                }
+            }
             PlatformEvent::KeyUp { key, modifiers } => {
                 self.handle_key(KeyChord::with_modifiers(key, modifiers), false)
             }
@@ -87,7 +96,22 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 let update = self.dispatch(AppEvent::FileDropped(path));
                 self.apply(update)
             }
-            PlatformEvent::CloseRequested => false,
+            PlatformEvent::PointerLeft => {
+                let update = self.dispatch(AppEvent::PointerLeft);
+                self.apply(update)
+            }
+            PlatformEvent::Shutdown => {
+                let update = self.dispatch(AppEvent::Shutdown);
+                self.apply(update)
+            }
+            PlatformEvent::CloseRequested => {
+                // Return value means ALLOW-CLOSE for this event only;
+                // the app vetoes via `cx.cancel_close()` (T22a).
+                self.close_vetoed = false;
+                let update = self.dispatch(AppEvent::CloseRequested);
+                let _ = self.apply(update);
+                return !self.close_vetoed;
+            }
         };
         handled || self.needs_redraw || self.motion.is_active()
     }
@@ -116,9 +140,32 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
         self.cursor_icon
     }
 
-    fn ime_cursor_area(&self) -> Option<Rect> {
-        let focused = self.arena().focused()?;
-        ime_area(self.arena(), focused)
+    fn ime_cursor_area(&mut self) -> Option<Rect> {
+        let focused = self.arena.focused()?;
+        // Snapshot the node's fields first: the shaping engine below is
+        // borrowed mutably from the renderer, disjoint from the arena.
+        let node = {
+            let node = self.arena.get(focused)?;
+            if node.role != SemanticRole::TextInput || node.bounds.is_empty() {
+                return None;
+            }
+            ImeNode {
+                bounds: node.bounds,
+                padding: node.layout.padding,
+                text: node.text.clone().unwrap_or_default(),
+                caret: node.selection.map_or_else(
+                    || node.text.as_ref().map_or(0, String::len),
+                    |(start, _)| start,
+                ),
+                font_size: node.font_size,
+                weight: node.font_weight,
+                family: node.font_family,
+                wrap: node.wrap,
+            }
+        };
+        let scale = self.scale_factor;
+        let engine = self.renderer.resources().text_engine_mut();
+        ime_area(&node, engine, scale)
     }
 
     fn wants_animation(&self) -> bool {
@@ -130,7 +177,10 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     fn next_timer_deadline(&self) -> Option<Instant> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Runtime::next_timer_in(self).map(|remaining| Instant::now() + remaining)
+            // Absolute deadline from the queue's single clock (T23a) —
+            // recomputing `now + remaining` here would double-count the
+            // wall time already synced into the queue.
+            Runtime::next_timer_deadline(self)
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -150,6 +200,14 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
         ))
     }
 
+    fn note_runtime_error(&mut self, message: &str) -> bool {
+        if self.last_error.is_none() {
+            self.last_error = Some(message.to_owned());
+        }
+        self.needs_redraw = true;
+        true
+    }
+
     fn on_menu_action(&mut self, action: zelo_core::ActionId) -> bool {
         let update = self.dispatch_action(action);
         self.apply(update)
@@ -162,6 +220,10 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             // so a disabled control is ignored here exactly as it is there.
             accesskit::Action::Click => self.activate_node(target),
             accesskit::Action::Focus => self.focus_access_node(target),
+            accesskit::Action::Increment => self.step_access_node(target, 1),
+            accesskit::Action::Decrement => self.step_access_node(target, -1),
+            accesskit::Action::Expand => self.expand_access_node(target, true),
+            accesskit::Action::Collapse => self.expand_access_node(target, false),
             _ => false,
         }
     }
@@ -172,21 +234,41 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
 /// The native IME anchors its candidate window here, so a CJK or emoji
 /// composition popup opens right next to the text being edited instead of in
 /// the window corner.
-fn ime_area(arena: &Arena, focused: NodeId) -> Option<Rect> {
-    let node = arena.get(focused)?;
-    if node.role != SemanticRole::TextInput || node.bounds.is_empty() {
-        return None;
-    }
-    let caret = node.selection.map_or_else(
-        || node.text.as_ref().map_or(0, String::len),
-        |(start, _)| start,
+/// Snapshot of the focused field's IME-relevant node state.
+struct ImeNode {
+    bounds: Rect,
+    padding: zelo_core::Edges,
+    text: String,
+    caret: usize,
+    font_size: f32,
+    weight: zelo_core::FontWeight,
+    family: zelo_core::FontFamily,
+    wrap: bool,
+}
+
+fn ime_area(node: &ImeNode, hit_test: &mut dyn TextHitTest, scale: f32) -> Option<Rect> {
+    // Real caret geometry from the shaping engine (T26): the origin
+    // already carries the field's horizontal scroll (the kit encodes it
+    // into the well's left padding). Falls back to the approximation
+    // only when the engine has no caret geometry for this run.
+    let origin = Point::new(
+        node.bounds.x + node.padding.left,
+        node.bounds.y + node.padding.top,
     );
-    let text = node.text.as_deref().unwrap_or("");
+    let inner_w = (node.bounds.width - node.padding.horizontal()).max(1.0);
+    let request = TextHitRequest::new(&node.text, node.font_size, origin, origin)
+        .weight(node.weight)
+        .family(node.family)
+        .max_width(node.wrap.then_some(inner_w))
+        .dpr(scale);
+    if let Some(rect) = hit_test.caret_rect_for(&request, node.caret) {
+        return Some(rect);
+    }
     Some(caret_rect(
-        text,
-        caret,
+        &node.text,
+        node.caret,
         node.bounds,
         node.font_size,
-        node.layout.padding,
+        node.padding,
     ))
 }

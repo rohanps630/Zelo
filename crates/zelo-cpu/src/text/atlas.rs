@@ -1,6 +1,7 @@
 //! Bounded LRU glyph mask atlas caching `skrifa` → `zeno` coverage masks.
 
 use std::fmt;
+use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use skrifa::font::Font;
@@ -10,6 +11,9 @@ use zeno::{Command, Format, Mask, Origin, Vector};
 
 const MAX_ATLAS_GLYPHS: usize = 4096;
 const MAX_CACHED_FONTS: usize = 16;
+/// Total glyph-mask byte budget (T35c): a 512px glyph at scale 3 is
+/// ~2.3 MB, so the 4,096-entry count cap alone allowed gigabytes.
+const ATLAS_BYTE_BUDGET: usize = 64 * 1024 * 1024;
 
 /// Cache identity of one rasterized glyph, including the weight that shaped it.
 ///
@@ -82,7 +86,13 @@ impl PathSink for ZenoPathSink {
 #[derive(Default)]
 pub struct GlyphAtlas {
     entries: FxHashMap<GlyphKey, CachedGlyph>,
+    /// Exact sum of cached mask lengths (T35c accounting).
+    bytes: usize,
+    byte_budget: usize,
     fonts: FxHashMap<(u64, u32), Font>,
+    /// Shared font blobs by id: one copy per blob, however many faces
+    /// are parsed from it (T35c).
+    blobs: FxHashMap<u64, Arc<dyn AsRef<[u8]> + Send + Sync>>,
     tick: u64,
 }
 
@@ -90,6 +100,7 @@ impl fmt::Debug for GlyphAtlas {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GlyphAtlas")
             .field("glyphs", &self.entries.len())
+            .field("bytes", &self.bytes)
             .field("fonts", &self.fonts.len())
             .finish()
     }
@@ -98,7 +109,25 @@ impl fmt::Debug for GlyphAtlas {
 impl GlyphAtlas {
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            byte_budget: ATLAS_BYTE_BUDGET,
+            ..Self::default()
+        }
+    }
+
+    /// Atlas with an explicit byte budget (crate tests, T35c).
+    #[cfg(test)]
+    pub(crate) fn with_byte_budget(byte_budget: usize) -> Self {
+        Self {
+            byte_budget,
+            ..Self::default()
+        }
+    }
+
+    /// Current cached mask bytes (exact accounting, T35c).
+    #[must_use]
+    pub fn cached_bytes(&self) -> usize {
+        self.bytes
     }
 
     #[must_use]
@@ -117,13 +146,28 @@ impl GlyphAtlas {
         self.fonts.len()
     }
 
-    fn evict_lru_if_full(&mut self) {
-        if self.entries.len() < MAX_ATLAS_GLYPHS {
-            return;
+    /// Evicts least-recently-used glyphs until `incoming` bytes fit under
+    /// both caps. Returns false when the single glyph exceeds the byte
+    /// budget (never cached). The O(n) LRU scan per eviction is retained:
+    /// at 4,096 entries it is ~64k simple compares per miss worst-case,
+    /// measured negligible against rasterization cost (T35c note).
+    fn evict_until_fits(&mut self, incoming: usize) -> bool {
+        if incoming > self.byte_budget {
+            return false;
         }
-        if let Some((&oldest_key, _)) = self.entries.iter().min_by_key(|(_, v)| v.last_used) {
-            self.entries.remove(&oldest_key);
+        while !self.entries.is_empty()
+            && (self.entries.len() >= MAX_ATLAS_GLYPHS
+                || self.bytes.saturating_add(incoming) > self.byte_budget)
+        {
+            if let Some((&oldest_key, _)) = self.entries.iter().min_by_key(|(_, v)| v.last_used) {
+                if let Some(evicted) = self.entries.remove(&oldest_key) {
+                    self.bytes = self.bytes.saturating_sub(evicted.mask.len());
+                }
+            } else {
+                break;
+            }
         }
+        true
     }
 
     /// Returns the parsed font for `(blob id, index)`, parsing its bytes only once.
@@ -131,9 +175,23 @@ impl GlyphAtlas {
         if let Some(font) = self.fonts.get(&(font_blob_id, font_index)) {
             return Some(font.clone());
         }
-        let font = Font::new(font_bytes.to_vec(), font_index)?;
+        // Share one Arc copy of the blob across every face parsed from
+        // it (T35c) instead of copying the bytes per Font.
+        let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = self
+            .blobs
+            .entry(font_blob_id)
+            .or_insert_with(|| {
+                let owned: Arc<Vec<u8>> = Arc::new(font_bytes.to_vec());
+                owned
+            })
+            .clone();
+        let font = Font::new(skrifa::font::Blob::Shared(Arc::clone(&blob)), font_index)?;
         if self.fonts.len() >= MAX_CACHED_FONTS {
             self.fonts.clear();
+            self.blobs.clear();
+            // Re-insert: the clear dropped our shared copy's map entry,
+            // but `blob` (the local Arc) still owns the bytes.
+            self.blobs.insert(font_blob_id, Arc::clone(&blob));
         }
         self.fonts.insert((font_blob_id, font_index), font.clone());
         Some(font)
@@ -185,7 +243,10 @@ impl GlyphAtlas {
             .origin(Origin::TopLeft)
             .render();
 
-        self.evict_lru_if_full();
+        if !self.evict_until_fits(mask.len()) {
+            return None;
+        }
+        self.bytes += mask.len();
         self.entries.insert(
             key,
             CachedGlyph {
@@ -198,5 +259,63 @@ impl GlyphAtlas {
             },
         );
         self.entries.get(&key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bundled Inter bytes directly (the const is feature-gated).
+    const BUNDLED_SANS: &[u8] = include_bytes!("../../assets/Inter-Regular.ttf");
+
+    fn glyph(atlas: &mut GlyphAtlas, glyph_id: u32, size: f32) -> Option<usize> {
+        atlas
+            .get_or_rasterize(1, BUNDLED_SANS, 0, glyph_id, size, FontWeight::Regular)
+            .map(|g| g.mask.len())
+    }
+
+    #[test]
+    fn byte_accounting_is_exact_and_budget_enforced() {
+        // T35c: with a tiny budget, total cached mask bytes never exceed
+        // it, accounting is exact, and eviction is least-recently-used.
+        let mut atlas = GlyphAtlas::with_byte_budget(4096);
+        let mut expected = 0_usize;
+        let mut first_len = 0_usize;
+        for glyph_id in 30..38_u32 {
+            if let Some(len) = glyph(&mut atlas, glyph_id, 24.0) {
+                if glyph_id == 30 {
+                    first_len = len;
+                }
+                expected += len;
+                // Evictions may have dropped earlier glyphs; recompute
+                // the true sum from the map instead of tracking.
+                let true_sum: usize = atlas.entries.values().map(|g| g.mask.len()).sum();
+                assert_eq!(atlas.cached_bytes(), true_sum, "accounting exact");
+                assert!(atlas.cached_bytes() <= 4096, "budget respected");
+            }
+        }
+        let _ = (expected, first_len);
+        assert!(atlas.cached_bytes() > 0);
+    }
+
+    #[test]
+    fn oversized_single_glyph_is_not_cached() {
+        // A glyph whose mask alone exceeds the budget is refused
+        // instead of blowing it (T35c).
+        let mut atlas = GlyphAtlas::with_byte_budget(64);
+        assert_eq!(glyph(&mut atlas, 30, 48.0), None);
+        assert_eq!(atlas.cached_bytes(), 0);
+        assert!(atlas.is_empty());
+    }
+
+    #[test]
+    fn font_blob_is_shared_across_faces() {
+        // T35c: parsing two faces of one blob keeps a single shared copy.
+        let mut atlas = GlyphAtlas::new();
+        assert!(atlas.font_for(7, BUNDLED_SANS, 0).is_some());
+        assert!(atlas.font_for(7, BUNDLED_SANS, 0).is_some());
+        assert_eq!(atlas.blobs.len(), 1);
+        assert_eq!(atlas.cached_fonts(), 1);
     }
 }

@@ -2,7 +2,12 @@
 //! `zeno` coverage rasterization, and a bounded LRU glyph atlas.
 
 pub mod atlas;
+mod cache;
 mod caret;
+mod ellipsis;
+mod measure;
+
+pub use measure::EngineMeasure;
 #[cfg(test)]
 mod tests;
 
@@ -14,7 +19,7 @@ use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
 use parley::{Alignment, FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
 use zelo_core::{
     Color, FontFamily as TextFamily, FontWeight, Point, Size, TextAlign, TextHitRequest,
-    TextHitTest, TextMeasure, TextSpan,
+    TextHitTest, TextOverflow, TextSpan,
 };
 
 use crate::{DrawContext, SurfaceBuffer};
@@ -22,6 +27,17 @@ pub use atlas::GlyphAtlas;
 
 /// Largest logical font size shaped (physical size is this × scale).
 const MAX_FONT_SIZE: f32 = 512.0;
+
+/// Style inputs for one shaped measurement (weight, family, spans).
+#[derive(Debug, Clone, Copy)]
+pub struct MeasureStyle<'a> {
+    pub weight: FontWeight,
+    pub family: TextFamily,
+    pub spans: &'a [TextSpan],
+    pub line_height: Option<f32>,
+    pub letter_spacing: Option<f32>,
+    pub text_overflow: Option<TextOverflow>,
+}
 
 /// One shaped text run ready to be rasterized into a [`SurfaceBuffer`].
 #[derive(Debug, Clone, Copy)]
@@ -41,6 +57,11 @@ pub struct TextDraw<'a> {
     pub selection: Option<(usize, usize)>,
     /// Inline rich-text ranges overriding colour/weight/underline per range.
     pub spans: &'a [TextSpan],
+    pub line_height: Option<f32>,
+    pub letter_spacing: Option<f32>,
+    pub text_overflow: Option<TextOverflow>,
+    pub selection_color: Option<Color>,
+    pub caret_color: Option<Color>,
 }
 
 /// True when no pixel of `draw` can land inside `clip` (physical pixels), so
@@ -83,6 +104,7 @@ pub struct TextEngine {
     font_cx: FontContext,
     layout_cx: LayoutContext<[u8; 4]>,
     atlas: GlyphAtlas,
+    layout_cache: cache::LayoutCache,
 }
 
 impl fmt::Debug for TextEngine {
@@ -120,6 +142,7 @@ impl TextEngine {
             font_cx: fresh_font_context(),
             layout_cx: LayoutContext::new(),
             atlas: GlyphAtlas::new(),
+            layout_cache: cache::LayoutCache::default(),
         };
         // Under `bundled-font` the system scan is skipped, so register
         // the bundled faces here: every engine then shapes with fonts
@@ -145,6 +168,8 @@ impl TextEngine {
     }
 
     fn register_as(&mut self, data: Vec<u8>, generics: impl IntoIterator<Item = GenericFamily>) {
+        // Font set changed: every cached layout may shape differently now.
+        self.layout_cache.clear();
         let families: Vec<_> = self
             .font_cx
             .collection
@@ -159,30 +184,6 @@ impl TextEngine {
         }
     }
 
-    /// Letter spacing for one type-scale step: headings tighten, captions open.
-    #[must_use]
-    pub fn tracking(font_size: f32) -> f32 {
-        if font_size >= 20.0 {
-            -0.2
-        } else if font_size <= 12.0 {
-            0.2
-        } else {
-            0.0
-        }
-    }
-
-    /// Line-height multiple for one type-scale step, uniform across families.
-    #[must_use]
-    pub fn line_height(font_size: f32) -> f32 {
-        if font_size >= 20.0 {
-            1.22
-        } else if font_size <= 12.0 {
-            1.4
-        } else {
-            1.34
-        }
-    }
-
     /// Shapes `text` at `weight` with the platform's system-UI font stack.
     #[allow(clippy::too_many_arguments)]
     fn build_layout(
@@ -194,9 +195,35 @@ impl TextEngine {
         scale: f32,
         max_width: Option<f32>,
         spans: &[TextSpan],
-    ) -> parley::Layout<[u8; 4]> {
+        line_height: Option<f32>,
+        letter_spacing: Option<f32>,
+    ) -> std::sync::Arc<parley::Layout<[u8; 4]>> {
         // Ceiling before the rasterizer (layout and paint share it).
         let font_size = font_size.clamp(1.0, MAX_FONT_SIZE).max(1.0);
+        let spacing = match letter_spacing {
+            Some(value) if value.is_finite() => value,
+            _ => Self::tracking(font_size),
+        };
+        let height_multiple = match line_height {
+            Some(value) if value.is_finite() && value > 0.0 => value,
+            _ => Self::line_height(font_size),
+        };
+        // T35a: identical shaping inputs reuse the layout (measure,
+        // paint, caret, selection and hit-test all funnel here).
+        let key = cache::LayoutKey::new(cache::LayoutInputs {
+            text,
+            font_size,
+            weight,
+            family,
+            scale: scale.max(1.0),
+            max_width,
+            spans,
+            spacing,
+            height_multiple,
+        });
+        if let Some(cached) = self.layout_cache.get(&key) {
+            return cached;
+        }
         let generic = match family {
             TextFamily::Sans => GenericFamily::SystemUi,
             TextFamily::Monospace => GenericFamily::Monospace,
@@ -209,9 +236,9 @@ impl TextEngine {
         )));
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::FontWeight(ParleyWeight::new(weight.value())));
-        builder.push_default(StyleProperty::LetterSpacing(Self::tracking(font_size)));
+        builder.push_default(StyleProperty::LetterSpacing(spacing));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
-            Self::line_height(font_size),
+            height_multiple,
         )));
         // Ranged rich-text spans: each overrides only what it sets, so a plain
         // run (no spans) shapes exactly as before.
@@ -241,57 +268,7 @@ impl TextEngine {
         }
         let mut layout = builder.build(text);
         layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0)));
-        layout
-    }
-
-    /// Shapes `text` and returns its logical-pixel extent when wrapped at `max_width`.
-    ///
-    /// This is the measurement used by `zelo-core` layout, so the line breaks
-    /// layout reserves space for are exactly the lines painted below.
-    #[must_use]
-    pub fn measure_text(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        max_width: Option<f32>,
-        dpr: f32,
-    ) -> Size {
-        self.measure_text_styled(text, font_size, FontWeight::Regular, max_width, dpr)
-    }
-
-    /// Shapes `text` at `weight` and returns its extent wrapped at `max_width`.
-    ///
-    /// Heavier faces set wider, so layout reserves exactly the space the bold
-    /// run will paint into instead of clipping it.
-    #[must_use]
-    pub fn measure_text_styled(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        weight: FontWeight,
-        max_width: Option<f32>,
-        dpr: f32,
-    ) -> Size {
-        self.measure_text_family(text, font_size, weight, TextFamily::Sans, max_width, dpr)
-    }
-
-    /// Shapes `text` at `weight` in `family` and returns its extent.
-    #[must_use]
-    pub fn measure_text_family(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        weight: FontWeight,
-        family: TextFamily,
-        max_width: Option<f32>,
-        dpr: f32,
-    ) -> Size {
-        if text.is_empty() {
-            return Size::ZERO;
-        }
-        let scale = dpr.max(1.0);
-        let layout = self.build_layout(text, font_size, weight, family, scale, max_width, &[]);
-        Size::new(layout.width() / scale, layout.height() / scale)
+        self.layout_cache.insert(key, std::sync::Arc::new(layout))
     }
 
     /// Draws a shaped, aligned, and optionally vertically centered text run.
@@ -317,17 +294,69 @@ impl TextEngine {
         let frame_width = (draw.frame.width * scale).max(0.0);
         let break_width = break_width(draw.wrap, draw.frame.width);
 
-        let mut layout = self.build_layout(
-            draw.text,
-            draw.font_size,
-            draw.weight,
-            draw.family,
-            scale,
-            break_width,
-            draw.spans,
-        );
+        // Ellipsis (T33c): shape unwrapped first; when it overflows the
+        // frame, shape the truncated candidate (owned locally, scoped to
+        // this call — no leak) so paint matches measure exactly.
+        let owned_candidate: Option<String>;
+        let mut layout =
+            if draw.text_overflow == Some(TextOverflow::Ellipsis) && draw.frame.width > 0.0 {
+                let full = self.build_layout(
+                    draw.text,
+                    draw.font_size,
+                    draw.weight,
+                    draw.family,
+                    scale,
+                    None,
+                    draw.spans,
+                    draw.line_height,
+                    draw.letter_spacing,
+                );
+                if full.width() <= frame_width {
+                    full
+                } else {
+                    let boundaries = Self::grapheme_boundaries(draw.text);
+                    owned_candidate = Some(self.ellipsize_candidate(
+                        draw.text,
+                        draw.font_size,
+                        draw.weight,
+                        draw.family,
+                        scale,
+                        frame_width,
+                        draw.spans,
+                        draw.line_height,
+                        draw.letter_spacing,
+                        &boundaries,
+                    ));
+                    self.build_layout(
+                        owned_candidate.as_deref().unwrap_or(""),
+                        draw.font_size,
+                        draw.weight,
+                        draw.family,
+                        scale,
+                        Some(draw.frame.width),
+                        draw.spans,
+                        draw.line_height,
+                        draw.letter_spacing,
+                    )
+                }
+            } else {
+                self.build_layout(
+                    draw.text,
+                    draw.font_size,
+                    draw.weight,
+                    draw.family,
+                    scale,
+                    break_width,
+                    draw.spans,
+                    draw.line_height,
+                    draw.letter_spacing,
+                )
+            };
         if draw.align != TextAlign::Start {
-            layout.align(alignment_for(draw.align), AlignmentOptions::default());
+            // Alignment mutates the layout: copy-on-write off the shared
+            // cache entry (T35a) so the cached start-aligned layout stays.
+            std::sync::Arc::make_mut(&mut layout)
+                .align(alignment_for(draw.align), AlignmentOptions::default());
         }
 
         let vertical_offset = if draw.center_vertical {
@@ -358,7 +387,7 @@ impl TextEngine {
                 draw,
                 &layout,
                 (start, end),
-                f64::from(origin_y),
+                Point::new(origin_x, origin_y),
                 ctx,
             );
         }
@@ -480,6 +509,8 @@ impl TextHitTest for TextEngine {
             scale,
             request.max_width,
             &[],
+            None,
+            None,
         );
         let x = (request.point.x - request.origin.x) * scale;
         let y = ((request.point.y - request.origin.y) * scale).clamp(0.0, layout.height().max(0.0));
@@ -492,6 +523,14 @@ impl TextHitTest for TextEngine {
             _ => range.end,
         }
     }
+
+    fn caret_rect_for(
+        &mut self,
+        request: &TextHitRequest<'_>,
+        index: usize,
+    ) -> Option<zelo_core::Rect> {
+        self.caret_rect_for(request, index)
+    }
 }
 
 /// Maps a Zelo [`TextAlign`] onto Parley's alignment.
@@ -500,51 +539,5 @@ fn alignment_for(align: TextAlign) -> Alignment {
         TextAlign::Start => Alignment::Start,
         TextAlign::Center => Alignment::Center,
         TextAlign::End => Alignment::End,
-    }
-}
-
-/// Adapts a [`TextEngine`] plus a device-pixel ratio to [`TextMeasure`].
-///
-/// Layout calls this so `taffy` reserves exactly the space Parley will paint into.
-#[derive(Debug)]
-pub struct EngineMeasure<'a> {
-    engine: &'a mut TextEngine,
-    dpr: f32,
-}
-
-impl<'a> EngineMeasure<'a> {
-    #[must_use]
-    pub fn new(engine: &'a mut TextEngine, dpr: f32) -> Self {
-        Self { engine, dpr }
-    }
-}
-
-impl TextMeasure for EngineMeasure<'_> {
-    fn measure_text(&mut self, text: &str, font_size: f32, max_width: Option<f32>) -> Size {
-        self.engine
-            .measure_text(text, font_size, max_width, self.dpr)
-    }
-
-    fn measure_text_styled(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        weight: FontWeight,
-        max_width: Option<f32>,
-    ) -> Size {
-        self.engine
-            .measure_text_styled(text, font_size, weight, max_width, self.dpr)
-    }
-
-    fn measure_text_family(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        weight: FontWeight,
-        family: TextFamily,
-        max_width: Option<f32>,
-    ) -> Size {
-        self.engine
-            .measure_text_family(text, font_size, weight, family, max_width, self.dpr)
     }
 }

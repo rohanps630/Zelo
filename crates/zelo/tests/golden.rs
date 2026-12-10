@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 use zelo::app::Runtime;
-use zelo::catalog::Catalog;
+use zelo::catalog::{Catalog, PageId};
 use zelo_core::Size;
 use zelo_harness::{Agent, HarnessTarget};
 
@@ -143,4 +143,208 @@ fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error:
         mismatches.join("\n")
     );
     Ok(())
+}
+
+// ---------- Multi-page grid golden (T31g) ----------
+
+/// Coarse block-mean luminance grid: 32x32 physical-pixel blocks, each
+/// the mean of (r+g+b)/3 over the block. Tolerance-based comparison
+/// survives one-pixel AA drift while still catching layout/colour
+/// regressions a hash alone cannot localize.
+fn block_grid(pixels: &[u8], width: usize, height: usize) -> Vec<u8> {
+    const BLOCK: usize = 32;
+    let cols = width.div_ceil(BLOCK);
+    let rows = height.div_ceil(BLOCK);
+    let mut grid = Vec::with_capacity(cols * rows);
+    for by in 0..rows {
+        for bx in 0..cols {
+            let (mut sum, mut count) = (0u64, 0u64);
+            for y in (by * BLOCK)..((by + 1) * BLOCK).min(height) {
+                for x in (bx * BLOCK)..((bx + 1) * BLOCK).min(width) {
+                    let i = (y * width + x) * 4;
+                    if let Some(px) = pixels.get(i..i + 3) {
+                        sum += u64::from(px[0]) + u64::from(px[1]) + u64::from(px[2]);
+                        count += 1;
+                    }
+                }
+            }
+            let mean = if count > 0 { sum / (count * 3) } else { 0 };
+            grid.push(mean.min(255) as u8);
+        }
+    }
+    grid
+}
+
+fn grid_to_hex(grid: &[u8]) -> String {
+    grid.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn grid_from_hex(hex: &str) -> Vec<u8> {
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let hi = (bytes[i] as char).to_digit(16).unwrap_or(0) as u8;
+        let lo = (bytes[i + 1] as char).to_digit(16).unwrap_or(0) as u8;
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    out
+}
+
+/// Worst absolute per-block difference; `u8::MAX` on shape mismatch.
+fn grid_max_diff(expected: &[u8], actual: &[u8]) -> u8 {
+    if expected.len() != actual.len() {
+        return u8::MAX;
+    }
+    expected
+        .iter()
+        .zip(actual.iter())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0)
+}
+
+struct PageCase {
+    name: &'static str,
+    page: PageId,
+    dark: bool,
+    hover_label: Option<&'static str>,
+    click_label: Option<&'static str>,
+}
+
+const PAGE_CASES: [PageCase; 5] = [
+    PageCase {
+        name: "overview-light",
+        page: PageId::Overview,
+        dark: false,
+        hover_label: None,
+        click_label: None,
+    },
+    PageCase {
+        name: "overview-dark",
+        page: PageId::Overview,
+        dark: true,
+        hover_label: None,
+        click_label: None,
+    },
+    PageCase {
+        name: "text-fields-light",
+        page: PageId::TextFields,
+        dark: false,
+        hover_label: None,
+        click_label: None,
+    },
+    PageCase {
+        name: "button-hover-dark",
+        page: PageId::Button,
+        dark: true,
+        hover_label: Some("Primary"),
+        click_label: None,
+    },
+    PageCase {
+        name: "dialog-open-dark",
+        page: PageId::Dialog,
+        dark: true,
+        hover_label: None,
+        click_label: Some("Open dialog"),
+    },
+];
+
+#[test]
+fn multi_page_grid_golden() -> Result<(), Box<dyn std::error::Error>> {
+    let update = std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
+    let path = golden_dir().join("catalog-pages.txt");
+    let mut lines: Vec<String> = Vec::new();
+    let mut mismatches: Vec<String> = Vec::new();
+    let expected_text = if update {
+        String::new()
+    } else {
+        std::fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "missing multi-page golden {}: {error}. Regenerate with ZELO_UPDATE_GOLDEN=1",
+                path.display()
+            )
+        })?
+    };
+    let expected: std::collections::HashMap<&str, &str> = expected_text
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .collect();
+
+    for case in &PAGE_CASES {
+        let mut agent = Agent::new(
+            Runtime::new(Catalog::with_page(case.page, case.dark), VIEWPORT),
+            1.0,
+        );
+        agent.wait_until_quiescent(8)?;
+        if let Some(label) = case.click_label {
+            let _ = agent.click_label_nth(label, 0);
+            agent.wait_until_quiescent(8)?;
+        }
+        if let Some(label) = case.hover_label
+            && let Some(point) = agent.label_center(label)
+        {
+            agent.target_mut().pointer_move(point);
+            agent.wait_until_quiescent(8)?;
+        }
+        let surface = agent.target().surface();
+        let (width, height) = (surface.width() as usize, surface.height() as usize);
+        let pixels = masked_pixels(&agent);
+        let hash = checksum(&pixels);
+        let grid = block_grid(&pixels, width, height);
+        let line = format!(
+            "{} {width}x{height} {hash:016x} {}",
+            case.name,
+            grid_to_hex(&grid)
+        );
+        if update {
+            lines.push(line);
+            continue;
+        }
+        let Some(rest) = expected.get(case.name) else {
+            mismatches.push(format!("{}: missing from catalog-pages.txt", case.name));
+            continue;
+        };
+        let expected_grid_hex = rest.rsplit(' ').next().unwrap_or("");
+        let expected_grid = grid_from_hex(expected_grid_hex);
+        let worst = grid_max_diff(&expected_grid, &grid);
+        if worst > 2 {
+            // Keep the actual frame for visual diffing (CI uploads it).
+            let actual = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden-actual");
+            std::fs::create_dir_all(&actual)?;
+            std::fs::write(
+                actual.join(format!("{}.png", case.name)),
+                agent.encode_png()?,
+            )?;
+            mismatches.push(format!(
+                "{}: worst block diff {worst} (tolerance 2); expected hash-line `{}`, rendered `{line}`",
+                case.name, rest
+            ));
+        }
+    }
+    if update {
+        std::fs::write(&path, format!("{}\n", lines.join("\n")))?;
+        return Ok(());
+    }
+    assert!(
+        mismatches.is_empty(),
+        "multi-page golden drift (regenerate with ZELO_UPDATE_GOLDEN=1 only for a deliberate change):\n{}",
+        mismatches.join("\n")
+    );
+    Ok(())
+}
+
+#[test]
+fn perturbed_grid_fails_the_tolerance_check() {
+    let grid = vec![100_u8; 64];
+    let mut shifted = grid.clone();
+    shifted[17] = 140;
+    assert_eq!(grid_max_diff(&grid, &shifted), 40);
+    assert!(
+        grid_max_diff(&grid, &shifted) > 2,
+        "perturbation must be detected"
+    );
+    assert_eq!(grid_max_diff(&grid, &grid), 0);
+    assert_eq!(grid_max_diff(&grid, &grid[..10]), u8::MAX);
 }

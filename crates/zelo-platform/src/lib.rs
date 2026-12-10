@@ -154,6 +154,12 @@ pub enum PlatformEvent {
     ThemeChanged(bool),
     /// A file was dropped onto the window.
     FileDropped(PathBuf),
+    /// The pointer left the window surface.
+    PointerLeft,
+    /// The runner is exiting (final callback).
+    Shutdown,
+    /// Close requested by the OS/user. `on_event` returning `true`
+    /// allows the close; `false` vetoes it (T22a).
     CloseRequested,
 }
 
@@ -166,6 +172,14 @@ pub trait PlatformApp {
 
     /// Handles a platform event and returns `true` if a redraw is needed.
     fn on_event(&mut self, event: PlatformEvent) -> bool;
+
+    /// Records a runner-detected runtime problem (e.g. the GPU presenter
+    /// failed and the CPU presenter took over, decided once at startup)
+    /// so it surfaces in the app's error state instead of vanishing.
+    /// Returns `true` if a redraw is now needed.
+    fn note_runtime_error(&mut self, _message: &str) -> bool {
+        false
+    }
 
     /// Renders the current frame and returns an RGBA8 buffer of `width * height * 4` bytes.
     fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8];
@@ -184,7 +198,7 @@ pub trait PlatformApp {
     ///
     /// The adapter re-applies it whenever focus or layout changes, so a CJK or
     /// emoji composition popup opens next to the text being edited.
-    fn ime_cursor_area(&self) -> Option<Rect> {
+    fn ime_cursor_area(&mut self) -> Option<Rect> {
         None
     }
 

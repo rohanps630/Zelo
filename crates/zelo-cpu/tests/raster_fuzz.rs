@@ -176,9 +176,31 @@ fn hostile_streams_render_without_panicking_or_repeating() {
                 "seed {seed:#x} at {dpr}x is not deterministic"
             );
             assert!(
-                first.as_chunks::<4>().0.iter().all(|px| px[3] > 0),
-                "seed {seed:#x} at {dpr}x left an unpainted pixel"
+                first.as_chunks::<4>().0.iter().all(|px| px[3] == 255),
+                "seed {seed:#x} at {dpr}x left an unpainted (non-opaque) pixel"
             );
+            // Differential oracle (RB-14): inside the dirty rect, the sliced
+            // render must equal the full render pixel-for-pixel.
+            let scale = dpr;
+            let (x0, y0) = ((40.0 * scale) as usize + 2, (30.0 * scale) as usize + 2);
+            let (x1, y1) = (
+                (((40.0 + 90.0) * scale) as usize)
+                    .saturating_sub(2)
+                    .min(WIDTH as usize),
+                (((30.0 + 60.0) * scale) as usize)
+                    .saturating_sub(2)
+                    .min(HEIGHT as usize),
+            );
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * WIDTH as usize + x) * 4;
+                    assert_eq!(
+                        &first[i..i + 4],
+                        &sliced[i..i + 4],
+                        "seed {seed:#x} at {dpr}x: dirty-rect pixel ({x},{y}) differs from full render"
+                    );
+                }
+            }
         }
     }
 }
@@ -197,4 +219,61 @@ fn an_empty_stream_only_clears_the_dirty_rect() {
     );
     assert_eq!(first, second);
     assert_eq!(first.len(), (WIDTH * HEIGHT * 4) as usize);
+}
+
+/// T4 oracle: scene 1 fully, then scene 2 through only its dirty rect,
+/// must equal a fresh full render of scene 2 everywhere.
+#[test]
+fn dirty_render_over_previous_scene_equals_fresh_render() {
+    fn paint_scene(arena: &mut PaintArena, changed: Color) -> zelo_paint::PaintList<'_> {
+        let mut list = arena.begin_frame(1.0);
+        list.push_rounded_rect(
+            Rect::new(20.0, 20.0, 80.0, 40.0),
+            4.0,
+            changed,
+            0.0,
+            Color::TRANSPARENT,
+        );
+        list.push_rounded_rect(
+            Rect::new(200.0, 120.0, 60.0, 40.0),
+            4.0,
+            Color::rgb(0, 200, 0),
+            0.0,
+            Color::TRANSPARENT,
+        );
+        list
+    }
+    let clear = Color::rgb(16, 17, 20);
+    let mut arena = PaintArena::new();
+    let mut incremental = CpuRenderer::new(WIDTH, HEIGHT);
+    {
+        let list = paint_scene(&mut arena, Color::rgb(255, 0, 0));
+        assert!(
+            incremental
+                .render(&list, &DirtyRegions::new(), clear)
+                .is_ok()
+        );
+    }
+    let mut dirty = DirtyRegions::new();
+    dirty.push(Rect::new(20.0, 20.0, 80.0, 40.0));
+    {
+        let list = paint_scene(&mut arena, Color::rgb(0, 0, 255));
+        assert!(incremental.render(&list, &dirty, clear).is_ok());
+    }
+    let mut fresh = CpuRenderer::new(WIDTH, HEIGHT);
+    {
+        let list = paint_scene(&mut arena, Color::rgb(0, 0, 255));
+        assert!(fresh.render(&list, &DirtyRegions::new(), clear).is_ok());
+    }
+    assert_eq!(
+        incremental.surface().pixels(),
+        fresh.surface().pixels(),
+        "dirty-rect repaint over a previous scene must equal a fresh full render"
+    );
+    // Pixels outside the dirty rect were untouched by the second render:
+    // the green block still shows scene 1's paint exactly.
+    assert_eq!(
+        incremental.surface().pixel_at(230, 140),
+        Some(Color::rgb(0, 200, 0))
+    );
 }

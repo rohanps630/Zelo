@@ -1,20 +1,22 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+mod frame;
+
 #[cfg(not(target_arch = "wasm32"))]
 type ClockInstant = std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 type ClockInstant = web_time::Instant;
 
-use zelo_core::{Arena, FramePhase, Keymap, MotionRegistry, NodeId, NodeKey, Size};
-use zelo_cpu::{CpuRenderer, EngineMeasure, RenderBackend};
-use zelo_paint::{DirtyRegions, PaintArena, emit_arena_with_interaction};
+use zelo_core::{Arena, Keymap, MotionRegistry, NodeId, NodeKey, Size};
+use zelo_cpu::{CpuRenderer, RenderBackend};
+use zelo_paint::{DirtyRegions, PaintArena};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::Interaction;
 use super::reconcile::{ReconcileStats, reconcile};
 use super::timers::TimerQueue;
 use super::wakeup::WakeupQueue;
-use super::{App, Update, WakeupSender};
+use super::{App, WakeupSender};
 
 /// Longest step the frame loop simulates, so a stall never teleports an animation.
 const MAX_DT: f32 = 1.0 / 30.0;
@@ -100,6 +102,10 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) cursor_icon: CursorIcon,
     pub(super) wakeups: WakeupQueue,
     pub(super) timers: TimerQueue,
+    /// Wakeup-drop count already reported (deduped reporting, T23c).
+    wakeup_drops_seen: usize,
+    /// Set via `Cx::cancel_close` while a close dispatch is in flight.
+    pub(super) close_vetoed: bool,
     pub(super) viewport: Size,
     pub(super) scale_factor: f32,
     pub(super) root: Option<NodeId>,
@@ -107,6 +113,9 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_stats: ReconcileStats,
     pub(super) interaction: Interaction,
     pub(super) last_tick: Option<ClockInstant>,
+    /// Deterministic runtime clock (sum of `frame_with_dt` steps), the
+    /// single time source for interaction click counting (T8).
+    pub(super) virtual_elapsed: std::time::Duration,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
     pub(super) surface_valid: bool,
@@ -114,6 +123,14 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) applied_title: Option<String>,
     last_dirty: DirtyRegions,
     pub(super) last_error: Option<String>,
+    /// Sticky: the current view's plan hit the depth cap (T10b), so the
+    /// truncation report re-appears on every frame (the constructor's
+    /// rebuild happens before frame 1's error reset).
+    pub(super) truncated_view: bool,
+    /// Sticky first duplicate key (T10a), re-reported per frame.
+    pub(super) duplicate_example: Option<NodeKey>,
+    /// Sticky: the last `view` mutated the arena through `Cx` (T25b).
+    pub(super) impure_view: bool,
     /// Set by `Cx` accessors while a view runs; captured into `view_reads`
     /// after each rebuild. A hover/press/focus transition on a control the
     /// last view never read skips `view`+reconcile and only repaints the
@@ -170,6 +187,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             cursor_icon: CursorIcon::Default,
             wakeups: WakeupQueue::new(),
             timers: TimerQueue::new(),
+            wakeup_drops_seen: 0,
+            close_vetoed: false,
             viewport,
             scale_factor,
             root: None,
@@ -177,6 +196,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_stats: ReconcileStats::default(),
             interaction: Interaction::default(),
             last_tick: None,
+            virtual_elapsed: std::time::Duration::ZERO,
             needs_rebuild: true,
             needs_redraw: true,
             surface_valid: false,
@@ -184,6 +204,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             applied_title: None,
             last_dirty: DirtyRegions::new(),
             last_error: None,
+            truncated_view: false,
+            duplicate_example: None,
+            impure_view: false,
             interaction_read: std::cell::RefCell::new(InteractionReads::default()),
             view_reads: InteractionReads::default(),
             last_layout: None,
@@ -279,6 +302,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
+        // Worker messages dropped past the cap are reported, not
+        // silently swallowed (T23c).
+        let dropped = self.wakeups.dropped();
+        if dropped > self.wakeup_drops_seen {
+            self.wakeup_drops_seen = dropped;
+            self.note_once(
+                "wakeup queue full",
+                format!("wakeup queue full: {dropped} worker messages dropped"),
+            );
+        }
         changed
     }
 
@@ -358,9 +391,29 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // Focus and motion follow the same keyed element across the rebuild.
         let focused_key = self.focused_key();
         *self.interaction_read.borrow_mut() = InteractionReads::default();
+        // View-purity guard (T25b, debug only): `view` must be a pure
+        // function of state; mutating the live arena through `Cx` mid-plan
+        // corrupts the tree reconcile is about to fold into.
+        let fingerprint = (self.arena.len(), self.arena.structure_epoch());
         let el = self.with_cx(|app, cx| app.view(cx));
+        self.impure_view = cfg!(debug_assertions)
+            && fingerprint != (self.arena.len(), self.arena.structure_epoch());
+        if self.impure_view {
+            self.note_once(
+                "view mutated",
+                "App::view mutated the arena through Cx; view must be pure".to_owned(),
+            );
+        }
         self.view_reads = self.interaction_read.borrow().clone();
         let plan = el.into_plan();
+        self.truncated_view = plan.truncated;
+        if plan.truncated {
+            self.note_once(
+                "MAX_EL_DEPTH",
+                "view depth exceeds MAX_EL_DEPTH (512); deepest content was truncated".to_owned(),
+            );
+        }
+        let plan_duplicates = (plan.duplicate_keys, plan.duplicate_example);
         self.root_key = Some(plan.key);
 
         match self.root {
@@ -381,6 +434,19 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                     };
                 }
             }
+        }
+
+        if self.last_stats.duplicate_keys > 0 || plan_duplicates.0 > 0 {
+            let example = self.last_stats.first_duplicate_key.or(plan_duplicates.1);
+            if example.is_some() {
+                self.duplicate_example = example;
+            }
+            self.note_once(
+                "duplicate sibling key",
+                format!(
+                    "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
+                ),
+            );
         }
 
         if let Some(key) = focused_key {
@@ -424,116 +490,5 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             // Waking from idle starts a fresh step instead of a catch-up jump.
             self.last_tick = None;
         }
-    }
-
-    /// Runs one full three-phase frame with an explicit virtual time step.
-    ///
-    /// The headless harness calls this with a fixed `1.0 / 120.0` step so a
-    /// scripted run is deterministic, while a real window passes the measured
-    /// elapsed time through [`Runtime::frame`].
-    pub fn frame_with_dt(&mut self, physical_width: u32, physical_height: u32, dt_secs: f32) {
-        let dt = if dt_secs.is_finite() {
-            dt_secs.clamp(0.0, MAX_DT)
-        } else {
-            RESUME_DT
-        };
-        self.last_error = None;
-
-        // Phase 1 — input mutations: worker wakeups, springs, and pending rebuilds.
-        let _ = self.drain_wakeups();
-        let ticked = self.motion.tick(&mut self.arena, dt);
-        let was_animating = self.note("motion.tick", ticked).unwrap_or(false);
-        let app_animating = {
-            // App-owned springs animate here with the same step, and only while active.
-            self.with_cx(|app, cx| app.on_tick(dt, cx)) == Update::Rebuild
-        };
-        let applied = self.apply(if app_animating {
-            Update::Rebuild
-        } else {
-            Update::None
-        });
-        let _ = applied;
-        if self.needs_rebuild {
-            self.rebuild();
-        }
-        // Phase 2 — layout flush. Skipped entirely when viewport, scale and
-        // the arena layout epoch are all unchanged since the last compute:
-        // nothing that could move a node did (font registration happens
-        // before the first frame in every supported frontend).
-        self.enter_phase(FramePhase::LayoutFlush);
-        if let Some(root) = self.root {
-            let epoch = self.arena.layout_epoch();
-            let fresh = self.last_layout == Some((self.viewport, self.scale_factor, epoch));
-            if !fresh {
-                let mut measure = EngineMeasure::new(
-                    self.renderer.resources().text_engine_mut(),
-                    self.scale_factor,
-                );
-                let laid_out = self.layout.compute_with_measure(
-                    &mut self.arena,
-                    root,
-                    self.viewport,
-                    &mut measure,
-                );
-                let _ = self.note("layout", laid_out);
-                self.last_layout = Some((self.viewport, self.scale_factor, epoch));
-            }
-        }
-
-        // Phase 3 — strictly read-only paint emission.
-        self.enter_phase(FramePhase::PaintReadOnly);
-        let size_changed = self.last_surface_size != (physical_width, physical_height);
-        if size_changed {
-            self.surface_valid = false;
-            self.last_surface_size = (physical_width, physical_height);
-        }
-        self.renderer
-            .resize_surface(physical_width, physical_height);
-        // The paint list borrows the bump arena for its whole life, so everything
-        // that touches the rest of the runtime is collected and replayed after it.
-        let mut render_error = None;
-        self.last_dirty.clear();
-        // Idle fast path: a valid surface at the same size with nothing
-        // wanting a frame (no animation, no due work, no dirty nodes —
-        // checked after this frame's flush/layout) skips the full-tree
-        // emit walk entirely instead of bump-copying every text run only
-        // to discard the command list.
-        let quiescent = self.surface_valid && !size_changed && !self.wants_frame();
-        if !quiescent {
-            let mut list = self.paint.begin_frame(self.scale_factor);
-            if let Some(root) = self.root {
-                let hovered = self.interaction.hovered().map(|target| target.node);
-                let pressed = self.interaction.pressed().map(|target| target.node);
-                emit_arena_with_interaction(
-                    &self.arena,
-                    root,
-                    &mut list,
-                    &mut self.last_dirty,
-                    hovered,
-                    pressed,
-                );
-                self.last_dirty.coalesce();
-            }
-            if !self.surface_valid || !self.last_dirty.is_empty() {
-                if let Err(error) =
-                    self.renderer
-                        .render(&list, &self.last_dirty, self.app.background())
-                {
-                    render_error = Some(format!("render: {error}"));
-                }
-                self.surface_valid = true;
-            }
-        }
-        if let Some(error) = render_error {
-            self.last_error = Some(error);
-        }
-
-        // Back to the input phase before committing the painted frame.
-        self.enter_phase(FramePhase::InputMutation);
-        let committed = self.arena.commit_paint();
-        let _ = self.note("commit_paint", committed);
-        let cleared = self.arena.clear_all_dirty();
-        let _ = self.note("clear_all_dirty", cleared);
-        self.needs_redraw = was_animating || self.motion.is_active() || app_animating;
     }
 }

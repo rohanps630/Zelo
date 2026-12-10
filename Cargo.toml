@@ -19,7 +19,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 authors = ["Zelo Contributors"]
-description = "Lean, CPU-first reactive native Rust UI framework with a GPU-ready paint IR and agent-first headless verification."
+description = "Lean, CPU-first native Rust UI framework with a GPU-ready paint IR and agent-first headless verification."
 
 [workspace.lints.rust]
 unsafe_code = "deny"

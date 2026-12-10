@@ -124,12 +124,26 @@ impl PopoverState {
 /// closed). The app positions it with the returned out-of-flow layer.
 #[must_use]
 pub fn popover(theme: &Theme, anchor: Rect, state: &PopoverState, content: El) -> El {
+    popover_with_label(theme, anchor, state, "Popover", content)
+}
+
+/// [`popover`] with an overridable accessible label. The panel uses the
+/// non-trapping `Popover` role: it never becomes a Tab scope and is
+/// never announced modal (T28g).
+#[must_use]
+pub fn popover_with_label(
+    theme: &Theme,
+    anchor: Rect,
+    state: &PopoverState,
+    label: &str,
+    content: El,
+) -> El {
     if !state.is_open() {
         return El::new().w(0.0).h(0.0).pointer_events(false);
     }
     crate::col()
-        .role(SemanticRole::Dialog)
-        .label("Popover")
+        .role(SemanticRole::Popover)
+        .label(label)
         .at(anchor.bottom() + POPOVER_GAP, anchor.x)
         .p(theme.space_md)
         .gap(theme.space_sm)

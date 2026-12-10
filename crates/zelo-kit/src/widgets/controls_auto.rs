@@ -185,7 +185,7 @@ pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> 
 /// rebuilds — only pointer transitions are free. Matches [`super::controls::switch`].
 #[must_use]
 pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bool) -> El {
-    let position = thumb.clamp(0.0, 1.0);
+    let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
     let track = if !enabled {
         theme.surface_active
     } else if on {
@@ -236,7 +236,7 @@ pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bo
 /// always exists (transparent until pressed). Matches [`super::controls::slider`].
 #[must_use]
 pub fn slider_auto(theme: &Theme, label: &str, value: f32, width: f32, enabled: bool) -> El {
-    let value = value.clamp(0.0, 1.0);
+    let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);
     let thumb_left = (inner * value).clamp(0.0, inner);
     let fill_rest = if enabled {

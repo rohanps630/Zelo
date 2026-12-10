@@ -1,4 +1,4 @@
-//! Zelo: lean, CPU-first reactive native Rust UI framework.
+//! Zelo: lean, CPU-first native Rust UI framework.
 
 pub use zelo_core as core;
 pub use zelo_cpu as cpu;
@@ -18,14 +18,16 @@ pub mod harness_runtime;
 
 #[cfg(feature = "gpu")]
 pub use app::run_gpu;
-pub use app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
+pub use app::{App, AppEvent, Cx, Runtime, TimerId, Update, WakeupSender, WorkerMessage, run};
 #[cfg(feature = "catalog")]
 pub use catalog::Catalog;
 
 /// Re-exports for application code: core types, the widget suite, paint and
 /// platform seams, so `use zelo::prelude::*;` is all a typical app needs.
 pub mod prelude {
-    pub use crate::app::{App, AppEvent, Cx, Runtime, Update, WakeupSender, WorkerMessage, run};
+    pub use crate::app::{
+        App, AppEvent, Cx, Runtime, TimerId, Update, WakeupSender, WorkerMessage, run,
+    };
     pub use zelo_core::{
         ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display,
         Easing, Edges, FlexDirection, FlexWrap, FontFamily, FramePhase, GradientStop,
