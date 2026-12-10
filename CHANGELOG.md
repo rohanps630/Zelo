@@ -7,6 +7,8 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+## 0.8.0
+
 - Breaking: `button_auto(theme, label, variant)` gains an explicit
   `enabled: bool` parameter, matching every other `*_auto` widget; the
   disabled form now paints the styled disabled palette instead of
