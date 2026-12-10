@@ -30,7 +30,7 @@ pub mod prelude {
     };
     pub use zelo_core::{
         ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display,
-        Easing, Edges, FlexDirection, FlexWrap, FontFamily, FramePhase, GradientStop,
+        Easing, Edges, FlexDirection, FlexWrap, FontFamily, FontStyle, FramePhase, GradientStop,
         GridPlacement, GridTemplate, GridTrack, IconKind, ImageData, ImageFit, ImageId, ImageStore,
         Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine, LayoutStyle, LinearGradient,
         Live, Modifiers, MotionRegistry, Node, NodeId, NodeKey, NumericValue, Overflow, PathData,

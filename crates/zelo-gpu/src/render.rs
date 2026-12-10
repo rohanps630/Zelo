@@ -231,6 +231,7 @@ impl GpuRenderer {
                     font_size,
                     weight,
                     family,
+                    font_style,
                     color,
                     frame,
                     wrap,
@@ -250,6 +251,7 @@ impl GpuRenderer {
                         font_size.to_bits().hash(hasher);
                         weight.value().to_bits().hash(hasher);
                         family.hash(hasher);
+                        font_style.hash(hasher);
                         // Colour is a draw-time tint (T21), not mask-key material.
                         frame.width.to_bits().hash(hasher);
                         frame.height.to_bits().hash(hasher);
@@ -268,6 +270,7 @@ impl GpuRenderer {
                             span.color.map(|c| (c.r, c.g, c.b, c.a)).hash(hasher);
                             span.weight.map(|w| w.value().to_bits()).hash(hasher);
                             span.underline.hash(hasher);
+                            span.italic.hash(hasher);
                         }
                     });
                     // Mask extent comes from the shaped layout (T21), not
@@ -287,6 +290,7 @@ impl GpuRenderer {
                                 zelo_cpu::MeasureStyle {
                                     weight,
                                     family,
+                                    font_style,
                                     spans,
                                     line_height,
                                     letter_spacing,
@@ -316,6 +320,7 @@ impl GpuRenderer {
                                     )
                                     .weight(weight)
                                     .family(family)
+                                    .font_style(font_style)
                                     .frame(frame)
                                     .wrap(wrap)
                                     .align(align)

@@ -5,7 +5,7 @@
 //! Hover, active, and accent tints are separate tokens, and every foreground
 //! token clears WCAG 4.5:1 against every surface it can sit on.
 
-use zelo_core::{BoxShadow, Color, FontFamily, FontWeight};
+use zelo_core::{BoxShadow, Color, FontFamily, FontStyle, FontWeight};
 
 /// Semantic color, elevation, and spacing tokens shared across Zelo widgets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,6 +148,8 @@ pub struct TextStyle {
     pub family: FontFamily,
     pub font_size: f32,
     pub weight: FontWeight,
+    /// Font style for the role (T33d); every default role is upright.
+    pub font_style: FontStyle,
     pub line_height: Option<f32>,
     pub letter_spacing: Option<f32>,
 }
@@ -166,6 +168,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_heading * 1.25,
                 weight: FontWeight::SemiBold,
+                font_style: FontStyle::Normal,
                 line_height: Some(1.15),
                 letter_spacing: None,
             },
@@ -173,6 +176,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_title,
                 weight: FontWeight::SemiBold,
+                font_style: FontStyle::Normal,
                 line_height: Some(1.25),
                 letter_spacing: None,
             },
@@ -180,6 +184,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_md,
                 weight: FontWeight::Regular,
+                font_style: FontStyle::Normal,
                 line_height: None,
                 letter_spacing: None,
             },
@@ -187,6 +192,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_sm,
                 weight: FontWeight::Medium,
+                font_style: FontStyle::Normal,
                 line_height: None,
                 letter_spacing: None,
             },
@@ -194,6 +200,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_xs,
                 weight: FontWeight::Regular,
+                font_style: FontStyle::Normal,
                 line_height: Some(1.4),
                 letter_spacing: None,
             },
@@ -201,6 +208,7 @@ impl Theme {
                 family: FontFamily::Monospace,
                 font_size: self.font_md,
                 weight: FontWeight::Regular,
+                font_style: FontStyle::Normal,
                 line_height: None,
                 letter_spacing: None,
             },
@@ -208,6 +216,7 @@ impl Theme {
                 family: FontFamily::Sans,
                 font_size: self.font_md,
                 weight: FontWeight::Regular,
+                font_style: FontStyle::Normal,
                 line_height: None,
                 letter_spacing: None,
             },

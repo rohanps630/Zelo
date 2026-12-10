@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use zelo_core::{FontFamily, FontWeight, TextSpan};
+use zelo_core::{FontFamily, FontStyle, FontWeight, TextSpan};
 
 use super::TextFamily;
 
@@ -28,6 +28,7 @@ pub(super) struct LayoutKey {
     font_size_bits: u32,
     weight: FontWeight,
     family: TextFamily,
+    font_style: FontStyle,
     scale_bits: u32,
     max_width_bits: u32,
     spans_hash: u64,
@@ -41,6 +42,7 @@ pub(super) struct LayoutInputs<'a> {
     pub font_size: f32,
     pub weight: FontWeight,
     pub family: FontFamily,
+    pub font_style: FontStyle,
     pub scale: f32,
     pub max_width: Option<f32>,
     pub spans: &'a [TextSpan],
@@ -57,12 +59,14 @@ impl LayoutKey {
             span.color.hash(&mut hasher);
             span.weight.hash(&mut hasher);
             span.underline.hash(&mut hasher);
+            span.italic.hash(&mut hasher);
         }
         Self {
             text: inputs.text.to_owned(),
             font_size_bits: inputs.font_size.to_bits(),
             weight: inputs.weight,
             family: inputs.family,
+            font_style: inputs.font_style,
             scale_bits: inputs.scale.to_bits(),
             // None (0) distinct from Some(w): shifted bits, NaN widths
             // canonicalise at break time anyway.

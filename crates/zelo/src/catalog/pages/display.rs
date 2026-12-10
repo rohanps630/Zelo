@@ -1,7 +1,7 @@
 //! Display pages: Text, Badge, Progress, Image, and Divider, each on the
 //! shared template with a live preview and a prop-driving playground.
 
-use zelo_core::{AlignItems, FlexWrap, FontWeight, ImageFit, Overflow, TextAlign};
+use zelo_core::{AlignItems, FlexWrap, FontStyle, FontWeight, ImageFit, Overflow, TextAlign};
 use zelo_kit::{
     ButtonVariant, El, Theme, badge, button_auto, button_styled, checkbox_auto, col, divider,
     divider_vertical, image, progress, row, text,
@@ -87,6 +87,20 @@ fn text_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         .collect(),
     );
 
+    // T33d: upright vs italic at the same size/weight. Bundled-font
+    // builds synthesize the slant; native builds use a real italic face.
+    let styles = stage::chip_row(
+        [("Normal", FontStyle::Normal), ("Italic", FontStyle::Italic)]
+            .into_iter()
+            .map(|(name, style)| {
+                text(name)
+                    .font_size(theme.font_md)
+                    .font_style(style)
+                    .fg(theme.text)
+            })
+            .collect(),
+    );
+
     let alignments = col()
         .gap(theme.space_xs)
         .p(theme.space_sm)
@@ -111,6 +125,7 @@ fn text_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         .gap(theme.space_md)
         .children(scale_rows)
         .child(weights)
+        .child(styles)
         .child(alignments)
         .child(
             text(

@@ -2,7 +2,7 @@
 //! alignment, and selection/caret paint (pure-move extraction from
 //! `el.rs` for the per-file LOC ratchet).
 
-use zelo_core::{BoxShadow, Color, FontFamily, FontWeight, TextAlign, TextOverflow};
+use zelo_core::{BoxShadow, Color, FontFamily, FontStyle, FontWeight, TextAlign, TextOverflow};
 
 use super::finite_some;
 use crate::El;
@@ -43,6 +43,16 @@ impl El {
         self
     }
 
+    /// Style of the element's text (T33d): `Italic` shapes with a real
+    /// italic face when the platform has one and synthesizes the slant
+    /// otherwise (bundled-font builds). Layout, paint, and text
+    /// hit-testing all measure in the same style.
+    #[must_use]
+    pub fn font_style(mut self, style: FontStyle) -> Self {
+        self.node.font_style = style;
+        self
+    }
+
     /// Line-height multiple for this element's text (T33a); non-positive
     /// or NaN values are ignored (engine default applies).
     #[must_use]
@@ -66,6 +76,7 @@ impl El {
         self.node.font_family = style.family;
         self.node.font_size = style.font_size;
         self.node.font_weight = style.weight;
+        self.node.font_style = style.font_style;
         self.node.line_height = style.line_height;
         self.node.letter_spacing = style.letter_spacing;
         self

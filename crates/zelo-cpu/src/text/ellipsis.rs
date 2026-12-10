@@ -2,7 +2,7 @@
 //! grapheme-boundary prefix search so measure and paint agree.
 
 use super::TextEngine;
-use zelo_core::{FontFamily as TextFamily, FontWeight, TextSpan};
+use zelo_core::{FontFamily as TextFamily, FontStyle, FontWeight, TextSpan};
 
 impl TextEngine {
     /// Grapheme boundaries of `text` (0 and text end included) for
@@ -24,6 +24,7 @@ impl TextEngine {
         font_size: f32,
         weight: FontWeight,
         family: TextFamily,
+        font_style: FontStyle,
         scale: f32,
         limit_px: f32,
         spans: &[TextSpan],
@@ -40,6 +41,7 @@ impl TextEngine {
                 font_size,
                 weight,
                 family,
+                font_style,
                 scale,
                 None,
                 spans,

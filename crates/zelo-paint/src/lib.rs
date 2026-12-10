@@ -10,8 +10,8 @@ pub use text_run::TextRunSpec;
 use bumpalo::Bump;
 use serde::{Deserialize, Serialize};
 use zelo_core::{
-    BoxShadow, Color, FontWeight, GradientStop, IconKind, ImageFit, ImageId, LinearGradient,
-    PathId, Point, Rect, Size, TextAlign, TextSpan,
+    BoxShadow, Color, FontStyle, FontWeight, GradientStop, IconKind, ImageFit, ImageId,
+    LinearGradient, PathId, Point, Rect, Size, TextAlign, TextSpan,
 };
 
 /// GPU-ready flat paint command emitted during the read-only paint phase.
@@ -48,6 +48,7 @@ pub enum PaintCommand<'a> {
         font_size: f32,
         weight: FontWeight,
         family: zelo_core::FontFamily,
+        font_style: FontStyle,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.
         frame: Size,
@@ -314,6 +315,7 @@ impl<'a> PaintList<'a> {
             font_size: run.font_size.max(6.0),
             weight: run.weight,
             family: run.family,
+            font_style: run.font_style,
             color: run.color,
             frame: Size::new(run.frame.width.max(0.0), run.frame.height.max(0.0)),
             wrap: run.wrap,

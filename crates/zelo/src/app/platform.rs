@@ -160,6 +160,7 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 font_size: node.font_size,
                 weight: node.font_weight,
                 family: node.font_family,
+                font_style: node.font_style,
                 wrap: node.wrap,
             }
         };
@@ -296,6 +297,7 @@ struct ImeNode {
     font_size: f32,
     weight: zelo_core::FontWeight,
     family: zelo_core::FontFamily,
+    font_style: zelo_core::FontStyle,
     wrap: bool,
 }
 
@@ -312,6 +314,7 @@ fn ime_area(node: &ImeNode, hit_test: &mut dyn TextHitTest, scale: f32) -> Optio
     let request = TextHitRequest::new(&node.text, node.font_size, origin, origin)
         .weight(node.weight)
         .family(node.family)
+        .font_style(node.font_style)
         .max_width(node.wrap.then_some(inner_w))
         .dpr(scale);
     if let Some(rect) = hit_test.caret_rect_for(&request, node.caret) {

@@ -38,8 +38,8 @@ pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack
 pub use path::{PathData, PathId, PathSegment, PathStore, PathStyle};
 pub use semantic::NumericValue;
 pub use text::{
-    ApproxTextMeasure, FontFamily, FontWeight, MeasureSpec, TextAlign, TextHitRequest, TextHitTest,
-    TextMeasure, TextOverflow, TextSpan, TextStyle, caret_rect,
+    ApproxTextMeasure, FontFamily, FontStyle, FontWeight, MeasureSpec, TextAlign, TextHitRequest,
+    TextHitTest, TextMeasure, TextOverflow, TextSpan, TextStyle, caret_rect,
 };
 
 #[cfg(test)]

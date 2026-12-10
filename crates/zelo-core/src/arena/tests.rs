@@ -235,7 +235,7 @@ fn append_child_caps_depth() -> Result<(), PhaseError> {
 #[test]
 fn layout_differs_covers_every_measured_property() {
     use crate::layout::LayoutStyle;
-    use crate::text::{FontFamily, FontWeight, TextSpan};
+    use crate::text::{FontFamily, FontStyle, FontWeight, TextSpan};
 
     let base = Node {
         text: Some("hello".to_owned()),
@@ -255,6 +255,12 @@ fn layout_differs_covers_every_measured_property() {
     });
     add("font_family", &|n: &mut Node| {
         n.font_family = FontFamily::Monospace;
+    });
+    add("font_style", &|n: &mut Node| {
+        n.font_style = FontStyle::Italic;
+    });
+    add("span_italic", &|n: &mut Node| {
+        n.text_spans.push(TextSpan::new(0, 2).italic(true));
     });
     add("text_spans", &|n: &mut Node| {
         n.text_spans

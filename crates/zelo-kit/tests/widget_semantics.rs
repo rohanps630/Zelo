@@ -315,6 +315,7 @@ fn text_roles_resolve_and_override() {
         family: FontFamily::Monospace,
         font_size: 19.0,
         weight: FontWeight::Bold,
+        font_style: zelo_core::FontStyle::Italic,
         line_height: Some(1.6),
         letter_spacing: Some(0.5),
     };

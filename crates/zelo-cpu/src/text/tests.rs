@@ -1,6 +1,7 @@
 //! Weight-aware shaping: distinct faces, distinct metrics, distinct caches.
 
 use super::*;
+use zelo_core::{TextHitRequest, TextHitTest};
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, TextRunSpec};
 
 use crate::CpuRenderer;
@@ -146,6 +147,7 @@ fn run<'a>(origin: Point, text: &'a str, frame: Size, wrap: bool) -> TextDraw<'a
         font_size: 14.0,
         weight: FontWeight::Regular,
         family: TextFamily::Sans,
+        font_style: FontStyle::Normal,
         color: Color::WHITE,
         frame,
         wrap,
@@ -300,6 +302,7 @@ fn ellipsis_truncates_paint_and_measure_to_the_frame() {
         MeasureStyle {
             weight: FontWeight::Regular,
             family: TextFamily::Sans,
+            font_style: FontStyle::Normal,
             spans: &[],
             line_height: None,
             letter_spacing: None,

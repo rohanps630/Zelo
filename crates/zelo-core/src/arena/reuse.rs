@@ -60,6 +60,7 @@ impl Node {
             || self.font_size != next.font_size
             || self.font_weight != next.font_weight
             || self.font_family != next.font_family
+            || self.font_style != next.font_style
             || self.text_spans != next.text_spans
             || self.wrap != next.wrap
             || self.line_height != next.line_height

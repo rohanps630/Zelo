@@ -1,7 +1,9 @@
 //! [`EngineMeasure`]: the layout-side [`TextMeasure`] adapter over [`TextEngine`].
 
 use super::{MeasureStyle, TextEngine};
-use zelo_core::{FontFamily as TextFamily, FontWeight, Size, TextMeasure, TextOverflow, TextSpan};
+use zelo_core::{
+    FontFamily as TextFamily, FontStyle, FontWeight, Size, TextMeasure, TextOverflow, TextSpan,
+};
 
 /// Adapts a [`TextEngine`] plus a device-pixel ratio to [`TextMeasure`].
 ///
@@ -65,6 +67,7 @@ impl TextMeasure for EngineMeasure<'_> {
             MeasureStyle {
                 weight,
                 family,
+                font_style: FontStyle::Normal,
                 spans,
                 line_height: None,
                 letter_spacing: None,
@@ -88,6 +91,7 @@ impl TextMeasure for EngineMeasure<'_> {
             MeasureStyle {
                 weight: spec.weight,
                 family: spec.family,
+                font_style: spec.font_style,
                 spans: spec.spans,
                 line_height: spec.style.line_height,
                 letter_spacing: spec.style.letter_spacing,
@@ -171,6 +175,7 @@ impl TextEngine {
             MeasureStyle {
                 weight,
                 family,
+                font_style: FontStyle::Normal,
                 spans: &[],
                 line_height: None,
                 letter_spacing: None,
@@ -205,6 +210,7 @@ impl TextEngine {
                 font_size,
                 style.weight,
                 style.family,
+                style.font_style,
                 scale,
                 None,
                 style.spans,
@@ -218,6 +224,7 @@ impl TextEngine {
                     font_size,
                     style.weight,
                     style.family,
+                    style.font_style,
                     scale,
                     max * scale,
                     style.spans,
@@ -230,6 +237,7 @@ impl TextEngine {
                     font_size,
                     style.weight,
                     style.family,
+                    style.font_style,
                     scale,
                     Some(max),
                     style.spans,
@@ -245,6 +253,7 @@ impl TextEngine {
             font_size,
             style.weight,
             style.family,
+            style.font_style,
             scale,
             max_width,
             style.spans,
