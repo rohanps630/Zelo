@@ -9,6 +9,8 @@ use skrifa::{DrawMemory, GlyphId, HintOptions, PathSink, ScalerFont};
 use zelo_core::FontWeight;
 use zeno::{Command, Format, Mask, Origin, Placement, Stroke, Vector};
 
+mod shift;
+
 const MAX_ATLAS_GLYPHS: usize = 4096;
 const MAX_CACHED_FONTS: usize = 16;
 /// Total glyph-mask byte budget (T35c): a 512px glyph at scale 3 is
@@ -35,6 +37,11 @@ struct GlyphKey {
     /// outward before rasterization; keyed so a faux-bold glyph never
     /// serves a regular run.
     embolden: bool,
+    /// Sub-pixel phase in quarter pixels (0..=3, T35c): the fraction
+    /// of the glyph origin's pixel the outline was shifted by when
+    /// rasterized, so fractional origins paint at their fraction.
+    phase_x: u8,
+    phase_y: u8,
     /// Synthesis variation settings as `(tag bits, value bits)`, padded
     /// with zeros past `variation_count` (at most three exist).
     variations: [(u32, u32); 3],
@@ -64,6 +71,10 @@ pub(crate) struct GlyphRequest<'a> {
     pub skew_degrees: f32,
     pub variations: &'a [([u8; 4], f32)],
     pub embolden: bool,
+    /// Fractional part of the glyph origin in `[0.0, 1.0)` pixels
+    /// (T35c); quantized to quarter pixels for rasterization/cache.
+    pub subpixel_x: f32,
+    pub subpixel_y: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -304,7 +315,11 @@ impl GlyphAtlas {
             skew_degrees,
             variations,
             embolden,
+            subpixel_x,
+            subpixel_y,
         } = *request;
+        let phase_x = shift::quantize_phase(subpixel_x);
+        let phase_y = shift::quantize_phase(subpixel_y);
         self.tick = self.tick.saturating_add(1);
         let current_tick = self.tick;
         let mut key_variations = [(0_u32, 0_u32); 3];
@@ -319,6 +334,8 @@ impl GlyphAtlas {
             weight,
             skew_tenths: (skew_degrees * 10.0).round() as i32,
             embolden,
+            phase_x,
+            phase_y,
             variations: key_variations,
             variation_count: variations.len().min(3) as u8,
         };
@@ -351,6 +368,9 @@ impl GlyphAtlas {
             return None;
         }
 
+        // Rasterize at integer coordinates (T35c): the fractional
+        // phase is applied after rasterization by `shift_mask`, so
+        // coverage is bit-identical on every OS / compiler.
         let (mask, placement) = Mask::new(&sink.commands)
             .format(Format::Alpha)
             .origin(Origin::TopLeft)
@@ -370,6 +390,7 @@ impl GlyphAtlas {
         } else {
             (mask, placement)
         };
+        let (mask, placement) = shift::shift_mask((mask, placement), phase_x, phase_y);
 
         if !self.evict_until_fits(mask.len()) {
             return None;
@@ -409,6 +430,8 @@ mod tests {
                 skew_degrees: 0.0,
                 variations: &[],
                 embolden: false,
+                subpixel_x: 0.0,
+                subpixel_y: 0.0,
             })
             .map(|g| g.mask.len())
     }

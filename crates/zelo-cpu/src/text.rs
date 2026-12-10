@@ -15,6 +15,8 @@ mod tests;
 mod tests_bold;
 #[cfg(test)]
 mod tests_italic;
+#[cfg(test)]
+mod tests_subpixel;
 
 use std::fmt;
 
@@ -371,8 +373,11 @@ impl TextEngine {
                 TextAlign::Start => 0.0,
             }
         };
-        let origin_x = (draw.origin.x * scale).round() + align_offset;
-        let origin_y = (draw.origin.y * scale).round() + vertical_offset;
+        // No rounding (T35c): the fraction is carried into the glyph
+        // loop's quarter-pixel snap; selection/caret fill rounds its
+        // own rects from this origin.
+        let origin_x = draw.origin.x * scale + align_offset;
+        let origin_y = draw.origin.y * scale + vertical_offset;
 
         if let Some((start, end)) = draw.selection {
             self.fill_selection(
@@ -423,6 +428,14 @@ impl TextEngine {
                     .collect();
 
                 for glyph in glyph_run.positioned_glyphs() {
+                    // Sub-pixel positioning (T35c): snap the glyph
+                    // origin to quarter pixels; the atlas rasterizes
+                    // the fraction into the mask, placement carries
+                    // the whole-pixel part, and the blit lands on the
+                    // snapped floor — ink sits at its true fraction
+                    // instead of rounding to the nearest pixel.
+                    let snapped_x = ((origin_x + glyph.x) * 4.0).round() / 4.0;
+                    let snapped_y = ((origin_y + glyph.y) * 4.0).round() / 4.0;
                     let Some(cached) = self.atlas.get_or_rasterize(&atlas::GlyphRequest {
                         font_blob_id,
                         font_bytes,
@@ -433,12 +446,14 @@ impl TextEngine {
                         skew_degrees,
                         variations: &variations,
                         embolden,
+                        subpixel_x: snapped_x - snapped_x.floor(),
+                        subpixel_y: snapped_y - snapped_y.floor(),
                     }) else {
                         continue;
                     };
 
-                    let gx0 = ((origin_x + glyph.x).round() as i32).saturating_add(cached.left);
-                    let gy0 = ((origin_y + glyph.y).round() as i32).saturating_add(cached.top);
+                    let gx0 = (snapped_x.floor() as i32).saturating_add(cached.left);
+                    let gy0 = (snapped_y.floor() as i32).saturating_add(cached.top);
 
                     for row in 0..cached.height {
                         let py = gy0 + (row as i32);

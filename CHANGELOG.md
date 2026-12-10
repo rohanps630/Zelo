@@ -7,6 +7,11 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Sub-pixel glyph positioning (T35c): glyph origins keep their
+  fractional offset (quantized to quarter pixels, phase-keyed in
+  the atlas) instead of rounding to whole pixels, so text stems
+  render at their true positions. Catalog goldens regenerated
+  deliberately. No API change.
 - Measured text editing through the facade (T27d/T35b): `Cx::edit_text`
   now supplies the runtime text engine's shaped widths and the
   focused field's laid-out inner width, so single-line caret

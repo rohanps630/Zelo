@@ -17,7 +17,10 @@ fn checksum(bytes: &[u8]) -> u64 {
     hash
 }
 
-const BUNDLED_TEXT_HASH: u64 = 9_194_845_126_636_163_644;
+// Regenerated deliberately for T35c sub-pixel glyph positioning:
+// restoring integer snapping reproduces the original hash exactly, so
+// the change is fractional placement, not a lost font registration.
+const BUNDLED_TEXT_HASH: u64 = 16_431_120_811_393_226_466;
 
 #[test]
 fn headless_text_renders_with_the_bundled_font() {
