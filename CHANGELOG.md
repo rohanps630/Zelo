@@ -7,6 +7,11 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Tree row level (T28e): `El::level(u32)` sets a node's zero-based
+  hierarchical level, published to AccessKit as the `level` property
+  (`aria-level`). Both kit tree widgets (`tree`/`tree_auto`) now
+  announce each row's depth; other roles may set a level explicitly.
+  Additive only.
 - Faux bold (T33e): when the shaped face is static and lighter than
   the requested weight (the bundled Regular-only faces), bold and
   semibold runs are now synthesized by stroking the glyph outline

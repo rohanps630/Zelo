@@ -156,6 +156,7 @@ fn tree_row(
     };
     let mut row = crate::row()
         .role(SemanticRole::TreeItem)
+        .level(depth as u32)
         .label(node.label.clone())
         .focusable(interaction.is_enabled())
         .disabled(!interaction.is_enabled())

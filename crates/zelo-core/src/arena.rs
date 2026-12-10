@@ -87,6 +87,9 @@ pub struct Node {
     pub numeric: Option<NumericValue>,
     /// Expanded state of a disclosure or menu trigger.
     pub expanded: Option<bool>,
+    /// Hierarchical level within a structure (tree rows announce their
+    /// zero-based depth, T28e); `None` = not in a leveled structure.
+    pub level: Option<u32>,
     /// Form invalid state (WCAG 3.3.1): the control's value fails validation.
     pub invalid: bool,
     /// The field must be filled before submit.
@@ -167,6 +170,7 @@ impl Default for Node {
             checked: None,
             numeric: None,
             expanded: None,
+            level: None,
             invalid: false,
             required: false,
             description: None,

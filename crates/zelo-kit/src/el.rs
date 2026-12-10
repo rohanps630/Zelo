@@ -14,7 +14,7 @@ use std::hash::Hash;
 use zelo_core::{
     ActionId, AlignItems, AlignSelf, Arena, Color, Display, Edges, FlexDirection, FlexWrap,
     GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node, NodeId,
-    NodeKey, NumericValue, Overflow, PhaseError, Position, SemanticRole, TextAlign,
+    NodeKey, Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
 pub use crate::style::Style;
@@ -414,27 +414,6 @@ impl El {
         if disabled {
             self.node.focused = false;
         }
-        self
-    }
-
-    /// Checked state announced for a checkbox, switch, radio option, or tab.
-    #[must_use]
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.node.checked = Some(checked);
-        self
-    }
-
-    /// Value and bounds of a range control, announced as a numeric value.
-    #[must_use]
-    pub fn numeric(mut self, value: f64, min: f64, max: f64) -> Self {
-        self.node.numeric = Some(NumericValue::between(value, min, max));
-        self
-    }
-
-    /// Expanded state of a disclosure or menu trigger.
-    #[must_use]
-    pub fn expanded(mut self, expanded: bool) -> Self {
-        self.node.expanded = Some(expanded);
         self
     }
 

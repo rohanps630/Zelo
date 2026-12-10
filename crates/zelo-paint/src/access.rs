@@ -184,6 +184,9 @@ pub fn build_tree_update(
         if let Some(expanded) = node.expanded {
             access.set_expanded(expanded);
         }
+        if let Some(level) = node.level {
+            access.set_level(level as usize);
+        }
         if node.invalid {
             access.set_invalid(accesskit::Invalid::True);
         }
@@ -314,3 +317,7 @@ mod tests;
 #[cfg(test)]
 #[path = "access/tests_selection.rs"]
 mod tests_selection;
+
+#[cfg(test)]
+#[path = "access/tests_level.rs"]
+mod tests_level;

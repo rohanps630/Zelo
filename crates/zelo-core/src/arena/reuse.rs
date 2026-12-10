@@ -89,6 +89,7 @@ impl Node {
             || self.checked != next.checked
             || self.numeric != next.numeric
             || self.expanded != next.expanded
+            || self.level != next.level
             || self.invalid != next.invalid
             || self.required != next.required
             || self.description != next.description
