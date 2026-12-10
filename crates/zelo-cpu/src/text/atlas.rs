@@ -19,7 +19,9 @@ const ATLAS_BYTE_BUDGET: usize = 64 * 1024 * 1024;
 ///
 /// The weight is part of the key so bold and semibold glyphs never share a mask
 /// with the regular face, even when a variable font serves every weight from the
-/// same blob and glyph index.
+/// same blob and glyph index. The synthetic-oblique skew and any synthesis
+/// variation settings (`ital`/`slnt`/`wdth` axes, T33d) are keyed the same
+/// way, so a slanted glyph never serves an upright run (or vice versa).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GlyphKey {
     font_blob_id: u64,
@@ -27,6 +29,32 @@ struct GlyphKey {
     glyph_id: u32,
     size_tenths: u32,
     weight: FontWeight,
+    /// Oblique skew in tenths of a degree; 0 = upright (T33d).
+    skew_tenths: i32,
+    /// Synthesis variation settings as `(tag bits, value bits)`, padded
+    /// with zeros past `variation_count` (at most three exist).
+    variations: [(u32, u32); 3],
+    variation_count: u8,
+}
+
+/// One glyph rasterization request (T33d bundles the synthesis inputs
+/// so the call stays readable): `skew_degrees` is the synthetic-oblique
+/// angle (0 = upright); `variations` are the synthesis variation
+/// settings parley computed for the run as raw tag bytes (e.g. an
+/// `ital` or `slnt` axis on a variable font) — bytes, not a `Tag` type,
+/// because parley/fontique and skrifa pin different `Tag` crates. The
+/// weight variation is applied from `weight` unless the settings
+/// already carry `wght`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GlyphRequest<'a> {
+    pub font_blob_id: u64,
+    pub font_bytes: &'a [u8],
+    pub font_index: u32,
+    pub glyph_id: u32,
+    pub size_px: f32,
+    pub weight: FontWeight,
+    pub skew_degrees: f32,
+    pub variations: &'a [([u8; 4], f32)],
 }
 
 #[derive(Debug, Clone)]
@@ -41,36 +69,46 @@ pub(crate) struct CachedGlyph {
 
 struct ZenoPathSink {
     commands: Vec<Command>,
+    /// Tangent of the synthetic-oblique angle (T33d); 0 = upright.
+    skew_tan: f32,
 }
 
 impl ZenoPathSink {
-    fn new() -> Self {
+    fn new(skew_degrees: f32) -> Self {
         Self {
             commands: Vec::with_capacity(64),
+            skew_tan: skew_degrees.to_radians().tan(),
         }
+    }
+
+    /// Font Y-up point -> screen Y-down point, sheared by the oblique
+    /// angle: points above the baseline (positive font y) shift right,
+    /// descenders shift left — the classic synthetic-italic slant.
+    fn point(&self, x: f32, y: f32) -> Vector {
+        Vector::new(x + self.skew_tan * y, -y)
     }
 }
 
 impl PathSink for ZenoPathSink {
     // Convert skrifa's Y-up font coordinates directly into Y-down screen coordinates.
     fn move_to(&mut self, x: f32, y: f32) {
-        self.commands.push(Command::MoveTo(Vector::new(x, -y)));
+        self.commands.push(Command::MoveTo(self.point(x, y)));
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.commands.push(Command::LineTo(Vector::new(x, -y)));
+        self.commands.push(Command::LineTo(self.point(x, y)));
     }
 
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
         self.commands
-            .push(Command::QuadTo(Vector::new(cx0, -cy0), Vector::new(x, -y)));
+            .push(Command::QuadTo(self.point(cx0, cy0), self.point(x, y)));
     }
 
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
         self.commands.push(Command::CurveTo(
-            Vector::new(cx0, -cy0),
-            Vector::new(cx1, -cy1),
-            Vector::new(x, -y),
+            self.point(cx0, cy0),
+            self.point(cx1, cy1),
+            self.point(x, y),
         ));
     }
 
@@ -197,23 +235,33 @@ impl GlyphAtlas {
         Some(font)
     }
 
-    pub(crate) fn get_or_rasterize(
-        &mut self,
-        font_blob_id: u64,
-        font_bytes: &[u8],
-        font_index: u32,
-        glyph_id: u32,
-        size_px: f32,
-        weight: FontWeight,
-    ) -> Option<&CachedGlyph> {
+    /// Rasterizes one glyph from a bundled [`GlyphRequest`].
+    pub(crate) fn get_or_rasterize(&mut self, request: &GlyphRequest<'_>) -> Option<&CachedGlyph> {
+        let GlyphRequest {
+            font_blob_id,
+            font_bytes,
+            font_index,
+            glyph_id,
+            size_px,
+            weight,
+            skew_degrees,
+            variations,
+        } = *request;
         self.tick = self.tick.saturating_add(1);
         let current_tick = self.tick;
+        let mut key_variations = [(0_u32, 0_u32); 3];
+        for (slot, (tag, value)) in key_variations.iter_mut().zip(variations.iter().take(3)) {
+            *slot = (u32::from_be_bytes(*tag), value.to_bits());
+        }
         let key = GlyphKey {
             font_blob_id,
             font_index,
             glyph_id,
             size_tenths: (size_px * 10.0).round().max(1.0) as u32,
             weight,
+            skew_tenths: (skew_degrees * 10.0).round() as i32,
+            variations: key_variations,
+            variation_count: variations.len().min(3) as u8,
         };
 
         if let Some(entry) = self.entries.get_mut(&key) {
@@ -222,17 +270,23 @@ impl GlyphAtlas {
         }
 
         let font = self.font_for(font_blob_id, font_bytes, font_index)?;
-        let instance = if weight == FontWeight::Regular {
+        let has_weight_axis_setting = variations.iter().any(|(tag, _)| tag == b"wght");
+        let instance = if weight == FontWeight::Regular && variations.is_empty() {
             font
         } else {
-            font.instance_builder()
-                .variations([("wght", weight.value())])
-                .build()
+            let mut settings: Vec<(skrifa::Tag, f32)> = variations
+                .iter()
+                .map(|(tag, value)| (skrifa::Tag::new(tag), *value))
+                .collect();
+            if weight != FontWeight::Regular && !has_weight_axis_setting {
+                settings.push((skrifa::Tag::new(b"wght"), weight.value()));
+            }
+            font.instance_builder().variations(settings).build()
         };
         let scaler = ScalerFont::hinted(instance, size_px, HintOptions::auto());
         let outline = scaler.outline(GlyphId::new(glyph_id))?;
 
-        let mut sink = ZenoPathSink::new();
+        let mut sink = ZenoPathSink::new(skew_degrees);
         outline.draw(DrawMemory::Scratch, &mut sink).ok()?;
         if sink.commands.is_empty() {
             return None;
@@ -271,7 +325,16 @@ mod tests {
 
     fn glyph(atlas: &mut GlyphAtlas, glyph_id: u32, size: f32) -> Option<usize> {
         atlas
-            .get_or_rasterize(1, BUNDLED_SANS, 0, glyph_id, size, FontWeight::Regular)
+            .get_or_rasterize(&GlyphRequest {
+                font_blob_id: 1,
+                font_bytes: BUNDLED_SANS,
+                font_index: 0,
+                glyph_id,
+                size_px: size,
+                weight: FontWeight::Regular,
+                skew_degrees: 0.0,
+                variations: &[],
+            })
             .map(|g| g.mask.len())
     }
 

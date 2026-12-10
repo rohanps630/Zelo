@@ -1,6 +1,8 @@
 //! Declarative text-run description recorded into a [`PaintList`](crate::PaintList).
 
-use zelo_core::{Color, FontFamily, FontWeight, Point, Size, TextAlign, TextOverflow, TextSpan};
+use zelo_core::{
+    Color, FontFamily, FontStyle, FontWeight, Point, Size, TextAlign, TextOverflow, TextSpan,
+};
 
 /// Declarative description of one text run emitted into a [`PaintList`](crate::PaintList).
 ///
@@ -13,6 +15,9 @@ pub struct TextRunSpec<'a> {
     pub font_size: f32,
     pub weight: FontWeight,
     pub family: FontFamily,
+    /// Run font style (T33d); backends use a real italic face when one
+    /// shaped the run and synthesize the slant otherwise.
+    pub font_style: FontStyle,
     pub color: Color,
     /// Content box the text is laid out inside (logical pixels).
     pub frame: Size,
@@ -44,6 +49,7 @@ impl<'a> TextRunSpec<'a> {
             font_size,
             weight: FontWeight::Regular,
             family: FontFamily::Sans,
+            font_style: FontStyle::Normal,
             color,
             frame: Size::ZERO,
             wrap: false,
@@ -74,6 +80,13 @@ impl<'a> TextRunSpec<'a> {
     #[must_use]
     pub const fn family(mut self, family: FontFamily) -> Self {
         self.family = family;
+        self
+    }
+
+    /// Run font style (T33d); `Normal` keeps today's upright shaping.
+    #[must_use]
+    pub const fn font_style(mut self, style: FontStyle) -> Self {
+        self.font_style = style;
         self
     }
 

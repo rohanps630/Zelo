@@ -380,6 +380,7 @@ fn emit_tree(
                     .center_vertical(node.center_vertical)
                     .selection(selection)
                     .spans(&node.text_spans);
+                spec.font_style = node.font_style;
                 spec.line_height = node.line_height;
                 spec.letter_spacing = node.letter_spacing;
                 spec.text_overflow = node.text_overflow;

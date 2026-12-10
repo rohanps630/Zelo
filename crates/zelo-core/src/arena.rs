@@ -8,12 +8,13 @@ use crate::geometry::{BoxShadow, Color, Point, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
-use crate::text::{FontFamily, FontWeight, TextAlign};
+use crate::text::{FontFamily, FontStyle, FontWeight, TextAlign};
 
 pub use crate::geometry::IconKind;
 pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
 mod detached;
+mod phase_error;
 mod reuse;
 
 new_key_type! {
@@ -105,6 +106,8 @@ pub struct Node {
     /// Weight of [`Node::text`], resolved by the shaping engine at measure and paint.
     pub font_weight: FontWeight,
     pub font_family: FontFamily,
+    /// Font style of [`Node::text`] (T33d); measured and painted alike.
+    pub font_style: FontStyle,
     /// Horizontal alignment of [`Node::text`] inside the content box.
     pub text_align: TextAlign,
     /// Centers [`Node::text`] vertically inside the content box.
@@ -175,6 +178,7 @@ impl Default for Node {
             font_size: 14.0,
             font_weight: FontWeight::Regular,
             font_family: FontFamily::Sans,
+            font_style: FontStyle::Normal,
             text_align: TextAlign::Start,
             center_vertical: false,
             wrap: true,
@@ -213,25 +217,6 @@ pub enum PhaseError {
     /// the arena depth cap (reported, never a silent no-op — T10b).
     CycleOrDepthLimit,
 }
-
-impl std::fmt::Display for PhaseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::MutationDuringPaint => f.write_str(
-                "cannot mutate UI arena during PaintReadOnly phase; \
-                     build and mutate the tree in `view()`/input handlers, not during paint",
-            ),
-            Self::InvalidPhaseTransition { from, to } => {
-                write!(f, "invalid frame phase transition: {from:?} -> {to:?}")
-            }
-            Self::CycleOrDepthLimit => f.write_str(
-                "append_child refused: attach would form a cycle or exceed the arena depth cap",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for PhaseError {}
 
 /// Generational UI node arena with phase enforcement.
 #[derive(Debug)]

@@ -25,11 +25,12 @@ updated in the same change.
   draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic fonts are bundled —
   non-Latin text falls back to platform fonts in default native builds and is
   missing in bundled-font (harness/catalog/web) builds. No OpenType feature
-  settings. Italic is deferred: no italic face is bundled and the glyph
-  path has no skew transform, so italic would need either a face or a
-  skew-capable rasterizer (decided against adding binary assets here).
-  Per-node line height, letter spacing, and single-line ellipsis
-  (`text_overflow`) are supported in measure and paint (T33).
+  settings. Per-node line height, letter spacing, single-line ellipsis
+  (`text_overflow`), and italic (`font_style`, T33d) are supported in
+  measure and paint: italic uses a real italic face when the font
+  database has one (native builds) and a synthetic oblique skew
+  otherwise (bundled-font builds ship Regular-only faces — synthesizing
+  was chosen over bundling italic binary assets).
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
   border width never affects layout (focus rings swap inside the box; use

@@ -413,6 +413,7 @@ impl Cx<'_> {
         let request = TextHitRequest::new(text, font_size, origin, clamped)
             .weight(weight)
             .family(target.font_family)
+            .font_style(target.font_style)
             .max_width(target.wrap.then_some(max_width))
             .dpr(self.scale_factor);
         let hit = self.text.as_mut()?.hit_test_index(&request);

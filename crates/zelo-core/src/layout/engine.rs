@@ -199,6 +199,7 @@ impl LayoutEngine {
                     crate::text::MeasureSpec {
                         weight: node.font_weight,
                         family: node.font_family,
+                        font_style: node.font_style,
                         spans: &node.text_spans,
                         style: crate::text::TextStyle {
                             line_height: node.line_height,

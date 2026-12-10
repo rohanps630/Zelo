@@ -1,6 +1,6 @@
 //! Caret and selection highlighting positioned by the shared Parley layout.
 
-use zelo_core::{Color, Point, Rect};
+use zelo_core::{Color, Point, Rect, TextHitRequest, TextHitTest};
 
 use super::{TextDraw, TextEngine};
 use crate::{DrawContext, SurfaceBuffer};
@@ -127,6 +127,7 @@ impl TextEngine {
             request.font_size,
             request.weight,
             request.family,
+            request.font_style,
             scale,
             request.max_width,
             &[],
@@ -143,5 +144,44 @@ impl TextEngine {
             width,
             height,
         ))
+    }
+}
+
+impl TextHitTest for TextEngine {
+    fn hit_test_index(&mut self, request: &TextHitRequest<'_>) -> usize {
+        if request.text.is_empty() {
+            return 0;
+        }
+        let scale = request.dpr.max(1.0);
+        let layout = self.build_layout(
+            request.text,
+            request.font_size,
+            request.weight,
+            request.family,
+            request.font_style,
+            scale,
+            request.max_width,
+            &[],
+            None,
+            None,
+        );
+        let x = (request.point.x - request.origin.x) * scale;
+        let y = ((request.point.y - request.origin.y) * scale).clamp(0.0, layout.height().max(0.0));
+        let Some((cluster, side)) = parley::Cluster::from_point(&layout, x, y) else {
+            return 0;
+        };
+        let range = cluster.text_range();
+        match side {
+            parley::ClusterSide::Left => range.start,
+            _ => range.end,
+        }
+    }
+
+    fn caret_rect_for(
+        &mut self,
+        request: &TextHitRequest<'_>,
+        index: usize,
+    ) -> Option<zelo_core::Rect> {
+        self.caret_rect_for(request, index)
     }
 }

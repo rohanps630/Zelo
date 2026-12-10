@@ -7,6 +7,13 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Italic text (T33d): `El::font_style(FontStyle::Italic)` (plus
+  `TextStyle`/`TextRole` support and `TextSpan::italic`) flows through
+  layout measure, paint, hit-testing, and the GPU mask path. Native
+  builds shape with a real italic face when the platform provides one;
+  bundled-font builds synthesize the slant with a 14° oblique skew in
+  the glyph rasterizer (parley's synthesis), with `ital`/`slnt`
+  variable-font axes applied when present. Additive only.
 - Viewport-aware overlays (T28g): `context_menu_in_viewport` /
   `context_menu_auto_in_viewport` clamp the panel inside the window by
   its exact size (`menu_size`); `popover_in_viewport` /

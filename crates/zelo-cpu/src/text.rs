@@ -4,26 +4,31 @@
 pub mod atlas;
 mod cache;
 mod caret;
+mod clip;
 mod ellipsis;
 mod measure;
 
 pub use measure::EngineMeasure;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_italic;
 
 use std::fmt;
 
 use parley::layout::AlignmentOptions;
+use parley::style::FontStyle as ParleyStyle;
 use parley::style::FontWeight as ParleyWeight;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
 use parley::{Alignment, FontContext, LayoutContext, PositionedLayoutItem, StyleProperty};
 use zelo_core::{
-    Color, FontFamily as TextFamily, FontWeight, Point, Size, TextAlign, TextHitRequest,
-    TextHitTest, TextOverflow, TextSpan,
+    Color, FontFamily as TextFamily, FontStyle, FontWeight, Point, Size, TextAlign, TextOverflow,
+    TextSpan,
 };
 
 use crate::{DrawContext, SurfaceBuffer};
 pub use atlas::GlyphAtlas;
+use clip::{break_width, run_misses_clip};
 
 /// Largest logical font size shaped (physical size is this × scale).
 const MAX_FONT_SIZE: f32 = 512.0;
@@ -33,6 +38,8 @@ const MAX_FONT_SIZE: f32 = 512.0;
 pub struct MeasureStyle<'a> {
     pub weight: FontWeight,
     pub family: TextFamily,
+    /// Run font style (T33d), shaped exactly as paint shapes it.
+    pub font_style: FontStyle,
     pub spans: &'a [TextSpan],
     pub line_height: Option<f32>,
     pub letter_spacing: Option<f32>,
@@ -47,6 +54,8 @@ pub struct TextDraw<'a> {
     pub font_size: f32,
     pub weight: FontWeight,
     pub family: TextFamily,
+    /// Run font style (T33d); synthesis slant comes from the run itself.
+    pub font_style: FontStyle,
     pub color: Color,
     /// Content box in logical pixels (used for alignment and vertical centering).
     pub frame: Size,
@@ -62,41 +71,6 @@ pub struct TextDraw<'a> {
     pub text_overflow: Option<TextOverflow>,
     pub selection_color: Option<Color>,
     pub caret_color: Option<Color>,
-}
-
-/// True when no pixel of `draw` can land inside `clip` (physical pixels), so
-/// shaping can be skipped. The run starts at its origin (less one em for
-/// glyph overshoot); downward it covers its frame, or its own line boxes when
-/// the text overflows a shorter (even zero-height) frame, plus one em.
-/// Line-break width for a run: only wrapping runs break, at the frame
-/// width. Unwrapped (button label) runs never break — alignment is
-/// applied as an origin offset instead.
-fn break_width(wrap: bool, frame_width: f32) -> Option<f32> {
-    (wrap && frame_width > 0.0).then_some(frame_width)
-}
-
-fn run_misses_clip(draw: &TextDraw<'_>, scale: f32, clip: [u32; 4]) -> bool {
-    let em = draw.font_size * scale;
-    let x0 = draw.origin.x * scale;
-    let y0 = draw.origin.y * scale;
-    if x0 - em >= clip[2] as f32 || y0 - em >= clip[3] as f32 {
-        return true;
-    }
-    let lines = draw.text.split('\n').count().max(1) as f32;
-    let line_box = lines * TextEngine::line_height(draw.font_size) * draw.font_size;
-    let height = draw.frame.height.max(line_box + draw.font_size);
-    if y0 + height * scale <= clip[1] as f32 {
-        return true;
-    }
-    // Rightward, a wrapped run stays in its frame; an unwrapped one may spill
-    // past it, bounded by 1.5 em per character (wider than any UI glyph).
-    let width = if draw.wrap && draw.frame.width > 0.0 {
-        draw.frame.width + draw.font_size
-    } else {
-        let text_bound = draw.text.chars().count() as f32 * 1.5 * draw.font_size;
-        draw.frame.width.max(text_bound)
-    };
-    x0 + width * scale <= clip[0] as f32
 }
 
 /// Shared system font database, Parley layout scratch space, and LRU glyph atlas.
@@ -192,6 +166,7 @@ impl TextEngine {
         font_size: f32,
         weight: FontWeight,
         family: TextFamily,
+        font_style: FontStyle,
         scale: f32,
         max_width: Option<f32>,
         spans: &[TextSpan],
@@ -215,6 +190,7 @@ impl TextEngine {
             font_size,
             weight,
             family,
+            font_style,
             scale: scale.max(1.0),
             max_width,
             spans,
@@ -236,6 +212,7 @@ impl TextEngine {
         )));
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::FontWeight(ParleyWeight::new(weight.value())));
+        builder.push_default(StyleProperty::FontStyle(parley_style(font_style)));
         builder.push_default(StyleProperty::LetterSpacing(spacing));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
             height_multiple,
@@ -259,6 +236,16 @@ impl TextEngine {
             if let Some(span_weight) = span.weight {
                 builder.push(
                     StyleProperty::FontWeight(ParleyWeight::new(span_weight.value())),
+                    range.clone(),
+                );
+            }
+            if let Some(span_italic) = span.italic {
+                builder.push(
+                    StyleProperty::FontStyle(parley_style(if span_italic {
+                        FontStyle::Italic
+                    } else {
+                        FontStyle::Normal
+                    })),
                     range.clone(),
                 );
             }
@@ -305,6 +292,7 @@ impl TextEngine {
                     draw.font_size,
                     draw.weight,
                     draw.family,
+                    draw.font_style,
                     scale,
                     None,
                     draw.spans,
@@ -320,6 +308,7 @@ impl TextEngine {
                         draw.font_size,
                         draw.weight,
                         draw.family,
+                        draw.font_style,
                         scale,
                         frame_width,
                         draw.spans,
@@ -332,6 +321,7 @@ impl TextEngine {
                         draw.font_size,
                         draw.weight,
                         draw.family,
+                        draw.font_style,
                         scale,
                         Some(draw.frame.width),
                         draw.spans,
@@ -345,6 +335,7 @@ impl TextEngine {
                     draw.font_size,
                     draw.weight,
                     draw.family,
+                    draw.font_style,
                     scale,
                     break_width,
                     draw.spans,
@@ -413,16 +404,29 @@ impl TextEngine {
                     draw.color
                 };
                 let run_weight = FontWeight::nearest(run.font_attrs().weight.value());
+                // T33d synthesis: parley already picked a real italic
+                // face when one exists (no skew then); otherwise it
+                // reports the fallback skew (and any ital/slnt axis
+                // variation) for the rasterizer to apply.
+                let synthesis = run.synthesis();
+                let skew_degrees = synthesis.skew().unwrap_or(0.0);
+                let variations: Vec<([u8; 4], f32)> = synthesis
+                    .variation_settings()
+                    .iter()
+                    .map(|(tag, value)| (tag.to_be_bytes(), *value))
+                    .collect();
 
                 for glyph in glyph_run.positioned_glyphs() {
-                    let Some(cached) = self.atlas.get_or_rasterize(
+                    let Some(cached) = self.atlas.get_or_rasterize(&atlas::GlyphRequest {
                         font_blob_id,
                         font_bytes,
                         font_index,
-                        glyph.id,
-                        run_font_size,
-                        run_weight,
-                    ) else {
+                        glyph_id: glyph.id,
+                        size_px: run_font_size,
+                        weight: run_weight,
+                        skew_degrees,
+                        variations: &variations,
+                    }) else {
                         continue;
                     };
 
@@ -495,41 +499,11 @@ impl TextEngine {
     }
 }
 
-impl TextHitTest for TextEngine {
-    fn hit_test_index(&mut self, request: &TextHitRequest<'_>) -> usize {
-        if request.text.is_empty() {
-            return 0;
-        }
-        let scale = request.dpr.max(1.0);
-        let layout = self.build_layout(
-            request.text,
-            request.font_size,
-            request.weight,
-            request.family,
-            scale,
-            request.max_width,
-            &[],
-            None,
-            None,
-        );
-        let x = (request.point.x - request.origin.x) * scale;
-        let y = ((request.point.y - request.origin.y) * scale).clamp(0.0, layout.height().max(0.0));
-        let Some((cluster, side)) = parley::Cluster::from_point(&layout, x, y) else {
-            return 0;
-        };
-        let range = cluster.text_range();
-        match side {
-            parley::ClusterSide::Left => range.start,
-            _ => range.end,
-        }
-    }
-
-    fn caret_rect_for(
-        &mut self,
-        request: &TextHitRequest<'_>,
-        index: usize,
-    ) -> Option<zelo_core::Rect> {
-        self.caret_rect_for(request, index)
+/// Maps a Zelo [`FontStyle`] onto Parley's.
+fn parley_style(style: FontStyle) -> ParleyStyle {
+    match style {
+        FontStyle::Normal => ParleyStyle::Normal,
+        FontStyle::Italic => ParleyStyle::Italic,
     }
 }
 
