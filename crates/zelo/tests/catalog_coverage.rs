@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
-const EXCEPTIONS: [(&str, &str); 13] = [
+const EXCEPTIONS: [(&str, &str); 15] = [
     (
         "button",
         "unstyled base constructor; the catalog demos button_auto/button_styled, \
@@ -30,10 +30,9 @@ const EXCEPTIONS: [(&str, &str); 13] = [
     ),
     (
         "text_input",
-        "always-unfocused variant; kit docs direct runtime apps to TextEdit::view_state, \
-         which the catalog uses",
+        "state-free helper; the catalog uses TextEdit::view_auto directly",
     ),
-    ("textarea", "always-unfocused variant; see text_input"),
+    ("textarea", "state-free helper; see text_input"),
     (
         "select_menu",
         "styled form superseded by select_menu_auto on every page (hover is \
@@ -68,6 +67,14 @@ const EXCEPTIONS: [(&str, &str); 13] = [
         "scrollbar",
         "non-interactive thumb used inside scroll_view_stateful; every catalog \
          scrollbar that must respond to the pointer uses scrollbar_interactive_auto",
+    ),
+    (
+        "collapsible",
+        "styled form superseded by collapsible_auto on every page; see select_menu",
+    ),
+    (
+        "split_pane",
+        "styled form superseded by split_pane_auto on every page; see select_menu",
     ),
 ];
 
@@ -159,7 +166,10 @@ fn every_prelude_widget_constructor_appears_in_the_catalog() {
     collect_rs(&manifest.join("src/catalog"), &mut catalog_files);
     // The shell/pages are not the only catalog surface: the coverage
     // claim is about the catalog app, whose code all lives above.
-    let catalog_source: String = catalog_files.iter().map(|f| read(f)).collect();
+    let catalog_source: String = catalog_files
+        .iter()
+        .map(|f| strip_comments_and_strings(&read(f)))
+        .collect();
 
     let exception_names: BTreeSet<&str> = EXCEPTIONS.iter().map(|(name, _)| *name).collect();
     let mut uncovered: Vec<String> = Vec::new();
@@ -190,4 +200,169 @@ fn every_prelude_widget_constructor_appears_in_the_catalog() {
             "stale exception {name}: no longer a prelude constructor"
         );
     }
+}
+
+/// Blanks out `//`/`/* */` comments and string/char literals so a
+/// constructor name appearing only in prose or a literal cannot pass
+/// the coverage gate (T31j).
+fn strip_comments_and_strings(source: &str) -> String {
+    #[derive(PartialEq)]
+    enum State {
+        Normal,
+        LineComment,
+        BlockComment(usize),
+        Str,
+        RawStr(usize),
+        CharLit,
+    }
+    let chars: Vec<char> = source.chars().collect();
+    let mut out: Vec<char> = Vec::with_capacity(chars.len());
+    let mut state = State::Normal;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        match state {
+            State::Normal => {
+                if c == '/' && next == Some('/') {
+                    state = State::LineComment;
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                } else if c == '/' && next == Some('*') {
+                    state = State::BlockComment(1);
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                } else if c == '"' {
+                    state = State::Str;
+                    out.push(' ');
+                    i += 1;
+                } else if c == 'r' && (next == Some('"') || next == Some('#')) {
+                    // Raw string r"..." or r#'...'#: count hashes.
+                    let mut hashes = 0usize;
+                    let mut j = i + 1;
+                    while chars.get(j) == Some(&'#') {
+                        hashes += 1;
+                        j += 1;
+                    }
+                    if chars.get(j) == Some(&'"') {
+                        state = State::RawStr(hashes);
+                        out.extend(std::iter::repeat_n(' ', j - i + 1));
+                        i = j + 1;
+                    } else {
+                        out.push(c);
+                        i += 1;
+                    }
+                } else if c == '\'' && is_char_literal(&chars, i) {
+                    state = State::CharLit;
+                    out.push(' ');
+                    i += 1;
+                } else {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+            State::LineComment => {
+                out.push(if c == '\n' { '\n' } else { ' ' });
+                if c == '\n' {
+                    state = State::Normal;
+                }
+                i += 1;
+            }
+            State::BlockComment(depth) => {
+                if c == '/' && next == Some('*') {
+                    state = State::BlockComment(depth + 1);
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                } else if c == '*' && next == Some('/') {
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                    state = if depth <= 1 {
+                        State::Normal
+                    } else {
+                        State::BlockComment(depth - 1)
+                    };
+                } else {
+                    out.push(if c == '\n' { '\n' } else { ' ' });
+                    i += 1;
+                }
+            }
+            State::Str => {
+                if c == '\\' {
+                    out.push(' ');
+                    if next.is_some() {
+                        out.push(' ');
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                } else if c == '"' {
+                    out.push(' ');
+                    state = State::Normal;
+                    i += 1;
+                } else {
+                    out.push(if c == '\n' { '\n' } else { ' ' });
+                    i += 1;
+                }
+            }
+            State::RawStr(hashes) => {
+                if c == '"' && (1..=hashes).all(|k| chars.get(i + k) == Some(&'#')) && hashes > 0 {
+                    out.extend(std::iter::repeat_n(' ', hashes + 1));
+                    i += hashes + 1;
+                    state = State::Normal;
+                } else if c == '"' && hashes == 0 {
+                    out.push(' ');
+                    i += 1;
+                    state = State::Normal;
+                } else {
+                    out.push(if c == '\n' { '\n' } else { ' ' });
+                    i += 1;
+                }
+            }
+            State::CharLit => {
+                out.push(' ');
+                i += 1;
+                if c == '\\' {
+                    if next.is_some() {
+                        out.push(' ');
+                        i += 1;
+                    }
+                } else if c == '\'' {
+                    state = State::Normal;
+                }
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Heuristic char-literal detector: `'` + (escape | single char) + `'`.
+fn is_char_literal(chars: &[char], start: usize) -> bool {
+    match chars.get(start + 1) {
+        Some('\\') => chars.get(start + 3) == Some(&'\''),
+        Some(_) => {
+            chars.get(start + 2) == Some(&'\'')
+                && chars
+                    .get(start + 3)
+                    .is_none_or(|c| !c.is_ascii_alphanumeric())
+        }
+        None => false,
+    }
+}
+
+#[test]
+fn stripper_blanks_comments_and_literals() {
+    let src = "let x = widget_a(1); // widget_b( mentioned\n/* widget_c( */ let s = \"widget_d(\";";
+    let stripped = strip_comments_and_strings(src);
+    assert!(stripped.contains("widget_a("), "{stripped}");
+    assert!(!stripped.contains("widget_b("), "{stripped}");
+    assert!(!stripped.contains("widget_c("), "{stripped}");
+    assert!(!stripped.contains("widget_d("), "{stripped}");
+    let src2 = "let r = r#\"widget_e(\"#; call_thing();";
+    let stripped2 = strip_comments_and_strings(src2);
+    assert!(!stripped2.contains("widget_e("), "{stripped2}");
+    assert!(stripped2.contains("call_thing"), "{stripped2}");
 }

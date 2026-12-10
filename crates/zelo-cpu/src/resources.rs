@@ -106,7 +106,16 @@ pub trait RenderBackend: zelo_paint::Renderer<Error: std::fmt::Display> {
         Self: Sized;
     fn resources(&mut self) -> &mut RenderResources;
     fn surface(&self) -> &crate::SurfaceBuffer;
+    /// Frees an uploaded path and its cached masks (T37c). Default: the
+    /// backend keeps no path store (its caches are byte-bounded anyway).
+    fn remove_path(&mut self, _id: zelo_core::PathId) -> bool {
+        false
+    }
     fn resize_surface(&mut self, physical_width: u32, physical_height: u32);
+    /// Requested surface dims when clamped/failed (T37l), for reporting.
+    fn surface_clamp_info(&self) -> Option<(u32, u32)> {
+        self.surface().clamp_info()
+    }
     /// Clip/transform scratch capacities, for allocation assertions.
     fn scratch_capacity(&self) -> (usize, usize) {
         (0, 0)
@@ -132,6 +141,10 @@ impl RenderBackend for crate::CpuRenderer {
 
     fn resize_surface(&mut self, physical_width: u32, physical_height: u32) {
         Self::resize(self, physical_width, physical_height)
+    }
+
+    fn remove_path(&mut self, id: zelo_core::PathId) -> bool {
+        Self::remove_path(self, id)
     }
 
     fn scratch_capacity(&self) -> (usize, usize) {

@@ -18,7 +18,7 @@ impl El {
     /// Paint-only opacity multiplier, clamped to `0.0..=1.0`.
     #[must_use]
     pub fn opacity(mut self, opacity: f32) -> Self {
-        self.node.opacity = opacity.clamp(0.0, 1.0);
+        self.node.opacity = super::finite_or_zero(opacity).clamp(0.0, 1.0);
         self
     }
 }

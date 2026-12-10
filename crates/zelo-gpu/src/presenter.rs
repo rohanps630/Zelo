@@ -24,6 +24,30 @@ pub(crate) fn negotiate_format(available: &[wgpu::TextureFormat]) -> Option<wgpu
         .find(|preferred| available.contains(preferred))
 }
 
+/// Shared first-error sink for device error handlers.
+pub(super) type DeviceErrorSink = std::sync::Arc<std::sync::Mutex<Option<String>>>;
+
+fn record_device_error(sink: &DeviceErrorSink, message: String) {
+    if let Ok(mut slot) = sink.lock()
+        && slot.is_none()
+    {
+        *slot = Some(message);
+    }
+}
+
+/// Installs uncaptured-error and device-lost handlers that record the
+/// first message into `sink` instead of wgpu's default panicking
+/// handler (T17). The next render/present surfaces it as an `Err`.
+pub(crate) fn install_device_handlers(device: &wgpu::Device, sink: DeviceErrorSink) {
+    let uncaptured_sink = sink.clone();
+    device.on_uncaptured_error(std::sync::Arc::new(move |error| {
+        record_device_error(&uncaptured_sink, format!("wgpu uncaptured error: {error}"));
+    }));
+    device.set_device_lost_callback(move |reason, message| {
+        record_device_error(&sink, format!("wgpu device lost ({reason:?}): {message}"));
+    });
+}
+
 /// Device/format state shared between `GpuRenderer` (direct-present mode)
 /// and its `WgpuPresenter`: created empty by `zelo::run_gpu`, populated by
 /// the presenter at window creation with a surface-compatible device, and
@@ -32,6 +56,7 @@ pub struct SharedGpu {
     instance: wgpu::Instance,
     inner: std::sync::Mutex<Option<SharedInner>>,
     source: std::sync::Mutex<Option<wgpu::Texture>>,
+    device_error: DeviceErrorSink,
 }
 
 impl std::fmt::Debug for SharedGpu {
@@ -62,6 +87,7 @@ impl SharedGpu {
             instance: wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()),
             inner: std::sync::Mutex::new(None),
             source: std::sync::Mutex::new(None),
+            device_error: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -113,6 +139,12 @@ impl SharedGpu {
         *slot = Some(texture);
     }
 
+    /// Shared sink the device handlers record into.
+    #[must_use]
+    pub(crate) fn device_error_sink(&self) -> DeviceErrorSink {
+        self.device_error.clone()
+    }
+
     /// Takes (drains) the pending frame texture, if any this frame.
     pub(crate) fn take_source(&self) -> Option<wgpu::Texture> {
         self.source
@@ -157,6 +189,7 @@ impl SharedGpu {
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
+        install_device_handlers(&device, self.device_error.clone());
         surface.configure(&device, &config);
         self.install(device, queue, format);
         Ok((surface, config))
@@ -174,6 +207,7 @@ pub struct WgpuPresenter {
     staging_data: Vec<u8>,
     /// Direct-present hand-off to the renderer; `None` in standalone mode.
     shared: Option<Arc<SharedGpu>>,
+    device_error: DeviceErrorSink,
 }
 
 impl std::fmt::Debug for WgpuPresenter {
@@ -214,6 +248,8 @@ impl WgpuPresenter {
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
+        let device_error: DeviceErrorSink = std::sync::Arc::new(std::sync::Mutex::new(None));
+        install_device_handlers(&device, device_error.clone());
         surface.configure(&device, &config);
         Ok(Self {
             device,
@@ -224,6 +260,7 @@ impl WgpuPresenter {
             staging: None,
             staging_data: Vec::new(),
             shared: None,
+            device_error,
         })
     }
 
@@ -248,24 +285,83 @@ impl WgpuPresenter {
             extent: (width.max(1), height.max(1)),
             staging: None,
             staging_data: Vec::new(),
+            device_error: shared.device_error_sink(),
             shared: Some(shared),
         })
     }
 
-    /// GPU-side blit of the renderer's finished target texture into the
-    /// acquired swapchain frame. A size mismatch (resize in flight) skips
-    /// the copy for one frame; the next frame is aligned again.
-    fn present_gpu_source(&self, source: &wgpu::Texture) -> Result<(), PlatformError> {
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            other => {
-                return Err(PlatformError::PresentFailed(format!(
-                    "surface frame unavailable: {other:?}"
-                )));
+    /// Acquires one surface frame under the present policy (T17):
+    /// suboptimal frames present after a reconfigure, outdated/lost
+    /// surfaces reconfigure and retry once, timeout/occluded skip.
+    fn acquire_frame(&mut self) -> Result<Option<wgpu::SurfaceTexture>, PlatformError> {
+        use crate::present_policy::{PresentAction, SurfaceStatus, classify};
+        for attempt in 0..2 {
+            let acquired = self.surface.get_current_texture();
+            let status = SurfaceStatus::from_wgpu(&acquired);
+            match classify(status) {
+                PresentAction::Present => {
+                    let frame = match acquired {
+                        wgpu::CurrentSurfaceTexture::Success(frame)
+                        | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                        _ => return Ok(None),
+                    };
+                    if status == SurfaceStatus::Suboptimal {
+                        self.surface.configure(&self.device, &self.config);
+                    }
+                    return Ok(Some(frame));
+                }
+                PresentAction::ReconfigureRetry => {
+                    if attempt == 0 {
+                        self.surface.configure(&self.device, &self.config);
+                        continue;
+                    }
+                    // Still unavailable after one reconfigure: skip the
+                    // frame (the runner keeps the previous frame up)
+                    // rather than failing the app.
+                    return Ok(None);
+                }
+                PresentAction::SkipFrame => return Ok(None),
+                PresentAction::Fatal => {
+                    return Err(PlatformError::PresentFailed(
+                        "surface validation error (see device error sink)".to_owned(),
+                    ));
+                }
             }
-        };
+        }
+        Ok(None)
+    }
+
+    /// Drains the first recorded device error, if any.
+    fn take_device_error(&self) -> Option<String> {
+        self.device_error
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()
+    }
+
+    /// GPU-side blit of the renderer's finished target texture into the
+    /// acquired swapchain frame. A size mismatch reconfigures the
+    /// surface to the source size first (T17) — a mismatched source is
+    /// never presented.
+    fn present_gpu_source(&mut self, source: &wgpu::Texture) -> Result<(), PlatformError> {
+        use crate::present_policy::{SizeAction, plan_present};
+        if let Some(message) = self.take_device_error() {
+            return Err(PlatformError::PresentFailed(message));
+        }
         let size = source.size();
+        if plan_present(
+            (size.width, size.height),
+            (self.config.width, self.config.height),
+        ) == SizeAction::ReconfigureToSource
+        {
+            self.config.width = size.width;
+            self.config.height = size.height;
+            self.extent = (size.width, size.height);
+            self.surface.configure(&self.device, &self.config);
+        }
+        let Some(frame) = self.acquire_frame()? else {
+            return Ok(());
+        };
         if size.width == self.config.width && size.height == self.config.height {
             let mut encoder = self
                 .device
@@ -312,6 +408,9 @@ impl Presenter for WgpuPresenter {
     }
 
     fn present(&mut self, rgba: &[u8]) -> Result<(), PlatformError> {
+        if let Some(message) = self.take_device_error() {
+            return Err(PlatformError::PresentFailed(message));
+        }
         // Direct-present mode: the renderer hands over its finished GPU
         // texture; the CPU bytes are ignored entirely (zero readback and
         // zero staging on this path). With no GPU frame this tick (CPU
@@ -343,14 +442,17 @@ impl Presenter for WgpuPresenter {
             }),
         };
         self.queue.write_buffer(&buffer, 0, &self.staging_data);
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            other => {
+        let frame = match self.acquire_frame() {
+            Ok(Some(frame)) => frame,
+            Ok(None) => {
+                // Skipped frame (timeout/occluded/still unavailable):
+                // keep the staging buffer pooled and the old frame up.
                 self.staging = Some(buffer);
-                return Err(PlatformError::PresentFailed(format!(
-                    "surface frame unavailable: {other:?}"
-                )));
+                return Ok(());
+            }
+            Err(error) => {
+                self.staging = Some(buffer);
+                return Err(error);
             }
         };
         let mut encoder = self

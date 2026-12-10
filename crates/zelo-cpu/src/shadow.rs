@@ -34,28 +34,34 @@ impl DrawContext {
     /// A square clip costs one branch; only rounded containers pay for the
     /// distance evaluation, so clipped children never bleed square corners.
     pub(crate) fn clip_coverage(&self, x: u32, y: u32) -> f32 {
-        if self.clip_radius <= 0.0 {
+        // T37a: minimum coverage across the two innermost rounded boxes.
+        self.box_coverage(x, y, self.clip_box, self.clip_radius)
+            .min(self.box_coverage(x, y, self.clip_box2, self.clip_radius2))
+    }
+
+    fn box_coverage(&self, x: u32, y: u32, clip_box: [f32; 4], clip_radius: f32) -> f32 {
+        if clip_radius <= 0.0 {
             return 1.0;
         }
         // Interior pixels are a plain full-coverage hit: the corner arcs cannot
         // reach them, so a large clipped fill never pays for a distance field.
         let px = x as f32 + 0.5;
         let py = y as f32 + 0.5;
-        if px >= self.clip_box[0] + self.clip_radius
-            && px <= self.clip_box[2] - self.clip_radius
-            && py >= self.clip_box[1] + self.clip_radius
-            && py <= self.clip_box[3] - self.clip_radius
+        if px >= clip_box[0] + clip_radius
+            && px <= clip_box[2] - clip_radius
+            && py >= clip_box[1] + clip_radius
+            && py <= clip_box[3] - clip_radius
         {
             return 1.0;
         }
         let distance = rounded_box_distance(
             px,
             py,
-            self.clip_box[0],
-            self.clip_box[1],
-            self.clip_box[2],
-            self.clip_box[3],
-            self.clip_radius,
+            clip_box[0],
+            clip_box[1],
+            clip_box[2],
+            clip_box[3],
+            clip_radius,
         );
         (0.5 - distance).clamp(0.0, 1.0)
     }
@@ -185,6 +191,8 @@ mod tests {
             clip: [0, 0, 160, 120],
             clip_box: [0.0, 0.0, 160.0, 120.0],
             clip_radius: 0.0,
+            clip_box2: [0.0; 4],
+            clip_radius2: 0.0,
         }
     }
 
@@ -247,6 +255,8 @@ mod tests {
             clip: [20, 20, 100, 60],
             clip_box: [20.0, 20.0, 100.0, 60.0],
             clip_radius: 12.0,
+            clip_box2: [0.0; 4],
+            clip_radius2: 0.0,
         };
         assert_eq!(
             ctx.clip_coverage(60, 40),
@@ -269,6 +279,8 @@ mod tests {
 
         let square = DrawContext {
             clip_radius: 0.0,
+            clip_box2: [0.0; 4],
+            clip_radius2: 0.0,
             ..ctx
         };
         assert_eq!(

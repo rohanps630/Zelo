@@ -19,7 +19,7 @@ note and are removed by the next minor. MSRV is pinned in the root
   `invalidate_layout`, `Runtime::last_command_count`, `Cx::hover_label`,
   `Cx::advance_focus`, `Agent::label_at`, `MotionRegistry::remap`,
   `Rect::inflate`, `WebHandle::is_alive`, `OverlayHost::close_all_restoring`.
-  `PaintCommand::ExternalSurface` is now `#[doc(hidden)]`."
+  `PaintCommand::ExternalSurface` is now `#[doc(hidden)]`.
 
 - Hover/press/focus transitions no longer rebuild the view for apps that
   never read interaction state: declarative `El::hover_bg`/`active_bg`/
@@ -51,6 +51,113 @@ note and are removed by the next minor. MSRV is pinned in the root
   default in `zelo-harness` (`Agent`, `HeadlessSession`) before the first
   frame, with `with_system_fonts` opt-outs. `zelo-web` consumes the same
   `zelo_cpu::BUNDLED_SANS`. Golden pixel checksums now run on every OS.
+
+- Audit fixes (2026-12-10 round; see docs/LIMITATIONS.md for the honest
+  remainder). Highlights by area — full per-finding status is in the audit
+  run log:
+  - Fixed (P0): GPU readback buffer is unmapped before pooling (second
+    headless frame no longer panics); textured bind groups key on stable
+    texture identity, not pooled slot addresses; a failed frame stays
+    invalid and uncommitted and retries; an invalid surface always
+    repaints fully.
+  - Fixed (P1): font-family/spans layout invalidation, measured spans,
+    gained-text measurement, DPR re-measure; overflow-visible hit testing;
+    primary-button-only activation; virtual click clock; topmost-dialog
+    focus scope; duplicate-key detection with stable fallback keys;
+    depth-truncation and arena-refusal reporting; iterative deep-tree
+    walks (emit/reconcile/hit-test) plus a large-stack layout worker for
+    deep trees (taffy recursion); GPU ImageFit parity, monospace masks,
+    32-stop gradients, clip intersection, linear image sampler;
+    byte-budgeted LRU GPU texture cache (no 256-entry cliff); present
+    policy (reconfigure/skip/fatal) with device-error sinks instead of
+    panics; adapter-only GPU probe with one-time CPU presenter fallback;
+    lazy GPU mirror/fallback allocation; shared shader module.
+  - Lifecycle: `AppEvent::CloseRequested` + `Cx::cancel_close()` veto,
+    `AppEvent::PointerLeft`, `AppEvent::KeyRepeat` (repeats never
+    activate), `AppEvent::Dismiss` for Escape in the topmost
+    dialog/menu scope, `AppEvent::Shutdown`; focus loss clears
+    press/hover/click state.
+  - Timers: absolute deadlines on one synced clock (no early firing),
+    `(deadline, insertion)` firing order, `TimerId` +
+    `Cx::cancel(TimerId)` from `Cx::after`, cap/wakeup drop reporting
+    via `last_error`. Breaking: `Cx::after` now returns `TimerId`
+    (source-compatible for statement use; `TimerId::INERT` when dropped).
+  - Accessibility: Dialog announces modal; Slider advertises
+    Increment/Decrement (dispatching the same `AppEvent::Step`);
+    expanded nodes advertise Expand/Collapse (activated only on a state
+    change); per-role action sets are pinned by tests.
+  - Text editing: reusable `TextEdit::handle_key` +
+    `ClipboardText`/`EditOutcome` in the kit and `Cx::edit_text` in the
+    facade (the guide recipe is now key-based: `.key(..)` +
+    `cx.focused_key()` + `edit_text`); selection collapse on plain
+    arrows; CRLF as one grapheme; single-line paste turns newline
+    sequences into one space; running undo byte accounting; measured
+    caret scrolling (`caret_offset_x_with`/`scroll_caret_into_view_with`);
+    IME preedit composes into the buffer at the caret with a real
+    caret rect for the IME anchor. Undo snapshot cost measured at
+    0.09 ms/keystroke on a 1 MiB buffer — no coalescing (see audit log).
+  - Keyboard/widgets: role-driven navigation (radio/tab roving Tab
+    stops, menu/list/tree/table arrows, typeahead, tree expand/collapse
+    keys); new roles `RadioGroup`, `List`, `ListItem`, `Table`, `Cell`,
+    `ColumnHeader`, `Group`, `Popover` (popovers no longer trap Tab or
+    announce modal); `button_auto` hover ring differs from focus ring
+    for non-primary variants; scrollbars are no longer Tab stops;
+    `text_input`/`textarea` helpers are state-aware; card/dialog titles
+    are headings; `progress_labeled` names the bar; table rows are
+    labelled from their first cell; helper text links as a field
+    description; colour picker gains Saturation/Value sliders;
+    `place_overlay` pure placement helper.
+  - Textarea: vertical scrolling (`scroll_y`, caret-follow, wheel via
+    `Cx::edit_text`); `VirtualList::mount_into` keys rows by index,
+    honours row padding, adds the trailing spacer, and stamps
+    List/ListItem roles; catalog virtual rows are keyed by index.
+  - Harness/CLI: per-state contrast checks, left/top clipping, nested
+    overlap rule; new Agent seams (key down/up/repeat, IME, window
+    focus, theme, close request, access actions by label kinds);
+    ambiguous `click_label` is an error (`click_label_nth` added);
+    scale validation (`Agent::try_new`, sub-1.0 accepted on resize);
+    quiescence errors report real frame counts; `zelo_harness::sweep`
+    for user apps (the catalog sweep runs on it); `zelo doctor` derives
+    facts from its probe and exits non-zero when the probe fails.
+  - Breaking (minor): `TextMeasure` now requires `Send` (deep-tree
+    layout worker); `Arena::append_child` returns
+    `PhaseError::CycleOrDepthLimit` instead of silently no-oping;
+    `PlatformApp::ime_cursor_area` takes `&mut self`;
+    `HarnessError::QuiescenceTimeout` fields changed to
+    `{frames, virtual_ms}`; `button_auto` non-primary hover ring now
+    matches styled (`border_strong`); single-line paste replaces (not
+    drops) newline sequences.
+  - Capability/hardening round (Phase 6): layout API gains margin
+    (`.m`/`.mx`/`.my`), percent sizes (`.w_pct`/`.h_pct`), aspect ratio,
+    separate row/column gaps, and `align_content` (border width stays
+    paint-only by documented decision); typography gains per-node line
+    height, letter spacing, and single-line ellipsis in measure + paint,
+    semantic roles (`TextRole`/`TextStyle`, `El::text_role`), and theme
+    tokens for disabled/warning/info/selection/caret/`danger_hover`
+    with `border_strong` at >= 3:1 in both themes (pixels change;
+    goldens regenerated deliberately); selection/caret colours flow
+    through `TextRunSpec` (`selection_color`/`caret_color` on nodes and
+    `El` builders) and respect group opacity; the initial OS theme is
+    delivered once at startup; gradients interpolate premultiplied with
+    end-stop retention at the 32-stop cap; nested rounded clips compose
+    over the two innermost boxes on both backends; path masks are
+    byte-bounded before allocation and freed when their node is removed;
+    "circle" icons are 16-gons with cached masks; first-touch pointer
+    ownership; clipboard init retries after a cooldown; NaN is sanitised
+    in widget builders; motion ticks visit only active tracks; surface
+    allocation is fallible with clamp reporting; a shaping-layout cache
+    (15 ms -> 0.4 ms re-measuring 2,000 labels, release) and a 64 MiB
+    glyph-atlas byte budget with shared font blobs land; caret/selection
+    geometry is bidi- and alignment-correct via parley, with measured
+    wrapped-line Up/Down in the kit (`move_line_by_with`); web listeners
+    are canvas-scoped with `WebHandle::unmount` and drop teardown.
+    Breaking (minor): `Theme` gains token fields and
+    `PaintCommand::TextRun`/`TextRunSpec` gain fields — exhaustive
+    downstream matches/struct literals must add the new fields.
+- Docs: tracked `AGENTS.md` rewritten to the current architecture,
+  new `docs/LIMITATIONS.md`, `CONTRIBUTING.md`, `SECURITY.md`;
+  ROADMAP/README/guide corrected to CI-gate reality (10 crates,
+  32 pages, measured-not-enforced claims qualified).
 
 ## 0.7.0
 

@@ -5,14 +5,20 @@
 //! private `pointer` module, and the painted input element plus IME caret
 //! geometry in the private `view` module.
 
+mod events;
 mod pointer;
 mod view;
+mod viewport;
 mod words;
 
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
+
 use crate::grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
+
+pub use events::{ClipboardText, EditOutcome};
 
 /// One undo step: text plus cursor and selection anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,12 +63,19 @@ pub struct TextEdit {
     label: Option<String>,
     multiline: bool,
     undo: Vec<Snapshot>,
+    /// Running byte total of undo snapshots (T27c; no per-edit re-sum).
+    undo_bytes: usize,
     redo: Vec<Snapshot>,
     preedit: Option<String>,
     preedit_cursor: Option<(usize, usize)>,
     font_size: f32,
     /// Horizontal shift applied so the caret of a single-line field stays visible.
     scroll_x: f32,
+    /// Vertical shift for multiline fields (T29a); encoded into the
+    /// well's top padding like `scroll_x` is into the left.
+    scroll_y: f32,
+    /// Viewport height for multiline caret-follow (default 96px well).
+    view_height: f32,
     /// A press started a selection that pointer movement keeps extending.
     dragging: bool,
 }
@@ -79,11 +92,14 @@ impl TextEdit {
             label: None,
             multiline: false,
             undo: Vec::new(),
+            undo_bytes: 0,
             redo: Vec::new(),
             preedit: None,
             preedit_cursor: None,
             font_size: 14.0,
             scroll_x: 0.0,
+            scroll_y: 0.0,
+            view_height: 96.0,
             dragging: false,
         }
     }
@@ -149,43 +165,6 @@ impl TextEdit {
         self.text.is_empty()
     }
 
-    /// Approximate horizontal caret position in logical pixels.
-    ///
-    /// The exact advance needs a shaping engine, which views do not own; the
-    /// 0.55em approximation is only used to decide whether to shift the well.
-    #[must_use]
-    pub fn caret_offset_x(&self) -> f32 {
-        let caret = self.cursor.min(self.text.len());
-        let chars = self
-            .text
-            .char_indices()
-            .take_while(|(index, _)| *index < caret)
-            .count();
-        chars as f32 * self.font_size * 0.55
-    }
-
-    /// Current horizontal shift of a single-line field, in logical pixels.
-    #[must_use]
-    pub fn scroll_x(&self) -> f32 {
-        self.scroll_x
-    }
-
-    /// Shifts a single-line field just enough to keep the caret visible.
-    ///
-    /// Multiline fields wrap, so they never scroll horizontally.
-    pub fn scroll_caret_into_view(&mut self, content_width: f32) {
-        if self.multiline || !content_width.is_finite() || content_width <= 0.0 {
-            return;
-        }
-        let caret = self.caret_offset_x();
-        if caret > self.scroll_x + content_width {
-            self.scroll_x = caret - content_width;
-        } else if caret < self.scroll_x {
-            self.scroll_x = caret;
-        }
-        self.scroll_x = self.scroll_x.max(0.0);
-    }
-
     #[must_use]
     pub fn cursor(&self) -> usize {
         self.cursor
@@ -240,22 +219,31 @@ impl TextEdit {
     }
 
     fn record(&mut self) {
-        self.undo.push(Snapshot {
+        self.push_undo(Snapshot {
             text: self.text.clone(),
             cursor: self.cursor,
             anchor: self.anchor,
         });
-        if self.undo.len() > MAX_HISTORY {
-            let _ = self.undo.remove(0);
-        }
-        // Byte budget: with a near-cap buffer, 128 snapshots could retain
-        // 128 MiB. Drop oldest steps until the retained total fits.
-        let mut retained: usize = self.undo.iter().map(|s| s.text.len()).sum();
-        while self.undo.len() > 1 && retained > MAX_HISTORY_BYTES {
-            let oldest = self.undo.remove(0);
-            retained -= oldest.text.len();
-        }
         self.redo.clear();
+    }
+
+    /// Pushes an undo snapshot, maintaining the running byte total and
+    /// trimming oldest steps past the count/byte budgets (T27c).
+    fn push_undo(&mut self, snapshot: Snapshot) {
+        self.undo_bytes = self.undo_bytes.saturating_add(snapshot.text.len());
+        self.undo.push(snapshot);
+        while self.undo.len() > MAX_HISTORY
+            || (self.undo.len() > 1 && self.undo_bytes > MAX_HISTORY_BYTES)
+        {
+            let oldest = self.undo.remove(0);
+            self.undo_bytes = self.undo_bytes.saturating_sub(oldest.text.len());
+        }
+    }
+
+    fn pop_undo(&mut self) -> Option<Snapshot> {
+        let snapshot = self.undo.pop()?;
+        self.undo_bytes = self.undo_bytes.saturating_sub(snapshot.text.len());
+        Some(snapshot)
     }
 
     /// Deletes every selected byte range, returning `true` if anything was removed.
@@ -277,10 +265,23 @@ impl TextEdit {
         let filtered: String = if self.multiline {
             insert.to_owned()
         } else {
-            insert
-                .chars()
-                .filter(|c| *c != '\n' && *c != '\r')
-                .collect()
+            // Each newline sequence becomes one space (never silently
+            // glued words: "a\nb" pastes as "a b", T27c).
+            let mut out = String::with_capacity(insert.len());
+            let mut chars = insert.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\r' {
+                    if chars.peek() == Some(&'\n') {
+                        let _ = chars.next();
+                    }
+                    out.push(' ');
+                } else if c == '\n' {
+                    out.push(' ');
+                } else {
+                    out.push(c);
+                }
+            }
+            out
         };
         if filtered.is_empty() {
             return;
@@ -341,12 +342,20 @@ impl TextEdit {
 
     /// Moves the caret one grapheme left, extending the selection when `extend` is set.
     pub fn move_left(&mut self, extend: bool) {
+        if !extend && let Some((start, _)) = self.selection() {
+            self.move_caret(start, false);
+            return;
+        }
         let target = previous_grapheme(&self.text, self.cursor.min(self.text.len()));
         self.move_caret(target, extend);
     }
 
     /// Moves the caret one grapheme right.
     pub fn move_right(&mut self, extend: bool) {
+        if !extend && let Some((_, end)) = self.selection() {
+            self.move_caret(end, false);
+            return;
+        }
         let target = next_grapheme(&self.text, self.cursor.min(self.text.len()));
         self.move_caret(target, extend);
     }
@@ -395,7 +404,7 @@ impl TextEdit {
     }
 
     pub fn undo(&mut self) {
-        let Some(snapshot) = self.undo.pop() else {
+        let Some(snapshot) = self.pop_undo() else {
             return;
         };
         self.redo.push(Snapshot {
@@ -410,7 +419,7 @@ impl TextEdit {
         let Some(snapshot) = self.redo.pop() else {
             return;
         };
-        self.undo.push(Snapshot {
+        self.push_undo(Snapshot {
             text: self.text.clone(),
             cursor: self.cursor,
             anchor: self.anchor,
@@ -453,16 +462,48 @@ impl TextEdit {
         self.preedit_cursor = None;
     }
 
-    /// Text shown to the painter: the buffer, the live composition, or the placeholder.
+    /// Buffer range the live composition replaces: the selection, or the
+    /// collapsed caret range when nothing is selected.
+    fn composition_range(&self) -> (usize, usize) {
+        let (start, end) = self.selection().unwrap_or((self.cursor, self.cursor));
+        let start = snap_grapheme(&self.text, start.min(self.text.len()));
+        let end = snap_grapheme(&self.text, end.min(self.text.len())).max(start);
+        (start, end)
+    }
+
+    /// Caret byte offset inside [`Self::display_text`], accounting for a
+    /// live composition (start of the replaced range plus the preedit
+    /// cursor, or the end of the preedit).
     #[must_use]
-    pub fn display_text(&self) -> &str {
+    pub fn display_cursor(&self) -> usize {
         if let Some(preedit) = self.preedit.as_deref() {
-            return preedit;
+            let (start, _) = self.composition_range();
+            let offset = self
+                .preedit_cursor
+                .map_or(preedit.len(), |(cursor, _)| cursor.min(preedit.len()));
+            return start + offset;
+        }
+        if self.text.is_empty() { 0 } else { self.cursor }
+    }
+
+    /// Text shown to the painter: while composing, the buffer with the
+    /// replaced range swapped for the preedit (`text[..start] + preedit +
+    /// text[end..]`); otherwise the buffer, or the placeholder when empty.
+    /// Borrowed whenever nothing is composing.
+    #[must_use]
+    pub fn display_text(&self) -> Cow<'_, str> {
+        if let Some(preedit) = self.preedit.as_deref() {
+            let (start, end) = self.composition_range();
+            let mut composed = String::with_capacity(self.text.len() + preedit.len());
+            composed.push_str(&self.text[..start]);
+            composed.push_str(preedit);
+            composed.push_str(&self.text[end..]);
+            return Cow::Owned(composed);
         }
         if self.text.is_empty() {
-            return &self.placeholder;
+            return Cow::Borrowed(&self.placeholder);
         }
-        &self.text
+        Cow::Borrowed(&self.text)
     }
 
     #[must_use]
@@ -470,11 +511,14 @@ impl TextEdit {
         self.preedit.is_none() && self.text.is_empty()
     }
 
-    /// Highlighted range shown by the painter (only for the real buffer).
+    /// Highlighted range shown by the painter. While composing this is
+    /// the preedit's range inside the composed display text; otherwise
+    /// the buffer selection.
     #[must_use]
     pub fn paint_selection(&self) -> Option<(usize, usize)> {
-        if self.preedit.is_some() {
-            return None;
+        if let Some(preedit) = self.preedit.as_deref() {
+            let (start, _) = self.composition_range();
+            return Some((start, start + preedit.len()));
         }
         self.selection()
     }

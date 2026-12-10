@@ -115,12 +115,72 @@ fn truncate_to_cap(text: &str) -> String {
     text[..end].to_owned()
 }
 
+/// Cooldown after a failed lazy init before the next attempt (T37f):
+/// a transiently unavailable backend (sandbox warm-up, headless churn)
+/// recovers on a later call instead of latching failed forever.
+#[cfg(not(target_arch = "wasm32"))]
+const INIT_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Lazily-initialised handle with bounded retry (T37f). `now` is passed
+/// in so tests drive the cooldown deterministically.
+#[cfg(not(target_arch = "wasm32"))]
+struct LazyHandle<T> {
+    inner: Option<T>,
+    failures: u32,
+    retry_after: Option<std::time::Instant>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T> Default for LazyHandle<T> {
+    fn default() -> Self {
+        Self {
+            inner: None,
+            failures: 0,
+            retry_after: None,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T> LazyHandle<T> {
+    fn get_or_init(
+        &mut self,
+        init: impl FnOnce() -> Result<T, String>,
+        now: std::time::Instant,
+    ) -> Result<&mut T, String> {
+        if self.inner.is_some() {
+            return self
+                .inner
+                .as_mut()
+                .ok_or("clipboard backend missing".to_owned());
+        }
+        if let Some(retry_after) = self.retry_after
+            && now < retry_after
+        {
+            return Err("clipboard backend unavailable (retry pending)".to_owned());
+        }
+        match init() {
+            Ok(handle) => {
+                self.failures = 0;
+                self.retry_after = None;
+                self.inner = Some(handle);
+                Ok(self.inner.as_mut().ok_or("clipboard backend missing")?)
+            }
+            Err(error) => {
+                self.failures = self.failures.saturating_add(1);
+                self.retry_after = Some(now + INIT_RETRY_COOLDOWN);
+                Err(error)
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl std::fmt::Debug for Clipboard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Clipboard")
-            .field("created", &self.inner.is_some())
-            .field("failed", &self.failed)
+            .field("created", &self.inner.inner.is_some())
+            .field("failures", &self.inner.failures)
             .finish()
     }
 }
@@ -132,8 +192,7 @@ impl std::fmt::Debug for Clipboard {
 #[derive(Default)]
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Clipboard {
-    inner: Option<Arboard>,
-    failed: bool,
+    inner: LazyHandle<Arboard>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -144,23 +203,13 @@ impl Clipboard {
     }
 
     fn handle(&mut self) -> Result<&mut Arboard, PlatformError> {
-        if self.failed {
-            return Err(PlatformError::ClipboardUnavailable(
-                "clipboard backend unavailable".to_owned(),
-            ));
-        }
-        if self.inner.is_none() {
-            match Arboard::new() {
-                Ok(clipboard) => self.inner = Some(clipboard),
-                Err(err) => {
-                    self.failed = true;
-                    return Err(PlatformError::ClipboardUnavailable(err.to_string()));
-                }
-            }
-        }
-        self.inner.as_mut().ok_or_else(|| {
-            PlatformError::ClipboardUnavailable("clipboard backend missing".to_owned())
-        })
+        // Failed inits retry after a cooldown (T37f) instead of latching.
+        self.inner
+            .get_or_init(
+                || Arboard::new().map_err(|err| err.to_string()),
+                std::time::Instant::now(),
+            )
+            .map_err(PlatformError::ClipboardUnavailable)
     }
 
     /// Reads the clipboard as text.
@@ -307,5 +356,39 @@ mod tests {
             system_clipboard_available(),
             "native has a system clipboard"
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn failed_init_retries_after_cooldown() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+
+        let mut handle: LazyHandle<String> = LazyHandle::default();
+        let attempts = Cell::new(0_u32);
+        let now = Instant::now();
+        macro_rules! init {
+            () => {{
+                let n = attempts.get() + 1;
+                attempts.set(n);
+                if n == 1 {
+                    Err("backend down".to_owned())
+                } else {
+                    Ok("ready".to_owned())
+                }
+            }};
+        }
+        // First attempt fails and arms the cooldown...
+        assert!(handle.get_or_init(|| init!(), now).is_err());
+        assert_eq!(attempts.get(), 1);
+        // ...an immediate retry is refused WITHOUT re-calling init...
+        assert!(handle.get_or_init(|| init!(), now).is_err());
+        assert_eq!(attempts.get(), 1, "cooldown suppresses the retry");
+        // ...and after the cooldown the retry succeeds (T37f).
+        let later = now + Duration::from_secs(2);
+        let value = handle.get_or_init(|| init!(), later);
+        assert!(matches!(value, Ok(v) if v == "ready"));
+        assert_eq!(attempts.get(), 2);
+        assert_eq!(handle.failures, 0, "success resets the failure count");
     }
 }

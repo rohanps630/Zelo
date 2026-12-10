@@ -109,6 +109,14 @@ impl WakeupQueue {
         }
     }
 
+    /// Number of messages dropped at the cap so far (monotonic).
+    #[must_use]
+    pub(super) fn dropped(&self) -> usize {
+        self.shared
+            .dropped
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Installs the platform's event-loop waker (`EventLoopProxy::send_event`).
     pub(super) fn set_waker(&self, waker: WakeCallback) {
         let has_pending = self

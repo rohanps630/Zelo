@@ -7,39 +7,52 @@
 //!
 //! [`SemanticRole::Dialog`]: zelo_core::SemanticRole::Dialog
 
-use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole, focus_next, focus_prev};
+use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole};
+
+mod roving;
+
+use roving::dismiss_scope;
+#[cfg(test)]
+use roving::focus_scope;
 
 use super::{App, AppEvent, Runtime};
 use zelo_cpu::RenderBackend;
-
-/// Scope that traps `Tab`: the first visible dialog, else the view root.
-///
-/// While a modal is open the pointer cannot reach the page behind it, so the
-/// keyboard must not tab into it either.
-#[must_use]
-pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
-    let dialog = arena
-        .iter()
-        .find(|(_, node)| node.visible && node.role == SemanticRole::Dialog)
-        .map(|(id, _)| id);
-    dialog.or_else(|| arena.root())
-}
 
 /// Moves focus by one Tab stop inside the trapping scope.
 ///
 /// Returns `true` when focus actually moved, so the runtime rebuilds and
 /// repaints exactly when a focus ring has to move.
+#[cfg(test)]
 pub(super) fn traverse(arena: &mut Arena, reverse: bool) -> bool {
     let Some(scope) = focus_scope(arena) else {
         return false;
     };
+    let stops = roving::collect_tab_stops(arena, scope);
+    if stops.is_empty() {
+        return false;
+    }
     let current = arena.focused();
-    let moved = if reverse {
-        focus_prev(arena, scope, current)
-    } else {
-        focus_next(arena, scope, current)
+    let pos = current.and_then(|cur| stops.iter().position(|id| *id == cur));
+    let next = match pos {
+        Some(index) => {
+            if reverse {
+                stops[(index + stops.len() - 1) % stops.len()]
+            } else {
+                stops[(index + 1) % stops.len()]
+            }
+        }
+        None => {
+            if reverse {
+                *stops.last().unwrap_or(&scope)
+            } else {
+                stops[0]
+            }
+        }
     };
-    matches!(moved, Ok(Some(_)))
+    if Some(next) == current {
+        return matches!(zelo_core::set_focus(arena, Some(next)), Ok(()));
+    }
+    matches!(zelo_core::set_focus(arena, Some(next)), Ok(()))
 }
 
 /// Node that `chord` activates, when it is an activation key.
@@ -106,6 +119,18 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         {
             return self.traverse_focus(chord.modifiers.shift);
         }
+        if chord.key == Key::Escape
+            && !chord.modifiers.ctrl
+            && !chord.modifiers.alt
+            && !chord.modifiers.meta
+            && let Some((scope, key)) = dismiss_scope(&self.arena)
+        {
+            let update = self.dispatch(AppEvent::Dismiss { node: scope, key });
+            return self.apply(update);
+        }
+        if let Some(handled) = self.handle_roving(chord) {
+            return handled;
+        }
         if let Some(target) = activation_target(&self.arena, chord) {
             return self.activate_node(target);
         }
@@ -126,29 +151,85 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.apply(update)
     }
 
+    /// Handles a held-key repeat (T22c): keymap chords, Tab traversal,
+    /// and range stepping repeat; Enter/Space activation never does.
+    pub(crate) fn handle_key_repeat(&mut self, chord: KeyChord) -> bool {
+        let focus = self.arena.focused();
+        if !self.keymap.is_empty()
+            && let Some(action) = self.keymap.resolve(&self.arena, focus, chord)
+        {
+            let update = self.dispatch_action(action);
+            return self.apply(update);
+        }
+        if chord.key == Key::Tab
+            && !chord.modifiers.ctrl
+            && !chord.modifiers.alt
+            && !chord.modifiers.meta
+        {
+            return self.traverse_focus(chord.modifiers.shift);
+        }
+        if let Some(handled) = self.handle_roving(chord) {
+            return handled;
+        }
+        if let Some((target, direction)) = step_target(&self.arena, chord) {
+            let (key, label) = self
+                .arena
+                .get(target)
+                .map_or((None, None), |node| (node.key, node.label.clone()));
+            let update = self.dispatch(AppEvent::Step {
+                node: target,
+                key,
+                label,
+                direction,
+            });
+            return self.apply(update);
+        }
+        let update = self.dispatch(AppEvent::KeyRepeat { key: chord });
+        self.apply(update)
+    }
+
     /// Moves focus by one Tab stop, trapping it inside an open dialog.
     fn traverse_focus(&mut self, reverse: bool) -> bool {
-        let before = self.arena.focused();
-        let moved = traverse(&mut self.arena, reverse);
-        if moved {
-            // O(1) focus fast path when neither the old nor the new focus
-            // holder was read by the last view: repaint them only.
-            let focus_was_read = before.is_some_and(|id| self.node_focus_was_read(id))
-                || self
-                    .arena
-                    .focused()
-                    .is_some_and(|id| self.node_focus_was_read(id));
-            if focus_was_read {
-                self.needs_rebuild = true;
-            } else {
-                self.mark_interaction_paint(None, None, None, None, before, self.arena.focused());
-            }
-            self.needs_redraw = true;
-            // Scrolling the focused control into view is the app-owned
-            // ScrollState's job (see `Cx::scroll_focused_into_view`): the
-            // runtime cannot outvote the state the next rebuild applies.
+        self.traverse_roving(reverse)
+    }
+
+    /// Steps a range control for AccessKit Increment/Decrement (T24b):
+    /// the same `AppEvent::Step` the keyboard produces.
+    pub(crate) fn step_access_node(&mut self, node: NodeId, direction: i32) -> bool {
+        let Some((key, label, operable)) = self.arena.get(node).map(|target| {
+            (
+                target.key,
+                target.label.clone(),
+                target.visible && !target.disabled,
+            )
+        }) else {
+            return false;
+        };
+        if !operable {
+            return false;
         }
-        moved
+        let update = self.dispatch(AppEvent::Step {
+            node,
+            key,
+            label,
+            direction,
+        });
+        self.apply(update)
+    }
+
+    /// Expand/Collapse for AccessKit (T24c): activates the node only
+    /// when the requested state differs from the current one, so an
+    /// Expand on an expanded node is a no-op.
+    pub(crate) fn expand_access_node(&mut self, node: NodeId, expand: bool) -> bool {
+        let differs = self
+            .arena
+            .get(node)
+            .is_some_and(|target| target.expanded == Some(!expand));
+        if differs {
+            self.activate_node(node)
+        } else {
+            false
+        }
     }
 
     /// Moves focus to `node` when assistive technology requests `Action::Focus`.

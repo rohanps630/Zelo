@@ -185,3 +185,34 @@ fn reduced_motion_enabled_mid_flight_snaps_once_and_rests() -> Result<(), PhaseE
     );
     Ok(())
 }
+
+#[test]
+fn tick_visits_only_active_tracks() -> Result<(), PhaseError> {
+    use crate::arena::Node;
+    // T37h: 10,000 settled tracks must cost nothing per tick.
+    let mut arena = Arena::new();
+    let mut registry = MotionRegistry::new();
+    let mut nodes = Vec::new();
+    for _ in 0..10_000 {
+        let node = arena.insert(Node::default())?;
+        registry.set_target(node, 0, 5.0, 5.0, SpringConfig::SNAPPY);
+        nodes.push(node);
+    }
+    let moving = arena.insert(Node::default())?;
+    registry.set_target(moving, 0, 0.0, 100.0, SpringConfig::SNAPPY);
+    assert!(registry.is_active(), "one moving track");
+    assert!(registry.tick(&mut arena, 1.0 / 120.0)?, "still moving");
+    assert_eq!(
+        registry.tick_visits, 1,
+        "tick visited only the active track, not 10,001 settled ones"
+    );
+    // Settled-only registry reports inactive and visits nothing.
+    let mut idle = MotionRegistry::new();
+    for node in &nodes[..100] {
+        idle.set_target(*node, 0, 1.0, 1.0, SpringConfig::SNAPPY);
+    }
+    assert!(!idle.is_active());
+    assert!(!idle.tick(&mut arena, 1.0 / 120.0)?);
+    assert_eq!(idle.tick_visits, 0);
+    Ok(())
+}

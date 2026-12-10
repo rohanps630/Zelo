@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use zelo_core::{Arena, Edges, NodeId, Overflow, PhaseError, Size};
+use zelo_core::{Arena, Edges, NodeId, Overflow, PhaseError, SemanticRole, Size};
 
 use crate::El;
 
@@ -200,6 +200,7 @@ impl VirtualList {
     ) -> Result<usize, PhaseError> {
         let range = self.visible_range();
         let container = El::col()
+            .role(SemanticRole::List)
             .h(self.viewport_height.max(self.item_height))
             .overflow(Overflow::Hidden)
             .p(0.0)
@@ -212,10 +213,22 @@ impl VirtualList {
 
         let mut mounted = 0usize;
         for index in range.clone() {
-            let element = row(index).h(self.item_height).p(0.0);
+            // Rows are keyed by index (T29b): identity follows the data
+            // row across scroll positions, never the mount slot. The
+            // caller's row padding is honoured (no forced p(0)).
+            let element = row(index)
+                .key(index)
+                .role(SemanticRole::ListItem)
+                .h(self.item_height);
             let id = element.mount(arena)?;
             arena.append_child(rows_container, id)?;
             mounted += 1;
+        }
+        // Trailing spacer preserves the full scrollable height.
+        let trailing = self.trailing_height();
+        if trailing > 0.0 {
+            let spacer = El::new().h(trailing).mount(arena)?;
+            arena.append_child(rows_container, spacer)?;
         }
         Ok(mounted)
     }

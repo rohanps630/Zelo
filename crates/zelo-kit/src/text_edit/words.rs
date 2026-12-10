@@ -89,6 +89,23 @@ impl TextEdit {
         self.anchor = target;
     }
 
+    /// Deletes from the caret to the next word boundary (or the selection).
+    pub fn delete_word_forward(&mut self) {
+        if self.selection().is_some() {
+            self.record();
+            let _ = self.delete_selection();
+            return;
+        }
+        let cursor = self.cursor.min(self.text.len());
+        if cursor >= self.text.len() {
+            return;
+        }
+        let target = self.word_after(cursor);
+        self.record();
+        self.text.replace_range(cursor..target, "");
+        self.anchor = self.cursor;
+    }
+
     /// Selects the whole word around `index` (a double click inside the text).
     pub fn select_word_at(&mut self, index: usize) {
         let index = snap_grapheme(&self.text, index);
@@ -137,6 +154,111 @@ impl TextEdit {
             self.column_index(start, previous_end, column)
         };
         self.move_caret(target, extend);
+    }
+
+    /// Moves the caret one *visual* line up/down through wrapped lines,
+    /// preserving the measured x-offset within the line (T35b). `measure`
+    /// maps a text prefix to logical pixels (the same engine-free seam
+    /// as `caret_offset_x_with`); `wrap_width` is the field's inner
+    /// width. Falls back to logical-line movement when the width is
+    /// unusable. Facade supply (a real engine measure + field width) is
+    /// deferred exactly as in T27d; `handle_key` keeps the logical path.
+    pub fn move_line_by_with(
+        &mut self,
+        down: bool,
+        extend: bool,
+        wrap_width: f32,
+        measure: &dyn Fn(&str) -> f32,
+    ) {
+        if !self.multiline || !wrap_width.is_finite() || wrap_width <= 0.0 {
+            self.move_line_by(down, extend);
+            return;
+        }
+        let lines = self.visual_lines(wrap_width, measure);
+        if lines.is_empty() {
+            return;
+        }
+        let cursor = self.cursor.min(self.text.len());
+        let current = lines
+            .iter()
+            .position(|&(start, end)| cursor >= start && cursor < end)
+            .or_else(|| {
+                lines
+                    .iter()
+                    .position(|&(start, end)| cursor == end && start <= cursor)
+            })
+            .unwrap_or(lines.len() - 1);
+        let caret_x = measure(&self.text[lines[current].0..cursor]);
+        let target_line = if down {
+            current + 1
+        } else {
+            current.saturating_sub(1)
+        };
+        if target_line >= lines.len() || (target_line == current && !down) {
+            self.move_caret(if down { self.text.len() } else { 0 }, extend);
+            return;
+        }
+        let (start, end) = lines[target_line];
+        // Grapheme in the target line whose measured x is closest.
+        let mut best = start;
+        let mut best_delta = f32::INFINITY;
+        let mut index = start;
+        loop {
+            let dx = (measure(&self.text[start..index]) - caret_x).abs();
+            if dx < best_delta {
+                best_delta = dx;
+                best = index;
+            }
+            if index >= end {
+                break;
+            }
+            index = next_grapheme(&self.text, index).min(end);
+        }
+        self.move_caret(best, extend);
+    }
+
+    /// Visual (wrapped) line ranges `(start, end)` in byte offsets, split
+    /// at logical newlines first, then greedily at `wrap_width` measured
+    /// pixels (T35b). Line ends exclude the `\n` itself.
+    fn visual_lines(&self, wrap_width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<(usize, usize)> {
+        let mut lines = Vec::new();
+        let mut seg_start = 0_usize;
+        loop {
+            let seg_end = self.text[seg_start..]
+                .find('\n')
+                .map_or(self.text.len(), |o| seg_start + o);
+            let mut start = seg_start;
+            loop {
+                if measure(&self.text[start..seg_end]) <= wrap_width || start >= seg_end {
+                    lines.push((start, seg_end));
+                    break;
+                }
+                // Largest grapheme prefix fitting the width (at least one).
+                let mut index = start;
+                let mut fit = start;
+                while index < seg_end {
+                    let next = next_grapheme(&self.text, index).min(seg_end);
+                    if next > start && measure(&self.text[start..next]) > wrap_width {
+                        break;
+                    }
+                    fit = next;
+                    index = next;
+                    if fit >= seg_end {
+                        break;
+                    }
+                }
+                if fit == start {
+                    fit = next_grapheme(&self.text, start).min(seg_end);
+                }
+                lines.push((start, fit));
+                start = fit;
+            }
+            if seg_end >= self.text.len() {
+                break;
+            }
+            seg_start = seg_end + 1;
+        }
+        lines
     }
 
     /// Byte index `column` characters after `start`, never past `end`.

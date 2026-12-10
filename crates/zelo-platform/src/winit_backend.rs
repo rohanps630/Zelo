@@ -11,8 +11,12 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 use zelo_core::{Point, Rect, Size};
 
+mod present;
+
+use present::theme_is_dark;
+
 use crate::access::{AccessBridge, create_adapter};
-use crate::input_map::{map_button, map_cursor, map_key, map_modifiers};
+use crate::input_map::{map_button, map_cursor, map_key, map_modifiers, should_commit_text};
 use crate::presenter::{Presenter, SoftbufferPresenter};
 use crate::{
     Clipboard, CursorIcon, PlatformApp, PlatformError, PlatformEvent, PlatformWindow, WindowOptions,
@@ -30,6 +34,10 @@ pub(crate) struct ActiveWindow {
     modifiers: zelo_core::Modifiers,
     live_resize: bool,
     last_ime_area: Option<Rect>,
+    /// An IME composition is in progress (key text is suppressed, T11a/c).
+    composing: bool,
+    /// First-touch ownership (T37e).
+    touch_tracker: crate::input_map::TouchTracker,
 }
 
 impl PlatformWindow for ActiveWindow {
@@ -103,43 +111,6 @@ pub(crate) struct WinitRunner<A: PlatformApp> {
     fatal_error: Option<PlatformError>,
 }
 
-impl<A: PlatformApp> WinitRunner<A> {
-    fn present_frame(&mut self) {
-        let Some(active) = self.active.as_mut() else {
-            return;
-        };
-        let phys = active.window.inner_size();
-        let scale = active.scale_factor();
-        let rgba = self.app.render(phys.width, phys.height, scale);
-        if let Err(err) = active.present_rgba(phys.width, phys.height, rgba) {
-            self.fatal_error = Some(err);
-            return;
-        }
-
-        // The frame is on screen; a live drag no longer needs the resize fast path.
-        if active.live_resize {
-            active.live_resize = false;
-            let _ = self.app.on_event(PlatformEvent::LiveResizeChanged(false));
-        }
-    }
-
-    /// Routes queued native menu clicks into typed app actions.
-    #[cfg(feature = "menu-bar")]
-    fn drain_menu_actions(&mut self) {
-        let Some(spec) = self.menu_spec.as_ref() else {
-            return;
-        };
-        let actions = crate::menu_bar::drain_menu_events(spec);
-        let mut redraw = false;
-        for action in actions {
-            redraw |= self.app.on_menu_action(action);
-        }
-        if redraw && let Some(active) = self.active.as_mut() {
-            active.request_redraw();
-        }
-    }
-}
-
 impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
         let redraw = self.app.on_event(PlatformEvent::Wakeup) | self.drain_access_actions();
@@ -185,9 +156,29 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             Some(factory) => match factory(Arc::clone(&window), phys.width, phys.height) {
                 Ok(presenter) => presenter,
                 Err(err) => {
-                    self.fatal_error = Some(err);
-                    event_loop.exit();
-                    return;
+                    // Decided once at startup (T19): a failed GPU
+                    // presenter falls back to the CPU presenter fed by
+                    // the renderer's CPU mirror — never a live switch,
+                    // never an exit with a working CPU path available.
+                    let _ = self.app.note_runtime_error(&format!(
+                        "gpu presenter failed ({err}); falling back to CPU presenter"
+                    ));
+                    if crate::presenter::startup_presenter(false)
+                        == crate::presenter::StartupPresenter::CpuFallback
+                    {
+                        match SoftbufferPresenter::new(Arc::clone(&window)) {
+                            Ok(fallback) => Box::new(fallback),
+                            Err(fallback_err) => {
+                                self.fatal_error = Some(fallback_err);
+                                event_loop.exit();
+                                return;
+                            }
+                        }
+                    } else {
+                        self.fatal_error = Some(err);
+                        event_loop.exit();
+                        return;
+                    }
                 }
             },
             None => match SoftbufferPresenter::new(Arc::clone(&window)) {
@@ -207,6 +198,13 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             size: logical,
             scale_factor: scale,
         });
+        // Initial OS theme (T34c): deliver once at startup so apps learn
+        // the system preference without waiting for a change. Reduced
+        // motion has no winit desktop API (deferred; `Cx::set_reduced_motion`
+        // remains the documented path).
+        let _ = self.app.on_event(PlatformEvent::ThemeChanged(theme_is_dark(
+            window.theme().unwrap_or(winit::window::Theme::Light),
+        )));
 
         #[cfg(feature = "menu-bar")]
         if let Some(spec) = &self.options.menu_bar
@@ -225,7 +223,13 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             modifiers: zelo_core::Modifiers::NONE,
             live_resize: false,
             last_ime_area: None,
+            composing: false,
+            touch_tracker: crate::input_map::TouchTracker::default(),
         });
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        let _ = self.app.on_event(PlatformEvent::Shutdown);
     }
 
     fn window_event(
@@ -279,6 +283,9 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                         scale_factor: new_scale,
                     });
                 }
+                WindowEvent::CursorLeft { .. } => {
+                    events.push(PlatformEvent::PointerLeft);
+                }
                 WindowEvent::CursorMoved { position, .. } => {
                     let point = Point::new(position.x as f32 / scale, position.y as f32 / scale);
                     active.cursor = point;
@@ -312,13 +319,15 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                 WindowEvent::Touch(touch) => {
                     // Touch taps/drags arrive as touch on 2-in-1s and tablets;
                     // map them onto the pointer path so controls just work.
-                    let (mapped, point) = crate::input_map::map_touch(touch, scale);
-                    active.cursor = point;
-                    events.push(mapped);
+                    // Only the first active touch owns the pointer (T37e).
+                    if let Some((mapped, point)) = active.touch_tracker.accept(touch, scale) {
+                        active.cursor = point;
+                        events.push(mapped);
+                    }
                 }
                 WindowEvent::KeyboardInput { event, .. } => {
+                    let modifiers = active.modifiers;
                     if let Some(key) = map_key(&event.logical_key) {
-                        let modifiers = active.modifiers;
                         match event.state {
                             winit::event::ElementState::Pressed => {
                                 events.push(PlatformEvent::KeyDown {
@@ -326,23 +335,24 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                                     modifiers,
                                     repeat: event.repeat,
                                 });
-                                // Printable keys commit text unless a shortcut modifier is held.
-                                let shortcut = modifiers.ctrl || modifiers.meta || modifiers.alt;
-                                if !shortcut
-                                    && let Some(text) = event.text.as_ref()
-                                    && !text.is_empty()
-                                    && !text.chars().any(char::is_control)
-                                {
-                                    events.push(PlatformEvent::TextCommitted(text.to_string()));
-                                }
                             }
                             winit::event::ElementState::Released => {
                                 events.push(PlatformEvent::KeyUp { key, modifiers });
                             }
                         }
                     }
+                    // Text commit is independent of key mapping: dead,
+                    // unidentified, and modifier-composed characters
+                    // (Option/AltGr) still produce text (T11a).
+                    if event.state == winit::event::ElementState::Pressed
+                        && should_commit_text(event.text.as_deref(), modifiers, active.composing)
+                        && let Some(text) = event.text.as_deref()
+                    {
+                        events.push(PlatformEvent::TextCommitted(text.to_string()));
+                    }
                 }
                 WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                    active.composing = !text.is_empty();
                     let preedit = if text.is_empty() {
                         None
                     } else {
@@ -354,7 +364,11 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                     });
                 }
                 WindowEvent::Ime(Ime::Commit(text)) => {
+                    active.composing = false;
                     events.push(PlatformEvent::TextCommitted(text.clone()));
+                }
+                WindowEvent::Ime(Ime::Disabled) => {
+                    active.composing = false;
                 }
                 WindowEvent::Focused(focused) => {
                     events.push(PlatformEvent::FocusChanged(*focused));
@@ -370,8 +384,10 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         }
 
         if close_requested {
-            let _ = self.app.on_event(PlatformEvent::CloseRequested);
-            event_loop.exit();
+            // The app may veto the close (T22a); only an allowed close exits.
+            if self.app.on_event(PlatformEvent::CloseRequested) {
+                event_loop.exit();
+            }
             return;
         }
 
@@ -519,14 +535,9 @@ fn run_winit_app_inner<A: PlatformApp>(
     Ok(())
 }
 
-/// Maps a `winit` window theme onto the dark-mode flag apps consume.
-fn theme_is_dark(theme: winit::window::Theme) -> bool {
-    matches!(theme, winit::window::Theme::Dark)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::theme_is_dark;
+    use super::present::theme_is_dark;
     use winit::window::Theme;
 
     #[test]

@@ -99,8 +99,28 @@ pub(super) fn to_taffy_style(style: &LayoutStyle, visible: bool) -> TaffyStyle {
             y: overflow,
         },
         gap: TaffySize {
-            width: px(style.gap),
-            height: px(style.gap),
+            width: px(style.gap_x.unwrap_or(style.gap)),
+            height: px(style.gap_y.unwrap_or(style.gap)),
+        },
+        align_content: style
+            .align_content
+            .map(|align| match align {
+                JustifyContent::Start => AlignContent::START,
+                JustifyContent::Center => AlignContent::CENTER,
+                JustifyContent::End => AlignContent::END,
+                JustifyContent::SpaceBetween => AlignContent::SPACE_BETWEEN,
+                JustifyContent::SpaceAround => AlignContent::SPACE_AROUND,
+                JustifyContent::SpaceEvenly => AlignContent::SPACE_EVENLY,
+            })
+            .unwrap_or_default(),
+        aspect_ratio: style
+            .aspect_ratio
+            .filter(|ratio| ratio.is_finite() && *ratio > 0.0),
+        margin: TaffyRect {
+            left: LengthPercentageAuto::length(finite_or_zero(style.margin.left)),
+            right: LengthPercentageAuto::length(finite_or_zero(style.margin.right)),
+            top: LengthPercentageAuto::length(finite_or_zero(style.margin.top)),
+            bottom: LengthPercentageAuto::length(finite_or_zero(style.margin.bottom)),
         },
         padding: TaffyRect {
             left: px(style.padding.left),
@@ -109,8 +129,14 @@ pub(super) fn to_taffy_style(style: &LayoutStyle, visible: bool) -> TaffyStyle {
             bottom: px(style.padding.bottom),
         },
         size: TaffySize {
-            width: dimension(style.width),
-            height: dimension(style.height),
+            width: match style.width_pct {
+                Some(frac) if frac.is_finite() => Dimension::percent(frac.max(0.0)),
+                _ => dimension(style.width),
+            },
+            height: match style.height_pct {
+                Some(frac) if frac.is_finite() => Dimension::percent(frac.max(0.0)),
+                _ => dimension(style.height),
+            },
         },
         min_size: TaffySize {
             width: bounded(style.min_width),
@@ -186,4 +212,8 @@ pub(super) fn root_style(node: &Node, viewport: Size) -> TaffyStyle {
         style.size.height = Dimension::length(viewport.height.max(0.0));
     }
     style
+}
+
+fn finite_or_zero(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
 }

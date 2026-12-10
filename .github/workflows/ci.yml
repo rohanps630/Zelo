@@ -108,10 +108,18 @@ jobs:
           cargo check --target wasm32-unknown-unknown -p zelo-web
           cargo check --target wasm32-unknown-unknown -p zelo-web --features catalog
 
+      # Release perf budgets are only meaningful optimized; one macOS
+      # runner bounds cost/flake while still enforcing the tight numbers.
+      - name: Release perf budgets
+        if: runner.os == 'macOS'
+        run: cargo test --release -p zelo --test perf_budgets
+
       - name: Docs
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps
+        run: |
+          cargo doc --workspace --no-deps
+          cargo doc -p zelo --features gpu --no-deps
 
       - name: Headless smoke
         run: |
@@ -135,7 +143,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libfontconfig1-dev
       - name: Build on the MSRV
-        run: cargo check --workspace --all-targets
+        run: |
+          cargo check --workspace --all-targets
+          cargo check -p zelo --features gpu
 
   deny:
     name: Dependency policy

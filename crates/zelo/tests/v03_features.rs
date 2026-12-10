@@ -100,7 +100,7 @@ impl App for WorkerApp {
             &self.rows,
             &mut self.table_state,
             120.0,
-            |idx| cx.state_of(&format!("Table row {idx}")),
+            |idx| cx.state_of(&self.rows[idx][0]),
         ));
 
         col().w(640.0).h(320.0).bg(theme.bg).child(

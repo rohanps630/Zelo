@@ -31,8 +31,12 @@ impl Catalog {
         // the platform module promises (system native, in-app on web).
         if label == super::platform::copy_label() {
             let snippet = self.copy_snippet.clone();
-            let _ = cx.clipboard.set(&snippet);
-            self.show_toast(super::platform::clipboard_note());
+            match cx.clipboard.set(&snippet) {
+                Ok(()) => self.show_toast(super::platform::clipboard_note()),
+                Err(error) => {
+                    self.show_toast(&format!("Clipboard unavailable: {error}"));
+                }
+            }
             return Update::Rebuild;
         }
         // Top-bar search trigger: same door as Primary+K.
@@ -296,6 +300,22 @@ impl Catalog {
                     .parse::<usize>()
                     .unwrap_or_default();
                 self.table.select(Some(index));
+            }
+            label
+                if self
+                    .sorted_rows()
+                    .iter()
+                    .any(|row| row.first().is_some_and(|first| first == label)) =>
+            {
+                // Rows are labelled by their first cell (T28e); selection
+                // indices are into the sorted order the widget paints.
+                if let Some(index) = self
+                    .sorted_rows()
+                    .iter()
+                    .position(|row| row.first().is_some_and(|first| first == label))
+                {
+                    self.table.select(Some(index));
+                }
             }
             labels::START_WORKER => {
                 // Native: a real thread. Web: spawning would panic, so the

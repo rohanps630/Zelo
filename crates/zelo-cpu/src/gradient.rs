@@ -36,13 +36,26 @@ pub fn sample_gradient(stops: &[GradientStop], t: f32) -> Color {
 }
 
 fn blend(a: Color, b: Color, t: f32) -> Color {
-    let lerp = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
-    Color::rgba(
-        lerp(a.r, b.r),
-        lerp(a.g, b.g),
-        lerp(a.b, b.b),
-        lerp(a.a, b.a),
-    )
+    // Premultiplied lerp (T37b): a ramp to TRANSPARENT passes through
+    // the *hue* at fading alpha, never through dark grey.
+    let premult = |c: Color| {
+        let a = f32::from(c.a) / 255.0;
+        (
+            f32::from(c.r) * a,
+            f32::from(c.g) * a,
+            f32::from(c.b) * a,
+            f32::from(c.a),
+        )
+    };
+    let (ar, ag, ab, aa) = premult(a);
+    let (br, bg, bb, ba) = premult(b);
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let (mr, mg, mb, ma) = (lerp(ar, br), lerp(ag, bg), lerp(ab, bb), lerp(aa, ba));
+    if ma <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let un = |pm: f32| ((pm * 255.0 / ma).round().clamp(0.0, 255.0)) as u8;
+    Color::rgba(un(mr), un(mg), un(mb), ma.round().clamp(0.0, 255.0) as u8)
 }
 
 /// Rasterizes one linear-gradient surface, clipped to the active clip.
@@ -179,5 +192,23 @@ mod tests {
             bottom.b > 200 && bottom.r < 60,
             "bottom is blue-ish: {bottom:?}"
         );
+    }
+
+    #[test]
+    fn ramp_to_transparent_keeps_hue_at_midpoint() {
+        // T37b: premultiplied midpoint of opaque red -> transparent is
+        // red at half alpha, NOT dark grey (128,0,0,128) from a straight lerp.
+        let stops = [
+            GradientStop::at_start(Color::rgb(255, 0, 0)),
+            GradientStop::at_end(Color::TRANSPARENT),
+        ];
+        let mid = sample_gradient(&stops, 0.5);
+        assert_eq!(mid, Color::rgba(255, 0, 0, 128), "premultiplied midpoint");
+        // Opaque-to-opaque still lerps straight.
+        let plain = [
+            GradientStop::at_start(Color::rgb(0, 0, 0)),
+            GradientStop::at_end(Color::rgb(255, 255, 255)),
+        ];
+        assert_eq!(sample_gradient(&plain, 0.5), Color::rgb(128, 128, 128));
     }
 }

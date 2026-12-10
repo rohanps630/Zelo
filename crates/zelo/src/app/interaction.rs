@@ -5,13 +5,12 @@
 //! disabled control resolves to no target at all: [`hit_interactive_key`] passes
 //! through it, so it never takes hover, press, or a pointer activation.
 
-use zelo_core::{Arena, NodeId, NodeKey, Point, SemanticRole, hit_interactive_key, hit_test};
-use zelo_platform::CursorIcon;
+use std::time::Duration;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use zelo_core::{
+    Arena, NodeId, NodeKey, Point, PointerButton, SemanticRole, hit_interactive_key, hit_test,
+};
+use zelo_platform::CursorIcon;
 
 use zelo_core::{ActionId, DirtyFlags};
 use zelo_cpu::RenderBackend;
@@ -21,7 +20,7 @@ use super::{App, AppEvent, Cx, Runtime, Update};
 /// Presses inside this distance of the previous one count as repeated clicks.
 pub(super) const CLICK_SLOP: f32 = 4.0;
 /// Maximum time between consecutive presses to count as a double/triple click.
-pub(super) const DOUBLE_CLICK_WINDOW: std::time::Duration = std::time::Duration::from_millis(450);
+pub(super) const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
 
 /// One interactive control resolved under the pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,8 +59,11 @@ fn same_control(left: Option<&Target>, right: Option<&Target>) -> bool {
 pub(super) struct Interaction {
     hovered: Option<Target>,
     pressed: Option<Target>,
+    /// Button that set `pressed`; only Primary ever does (T7).
+    pressed_button: Option<PointerButton>,
     clicks: u32,
-    last_press: Option<(Point, Instant, u32)>,
+    /// Last primary press on the runtime's deterministic clock (T8).
+    last_press: Option<(Point, Duration, u32)>,
 }
 
 impl Interaction {
@@ -93,7 +95,11 @@ impl Interaction {
     ///
     /// Moving *inside* the same control changes nothing, so a settled hover
     /// repaints nothing instead of rebuilding on every pixel of pointer travel.
-    pub(super) fn sync(&mut self, arena: &Arena, event: &AppEvent) -> bool {
+    pub(super) fn pressed_button(&self) -> Option<PointerButton> {
+        self.pressed_button
+    }
+
+    pub(super) fn sync(&mut self, arena: &Arena, event: &AppEvent, now: Duration) -> bool {
         match event {
             AppEvent::PointerMoved(position) => {
                 let hovered = Target::at(arena, *position);
@@ -103,20 +109,36 @@ impl Interaction {
                 self.hovered = hovered;
                 true
             }
-            AppEvent::PointerDown { position, .. } => {
+            AppEvent::PointerDown { position, button } => {
                 let hovered = Target::at(arena, *position);
-                let now = Instant::now();
-                self.clicks = click_count(self.last_press, *position, now);
-                self.last_press = Some((*position, now, self.clicks));
                 let changed = !same_control(hovered.as_ref(), self.hovered.as_ref())
                     || self.pressed != hovered;
                 self.hovered = hovered.clone();
-                self.pressed = hovered;
+                // Only the primary button presses and counts clicks;
+                // secondary/middle presses never activate controls (T7).
+                if *button == PointerButton::Primary {
+                    self.clicks = click_count(self.last_press, *position, now);
+                    self.last_press = Some((*position, now, self.clicks));
+                    self.pressed = hovered;
+                    self.pressed_button = Some(PointerButton::Primary);
+                }
                 changed
             }
-            AppEvent::PointerUp { .. } => self.pressed.take().is_some(),
-            AppEvent::FocusChanged(false) => {
+            AppEvent::PointerUp { button, .. } => {
+                if *button == PointerButton::Primary
+                    && self.pressed_button == Some(PointerButton::Primary)
+                {
+                    self.pressed_button = None;
+                    self.pressed.take().is_some()
+                } else {
+                    false
+                }
+            }
+            AppEvent::PointerLeft | AppEvent::FocusChanged(false) => {
                 let pressed = self.pressed.take().is_some();
+                self.pressed_button = None;
+                self.clicks = 0;
+                self.last_press = None;
                 let hovered = self.hovered.take().is_some();
                 pressed || hovered
             }
@@ -136,6 +158,7 @@ impl Interaction {
         }
         if self.pressed.as_ref().is_some_and(|target| !is_live(target)) {
             self.pressed = None;
+            self.pressed_button = None;
         }
     }
 }
@@ -150,13 +173,13 @@ pub(super) fn within_slop(previous: Point, current: Point) -> bool {
 /// A press outside [`CLICK_SLOP`] or later than [`DOUBLE_CLICK_WINDOW`] starts a
 /// fresh single click; repeated presses climb to three and stop there.
 pub(super) fn click_count(
-    previous: Option<(Point, Instant, u32)>,
+    previous: Option<(Point, Duration, u32)>,
     position: Point,
-    now: Instant,
+    now: Duration,
 ) -> u32 {
     match previous {
         Some((last, at, count))
-            if within_slop(last, position) && now.duration_since(at) <= DOUBLE_CLICK_WINDOW =>
+            if within_slop(last, position) && now.saturating_sub(at) <= DOUBLE_CLICK_WINDOW =>
         {
             (count + 1).min(3)
         }
@@ -198,12 +221,18 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// rebuilt exactly when a control's state actually differs instead of on
     /// every pixel of pointer movement.
     fn sync_interaction(&mut self, event: &AppEvent) -> bool {
-        self.interaction.sync(&self.arena, event)
+        let now = self.virtual_elapsed;
+        self.interaction.sync(&self.arena, event, now)
     }
 
     pub(crate) fn dispatch(&mut self, event: AppEvent) -> Update {
+        // Activation requires a primary release of a primary press on the
+        // same target (T7); other buttons never reach this path.
         let release_target = match event {
-            AppEvent::PointerUp { position, .. } => self
+            AppEvent::PointerUp {
+                position,
+                button: PointerButton::Primary,
+            } if self.interaction.pressed_button() == Some(PointerButton::Primary) => self
                 .interaction
                 .pressed()
                 .map(|target| (target.key, position)),
@@ -366,6 +395,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             pressed_key: self.interaction.pressed().map(|target| target.key),
             clicks: self.interaction.clicks(),
             timers: &mut self.timers,
+            close_cancelled: &mut self.close_vetoed,
             motion: &mut self.motion,
             interaction_read: &self.interaction_read,
             viewport: self.viewport,
@@ -395,8 +425,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 mod tests {
     use super::*;
 
-    fn at(ms: u64) -> Instant {
-        Instant::now() + std::time::Duration::from_millis(ms)
+    fn at(ms: u64) -> Duration {
+        Duration::from_millis(ms)
     }
 
     #[test]

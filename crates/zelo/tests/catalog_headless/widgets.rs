@@ -35,7 +35,7 @@ fn the_image_page_paints_the_decoded_png_and_the_raw_texture()
     assert!(warm > 100, "the RGBA8 texture painted its gradient: {warm}");
 
     for fit in ["Contain", "Cover", "Fill"] {
-        agent.click_label(fit)?;
+        agent.click_label_nth(fit, 0)?;
         assert_clean(&agent, fit);
     }
     Ok(())
@@ -45,7 +45,7 @@ fn the_image_page_paints_the_decoded_png_and_the_raw_texture()
 fn the_table_sorts_and_selects_rows() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = at_page(PageId::Table, true, Size::new(900.0, 760.0), 1.0);
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Size")?;
+    agent.click_label_nth("Size", 0)?;
     assert_clean(&agent, "sorted ascending");
     let small_up = label_bounds(&agent, "12 KB").ok_or_else(|| missing("12 KB"))?;
     let large_up = label_bounds(&agent, "96 KB").ok_or_else(|| missing("96 KB"))?;
@@ -54,7 +54,7 @@ fn the_table_sorts_and_selects_rows() -> Result<(), Box<dyn std::error::Error>> 
         "ascending puts the small file first"
     );
 
-    agent.click_label("Size")?;
+    agent.click_label_nth("Size", 0)?;
     assert_clean(&agent, "sorted descending");
     let small_down = label_bounds(&agent, "12 KB").ok_or_else(|| missing("12 KB"))?;
     let large_down = label_bounds(&agent, "96 KB").ok_or_else(|| missing("96 KB"))?;
@@ -64,12 +64,14 @@ fn the_table_sorts_and_selects_rows() -> Result<(), Box<dyn std::error::Error>> 
     );
 
     // A row selects itself, and the keyboard walks the selection.
-    let row = label_bounds(&agent, "Table row 1").ok_or_else(|| missing("Table row 1"))?;
+    let row = label_bounds(&agent, "layout.rs").ok_or_else(|| missing("layout.rs"))?;
     agent.click_at(Point::new(row.x + 8.0, row.y + row.height * 0.5))?;
-    assert_eq!(checked_of(&agent, "Table row 1"), Some(true));
+    assert_eq!(checked_of(&agent, "layout.rs"), Some(true));
     assert_clean(&agent, "selected row");
     agent.press_key(Key::ArrowDown)?;
-    assert_eq!(checked_of(&agent, "Table row 2"), Some(true));
+    // Sizes sort lexicographically in the catalog demo: after layout.rs
+    // (41 KB) descending comes beta.rs (4 KB).
+    assert_eq!(checked_of(&agent, "beta.rs"), Some(true));
     assert_clean(&agent, "arrow walk");
     Ok(())
 }
@@ -175,7 +177,7 @@ fn the_worker_thread_reports_through_the_wakeup_channel() -> Result<(), Box<dyn 
 {
     let mut agent = at_page(PageId::Worker, true, Size::new(900.0, 700.0), 1.0);
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Start worker")?;
+    agent.click_label_nth("Start worker", 0)?;
     // Pump frames until the worker (5 steps x 12 ms of real time) finishes.
     // Bound by wall time, not frame count: an idle frame costs microseconds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -203,7 +205,7 @@ fn the_worker_thread_reports_through_the_wakeup_channel() -> Result<(), Box<dyn 
 fn text_fields_edit_select_and_undo() -> Result<(), Box<dyn std::error::Error>> {
     let mut agent = at_page(PageId::TextFields, true, Size::new(900.0, 760.0), 1.5);
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Type your name…")?;
+    agent.click_label_nth("Type your name…", 0)?;
     agent.type_text("Zelo catalog")?;
     assert_eq!(
         field_text(&agent, "Type your name…").as_deref(),
@@ -232,7 +234,7 @@ fn text_fields_edit_select_and_undo() -> Result<(), Box<dyn std::error::Error>> 
     );
 
     // The textarea keeps newlines.
-    agent.click_label("Write something longer…")?;
+    agent.click_label_nth("Write something longer…", 0)?;
     agent.type_text("one")?;
     agent.press_key(Key::Enter)?;
     agent.type_text("two")?;
@@ -291,12 +293,12 @@ fn the_select_menu_opens_chooses_and_announces_its_state() -> Result<(), Box<dyn
         "the trigger announces a collapsed state"
     );
 
-    agent.click_label("Choose an option")?;
+    agent.click_label_nth("Choose an option", 0)?;
     assert_clean(&agent, "select open");
     assert_eq!(expanded_nodes(&agent), 1, "the trigger announces expanded");
     assert!(has_control(&agent, "Alpha") && has_control(&agent, "Gamma"));
 
-    agent.click_label("Beta")?;
+    agent.click_label_nth("Beta", 0)?;
     assert_clean(&agent, "select chosen");
     assert_eq!(expanded_nodes(&agent), 0, "choosing collapses the panel");
     assert!(
@@ -305,7 +307,7 @@ fn the_select_menu_opens_chooses_and_announces_its_state() -> Result<(), Box<dyn
     );
     assert!(label_bounds(&agent, "Beta").is_some());
 
-    agent.click_label("Beta")?;
+    agent.click_label_nth("Beta", 0)?;
     assert_clean(&agent, "select reopened");
     agent.press_key(Key::Escape)?;
     assert_clean(&agent, "select dismissed");

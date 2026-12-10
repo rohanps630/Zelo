@@ -21,6 +21,11 @@ pub struct ReconcileStats {
     pub removed: usize,
     /// Nodes whose properties actually changed this rebuild.
     pub dirty: usize,
+    /// Sibling keys that occurred more than once under one parent and
+    /// were deterministically re-keyed positionally (T10a).
+    pub duplicate_keys: usize,
+    /// First duplicated key seen, for the runtime's `last_error` report.
+    pub first_duplicate_key: Option<NodeKey>,
 }
 
 /// Folds `plan` into the live tree rooted at `root`, reusing nodes by key.
@@ -43,62 +48,156 @@ pub fn reconcile(
         arena.mark_dirty(root, flags)?;
     }
     stats.reused = stats.reused.saturating_add(1);
-    reconcile_children(arena, root, std::mem::take(&mut plan.children), &mut stats)?;
+    let root_key = plan.key;
+    reconcile_children(
+        arena,
+        root,
+        root_key,
+        std::mem::take(&mut plan.children),
+        &mut stats,
+    )?;
     Ok(stats)
 }
 
 fn reconcile_children(
     arena: &mut Arena,
     parent: NodeId,
+    parent_key: NodeKey,
     planned: Vec<PlannedNode>,
     stats: &mut ReconcileStats,
 ) -> Result<(), PhaseError> {
-    let existing_len = arena.get(parent).map_or(0, |node| node.children.len());
-    if planned.is_empty() && existing_len == 0 {
-        return Ok(());
+    // Iterative frame machine (explicit stack): deep trees must not
+    // overflow the call stack (T10c). Processing order, matching, and
+    // stats are identical to the recursive fold.
+    struct Frame {
+        parent: NodeId,
+        parent_key: NodeKey,
+        planned: std::vec::IntoIter<PlannedNode>,
+        index: usize,
+        entered: bool,
+        use_map: bool,
+        small_live: Vec<(NodeKey, NodeId)>,
+        map_live: HashMap<NodeKey, NodeId>,
+        stale: Vec<NodeId>,
+        seen_keys: std::collections::HashSet<NodeKey>,
+        order: Vec<NodeId>,
+        pending: Option<NodeId>,
     }
-
-    // For small containers (<= 4 children) avoid allocating a HashMap; larger
-    // lists index by key once so matching stays O(N).
-    let mut small_live: Vec<(NodeKey, NodeId)> = Vec::new();
-    let mut map_live: HashMap<NodeKey, NodeId> = HashMap::new();
-    let mut stale: Vec<NodeId> = Vec::new();
-    let use_map = existing_len > 4;
-    if let Some(node) = arena.get(parent) {
-        if use_map {
-            map_live.reserve(existing_len);
-        } else {
-            small_live.reserve(existing_len);
-        }
-        for &child in &node.children {
-            match arena.get(child).and_then(|node| node.key) {
-                Some(key) if use_map => {
-                    if let Some(duplicate) = map_live.insert(key, child) {
-                        stale.push(duplicate);
-                    }
-                }
-                Some(key) => {
-                    if let Some((_, existing)) = small_live.iter_mut().find(|(k, _)| *k == key) {
-                        stale.push(*existing);
-                        *existing = child;
-                    } else {
-                        small_live.push((key, child));
-                    }
-                }
-                None => stale.push(child),
+    impl Frame {
+        fn new(parent: NodeId, parent_key: NodeKey, planned: Vec<PlannedNode>) -> Self {
+            let capacity = planned.len();
+            Self {
+                parent,
+                parent_key,
+                planned: planned.into_iter(),
+                index: 0,
+                entered: false,
+                use_map: false,
+                small_live: Vec::with_capacity(capacity),
+                map_live: HashMap::new(),
+                stale: Vec::new(),
+                seen_keys: std::collections::HashSet::with_capacity(capacity),
+                order: Vec::with_capacity(capacity),
+                pending: None,
             }
         }
     }
 
-    let mut order: Vec<NodeId> = Vec::with_capacity(planned.len());
-    for mut child in planned {
+    let mut stack = vec![Frame::new(parent, parent_key, planned)];
+    while !stack.is_empty() {
+        let top = stack.len() - 1;
+        if let Some(id) = stack[top].pending.take() {
+            stack[top].order.push(id);
+        }
+        if !stack[top].entered {
+            stack[top].entered = true;
+            let frame_parent = stack[top].parent;
+            let existing_len = arena
+                .get(frame_parent)
+                .map_or(0, |node| node.children.len());
+            if stack[top].planned.len() == 0 && existing_len == 0 {
+                stack.pop();
+                continue;
+            }
+            stack[top].use_map = existing_len > 4;
+            let use_map = stack[top].use_map;
+            if let Some(node) = arena.get(frame_parent) {
+                if use_map {
+                    stack[top].map_live.reserve(existing_len);
+                } else {
+                    stack[top].small_live.reserve(existing_len);
+                }
+                for ci in 0..node.children.len() {
+                    let child_id = node.children[ci];
+                    match arena.get(child_id).and_then(|n| n.key) {
+                        Some(key) if use_map => {
+                            if let Some(duplicate) = stack[top].map_live.insert(key, child_id) {
+                                stack[top].stale.push(duplicate);
+                            }
+                        }
+                        Some(key) => {
+                            if let Some(pos) =
+                                stack[top].small_live.iter().position(|(k, _)| *k == key)
+                            {
+                                let existing = stack[top].small_live[pos].1;
+                                stack[top].stale.push(existing);
+                                stack[top].small_live[pos].1 = child_id;
+                            } else {
+                                stack[top].small_live.push((key, child_id));
+                            }
+                        }
+                        None => stack[top].stale.push(child_id),
+                    }
+                }
+            }
+        }
+
+        let Some(mut child) = stack[top].planned.next() else {
+            // Frame finished: unmount leftovers, then reorder children.
+            let frame_parent = stack[top].parent;
+            let stale = std::mem::take(&mut stack[top].stale);
+            let small_live = std::mem::take(&mut stack[top].small_live);
+            let map_live = std::mem::take(&mut stack[top].map_live);
+            let order = std::mem::take(&mut stack[top].order);
+            stack.pop();
+            for id in stale {
+                stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
+            }
+            for (_, id) in small_live {
+                stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
+            }
+            for (_, id) in map_live {
+                stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
+            }
+            arena.reorder_children(frame_parent, &order)?;
+            continue;
+        };
+        let index = stack[top].index;
+        stack[top].index += 1;
+        let frame_parent_key = stack[top].parent_key;
+        let use_map = stack[top].use_map;
+
+        // Duplicate sibling keys (T10a): first occurrence keeps the key;
+        // later duplicates get the stable positional fallback.
+        if stack[top].seen_keys.contains(&child.key) {
+            stats.duplicate_keys = stats.duplicate_keys.saturating_add(1);
+            if stats.first_duplicate_key.is_none() {
+                stats.first_duplicate_key = Some(child.key);
+            }
+            let fallback = NodeKey::child(Some(frame_parent_key), index);
+            child.key = fallback;
+            child.node.key = Some(fallback);
+        }
+        stack[top].seen_keys.insert(child.key);
+
         let matched = if use_map {
-            map_live.remove(&child.key)
+            stack[top].map_live.remove(&child.key)
         } else {
-            small_live
+            stack[top]
+                .small_live
                 .iter()
                 .position(|(k, _)| *k == child.key)
-                .map(|pos| small_live.swap_remove(pos).1)
+                .map(|pos| stack[top].small_live.swap_remove(pos).1)
         };
         match matched {
             Some(id) => {
@@ -110,28 +209,18 @@ fn reconcile_children(
                     }
                     stats.reused = stats.reused.saturating_add(1);
                 }
-                reconcile_children(arena, id, std::mem::take(&mut child.children), stats)?;
-                order.push(id);
+                let child_key = child.key;
+                let grandchildren = std::mem::take(&mut child.children);
+                stack[top].pending = Some(id);
+                stack.push(Frame::new(id, child_key, grandchildren));
             }
             None => {
                 stats.inserted = stats.inserted.saturating_add(child.node_count());
-                order.push(child.mount(arena)?);
+                let mounted = child.mount(arena)?;
+                stack[top].order.push(mounted);
             }
         }
     }
-
-    // Unmount removed, duplicate-keyed, or unkeyed children so no zombie nodes leak.
-    for id in stale {
-        stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
-    }
-    for (_, id) in small_live {
-        stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
-    }
-    for (_, id) in map_live {
-        stats.removed = stats.removed.saturating_add(arena.remove_subtree(id)?);
-    }
-
-    arena.reorder_children(parent, &order)?;
     Ok(())
 }
 
@@ -224,6 +313,89 @@ mod tests {
             .into_plan();
         let _ = reconcile(&mut arena, root, swapped)?;
         assert_ne!(arena.structure_epoch(), epoch_before);
+        Ok(())
+    }
+
+    #[test]
+    fn reversing_many_keyed_children_with_grandchildren_preserves_plan_order()
+    -> Result<(), PhaseError> {
+        fn keyed_rows(order: &[&str]) -> PlannedNode {
+            let mut root = El::col();
+            for label in order {
+                root = root.child(
+                    El::col()
+                        .key(*label)
+                        .child(text("cell"))
+                        .child(text("cell2")),
+                );
+            }
+            root.into_plan()
+        }
+        let labels = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"];
+        let mut arena = Arena::new();
+        let root = keyed_rows(&labels).mount(&mut arena)?;
+        arena.clear_all_dirty()?;
+        let initial_ids: Vec<NodeId> = arena
+            .get(root)
+            .map(|n| n.children.iter().copied().collect())
+            .unwrap_or_default();
+        assert_eq!(initial_ids.len(), labels.len());
+        // initial_ids[i] is the node for labels[i] (mount is preorder).
+        let mut reversed = labels;
+        reversed.reverse();
+        let stats = reconcile(&mut arena, root, keyed_rows(&reversed))?;
+        assert_eq!(stats.inserted, 0);
+        assert_eq!(stats.removed, 0);
+        let children: Vec<NodeId> = arena
+            .get(root)
+            .map(|n| n.children.iter().copied().collect())
+            .unwrap_or_default();
+        let expected: Vec<NodeId> = labels
+            .iter()
+            .rev()
+            .map(|label| initial_ids[labels.iter().position(|l| l == label).unwrap_or(0)])
+            .collect();
+        assert_eq!(
+            children, expected,
+            "children order must follow the reversed plan"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn unkeyed_rows_relabel_in_place_without_scrambling() -> Result<(), PhaseError> {
+        fn rows(order: &[&str]) -> PlannedNode {
+            let mut root = El::col();
+            for label in order {
+                root = root.child(El::col().child(text(*label)).child(text("c2")));
+            }
+            root.into_plan()
+        }
+        let mut arena = Arena::new();
+        let root = rows(&["a", "b", "c", "d", "e", "f", "g", "h"]).mount(&mut arena)?;
+        arena.clear_all_dirty()?;
+        let _ = reconcile(
+            &mut arena,
+            root,
+            rows(&["h", "g", "f", "e", "d", "c", "b", "a"]),
+        )?;
+        let labels: Vec<String> = arena
+            .get(root)
+            .map(|n| {
+                n.children
+                    .iter()
+                    .filter_map(|id| arena.get(*id))
+                    .filter_map(|row| row.children.first())
+                    .filter_map(|cell| arena.get(*cell))
+                    .filter_map(|n| n.label.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            labels,
+            ["h", "g", "f", "e", "d", "c", "b", "a"],
+            "positional rows relabel in place, children order preserved"
+        );
         Ok(())
     }
 }

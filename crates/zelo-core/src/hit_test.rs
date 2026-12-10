@@ -128,20 +128,80 @@ pub fn hit_test(arena: &Arena, root: NodeId, point: Point) -> Option<NodeId> {
 }
 
 fn hit_test_at(arena: &Arena, root: NodeId, point: Point, accum: Point) -> Option<NodeId> {
-    let node = arena.get(root)?;
-    let total = accum + node.offset;
-    // A disabled subtree is inert, so the pointer passes through all of it.
-    // Paint offsets move the hit area exactly as they move the pixels.
-    if !node.visible || node.disabled || !node.bounds.translated(total).contains(point) {
-        return None;
+    // Iterative walk (explicit stack): deep trees must not overflow the
+    // call stack. Frame order mirrors the recursive walk exactly:
+    // children are searched last-painted first, and a node's own hit is
+    // only reported once no child subtree hit.
+    struct Frame {
+        id: NodeId,
+        total: Point,
+        entered: bool,
+        contains_self: bool,
+        next_child: usize,
     }
-    // Reverse child order so later-painted (topmost) children win.
-    for &child_id in node.children.iter().rev() {
-        if let Some(hit) = hit_test_at(arena, child_id, point, total) {
-            return Some(hit);
+    let mut stack = vec![Frame {
+        id: root,
+        total: accum,
+        entered: false,
+        contains_self: false,
+        next_child: 0,
+    }];
+    while let Some(frame) = stack.last_mut() {
+        let id = frame.id;
+        let Some(node) = arena.get(id) else {
+            stack.pop();
+            continue;
+        };
+        if !frame.entered {
+            frame.entered = true;
+            frame.total = frame.total + node.offset;
+            // A disabled or hidden subtree is inert: the pointer passes
+            // through all of it. Paint offsets move the hit area exactly
+            // as they move the pixels.
+            if !node.visible || node.disabled {
+                stack.pop();
+                continue;
+            }
+            let contains = node.bounds.translated(frame.total).contains(point);
+            let clips = matches!(
+                node.layout.overflow,
+                crate::layout::Overflow::Hidden
+                    | crate::layout::Overflow::Clip
+                    | crate::layout::Overflow::Scroll
+            );
+            if !contains && clips {
+                // A clipping node rejects before its children; a
+                // visible-overflow node falls through so its painted
+                // children outside its box stay hittable.
+                stack.pop();
+                continue;
+            }
+            frame.contains_self = contains && node.pointer_events;
+            frame.next_child = node.children.len();
+        }
+        if frame.next_child > 0 {
+            frame.next_child -= 1;
+            let index = frame.next_child;
+            let total = frame.total;
+            let Some(&child_id) = node.children.get(index) else {
+                continue;
+            };
+            stack.push(Frame {
+                id: child_id,
+                total,
+                entered: false,
+                contains_self: false,
+                next_child: 0,
+            });
+            continue;
+        }
+        let contains_self = frame.contains_self;
+        stack.pop();
+        if contains_self {
+            return Some(id);
         }
     }
-    node.pointer_events.then_some(root)
+    None
 }
 
 /// Collects all visible focusable nodes in depth-first document order.
@@ -152,19 +212,23 @@ pub fn collect_focusable(arena: &Arena, root: NodeId) -> Vec<NodeId> {
     out
 }
 
-fn collect_focusable_rec(arena: &Arena, id: NodeId, out: &mut Vec<NodeId>) {
-    let Some(node) = arena.get(id) else {
-        return;
-    };
-    // Hidden and disabled subtrees hold no Tab stops at all.
-    if !node.visible || node.disabled {
-        return;
-    }
-    if node.focusable && !node.bounds.is_empty() {
-        out.push(id);
-    }
-    for &child in &node.children {
-        collect_focusable_rec(arena, child, out);
+fn collect_focusable_rec(arena: &Arena, root: NodeId, out: &mut Vec<NodeId>) {
+    // Iterative preorder (explicit stack): deep trees must not overflow.
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        // Hidden and disabled subtrees hold no Tab stops at all.
+        if !node.visible || node.disabled {
+            continue;
+        }
+        if node.focusable && !node.bounds.is_empty() {
+            out.push(id);
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
     }
 }
 

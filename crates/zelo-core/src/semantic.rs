@@ -37,6 +37,23 @@ pub enum SemanticRole {
     ProgressBar,
     /// A combo-box field (text value plus a popup list); open state rides `expanded`.
     ComboBox,
+    /// A group of mutually exclusive [`SemanticRole::Radio`] choices.
+    RadioGroup,
+    /// A list container (roving options ride [`SemanticRole::ListItem`]).
+    List,
+    /// One selectable option row inside a [`SemanticRole::List`].
+    ListItem,
+    /// A data table container.
+    Table,
+    /// One cell inside a [`SemanticRole::TableRow`].
+    Cell,
+    /// A table column header cell.
+    ColumnHeader,
+    /// A non-modal grouping container.
+    Group,
+    /// A floating popover panel; unlike `Dialog` it never traps focus
+    /// or announces modal (T28g).
+    Popover,
 }
 
 /// Declarative paint overrides for interaction states, resolved at emission
@@ -102,6 +119,7 @@ impl SemanticRole {
                 | Self::TreeItem
                 | Self::TableRow
                 | Self::ComboBox
+                | Self::ListItem
         )
     }
 }
@@ -170,6 +188,7 @@ mod tests {
             SemanticRole::TreeItem,
             SemanticRole::TableRow,
             SemanticRole::ComboBox,
+            SemanticRole::ListItem,
         ] {
             assert!(role.is_control(), "{role:?} is a control");
         }
@@ -181,6 +200,13 @@ mod tests {
             SemanticRole::Dialog,
             SemanticRole::Heading,
             SemanticRole::ProgressBar,
+            SemanticRole::RadioGroup,
+            SemanticRole::List,
+            SemanticRole::Table,
+            SemanticRole::Cell,
+            SemanticRole::ColumnHeader,
+            SemanticRole::Group,
+            SemanticRole::Popover,
         ] {
             assert!(!role.is_control(), "{role:?} groups controls");
         }

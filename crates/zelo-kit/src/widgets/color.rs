@@ -94,6 +94,8 @@ pub fn color_picker(
                 .border(theme.border_hairline, theme.border)
                 .radius(theme.radius_md),
             slider(theme, "Hue", state.hue() / 360.0, width, interaction),
+            slider(theme, "Saturation", state.saturation(), width, interaction),
+            slider(theme, "Value", state.value(), width, interaction),
             crate::text(hex)
                 .font_size(theme.font_sm)
                 .fg(theme.text_secondary)

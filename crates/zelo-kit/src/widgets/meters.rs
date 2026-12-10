@@ -13,14 +13,25 @@ const CAPTION_HEIGHT: f32 = 6.0;
 const BADGE_HEIGHT: f32 = 20.0;
 
 /// Progress bar with a recessed track and a right-aligned percentage caption.
+///
+/// The bar itself carries no accessible name; use [`progress_labeled`]
+/// (or `.label(..)` on the returned element's bar) so assistive
+/// technology can announce what is progressing.
 #[must_use]
 pub fn progress(theme: &Theme, value: f32, width: f32) -> El {
-    let value = value.clamp(0.0, 1.0);
+    progress_labeled(theme, "", value, width)
+}
+
+/// [`progress`] with an accessible name on the progress bar node.
+#[must_use]
+pub fn progress_labeled(theme: &Theme, label: &str, value: f32, width: f32) -> El {
+    let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let percent = (value * 100.0).round() as i32;
     let caption = (TRACK_THICKNESS * 1.2).max(4.0);
     crate::col().gap(theme.space_sm).w(width).children([
         El::new()
             .role(SemanticRole::ProgressBar)
+            .label(label)
             .numeric(f64::from(value), 0.0, 1.0)
             .h(caption)
             .w(width)

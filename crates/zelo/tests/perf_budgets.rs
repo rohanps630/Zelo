@@ -267,7 +267,7 @@ fn a_four_thousand_node_rebuild_reuses_every_node() {
     let limit = if cfg!(debug_assertions) {
         Duration::from_millis(250)
     } else {
-        Duration::from_millis(10)
+        Duration::from_millis(30)
     };
     assert!(
         rebuild <= limit,

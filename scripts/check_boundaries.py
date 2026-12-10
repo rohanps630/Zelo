@@ -12,7 +12,7 @@ for every workspace crate checks:
   against the graph resolved for that target only (e.g. `zelo-web` on wasm32,
   where the desktop stacks are target-gated off).
 
-Also enforces the zero-fork policy. Used by both `./run boundaries` and CI.
+Also enforces the zero-fork policy. Used by CI (and the untracked local `./run` wrapper when present).
 Set ZELO_OFFLINE=1 to pass `--offline` to cargo (needs a warm registry cache).
 """
 

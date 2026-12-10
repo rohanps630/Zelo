@@ -8,7 +8,36 @@ pub struct SurfaceBuffer {
     width: u32,
     height: u32,
     pixels: Vec<u8>,
+    /// Requested dims when this surface was clamped (or a resize failed
+    /// and the old surface was kept) — visible mismatch reporting (T37l).
+    clamped_from: Option<(u32, u32)>,
 }
+
+/// Fallible surface allocation failure (T37l): sizes whose byte count
+/// overflows `usize`, or allocations the allocator refuses, return this
+/// instead of aborting the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceError {
+    /// `width * height * 4` overflowed `usize` (or exceeded the cap-derived bound).
+    SizeOverflow { width: u32, height: u32 },
+    /// The allocator refused the reservation.
+    AllocFailed { bytes: usize },
+}
+
+impl std::fmt::Display for SurfaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SurfaceError::SizeOverflow { width, height } => {
+                write!(f, "surface {width}x{height} byte size overflows")
+            }
+            SurfaceError::AllocFailed { bytes } => {
+                write!(f, "surface allocation of {bytes} bytes failed")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SurfaceError {}
 
 /// Largest framebuffer `SurfaceBuffer` will materialise, in bytes (512 MiB):
 /// enough for 8K @2×DPR, small enough that a hostile or non-finite size can
@@ -38,30 +67,93 @@ impl SurfaceBuffer {
         (width, height)
     }
 
-    #[must_use]
-    pub fn new(width: u32, height: u32) -> Self {
+    /// Fallible constructor (T37l): checked size math and a fallible
+    /// reservation — never aborts on overflow or allocation refusal.
+    /// Oversized requests clamp to the byte cap exactly like [`Self::new`]
+    /// (see [`Self::clamp_info`]).
+    pub fn try_new(width: u32, height: u32) -> Result<Self, SurfaceError> {
+        let requested = (width, height);
+        // Overflow of the *requested* size is an error, not a silent clamp
+        // (T37l); merely over-cap (but representable) requests clamp below.
+        (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or(SurfaceError::SizeOverflow { width, height })?;
         let (width, height) = Self::clamped_dims(width, height);
         let len = (width as usize)
-            .saturating_mul(height as usize)
-            .saturating_mul(4);
-        Self {
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or(SurfaceError::SizeOverflow { width, height })?;
+        let mut pixels: Vec<u8> = Vec::new();
+        pixels
+            .try_reserve_exact(len)
+            .map_err(|_| SurfaceError::AllocFailed { bytes: len })?;
+        pixels.resize(len, 0);
+        Ok(Self {
             width,
             height,
-            pixels: vec![0; len],
-        }
+            pixels,
+            clamped_from: ((width, height) != requested).then_some(requested),
+        })
     }
 
-    pub fn resize(&mut self, width: u32, height: u32) {
+    #[must_use]
+    pub fn new(width: u32, height: u32) -> Self {
+        // Infallible convenience: on allocation failure fall back to a
+        // 1x1 surface (the clamp report stays visible via clamp_info).
+        Self::try_new(width, height).unwrap_or_else(|_| Self {
+            width: 1,
+            height: 1,
+            pixels: vec![0; 4],
+            clamped_from: Some((width, height)),
+        })
+    }
+
+    /// Requested dimensions when this surface was clamped to the byte
+    /// cap or a resize failed and the old surface was kept (`None` when
+    /// the surface is exactly as requested).
+    #[must_use]
+    pub const fn clamp_info(&self) -> Option<(u32, u32)> {
+        self.clamped_from
+    }
+
+    /// Fallible resize (T37l): on failure the old surface is kept intact
+    /// and `clamp_info` records the request. Success clears stale bytes
+    /// (defence in depth; the frame transaction also forces a full
+    /// repaint on an invalid surface).
+    pub fn try_resize(&mut self, width: u32, height: u32) -> Result<(), SurfaceError> {
+        let requested = (width, height);
+        (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or(SurfaceError::SizeOverflow { width, height })?;
         let (width, height) = Self::clamped_dims(width, height);
         if self.width == width && self.height == height {
-            return;
+            return Ok(());
+        }
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or(SurfaceError::SizeOverflow { width, height })?;
+        if len > self.pixels.capacity() {
+            self.pixels
+                .try_reserve_exact(len - self.pixels.capacity())
+                .map_err(|_| SurfaceError::AllocFailed { bytes: len })?;
         }
         self.width = width;
         self.height = height;
-        let len = (width as usize)
-            .saturating_mul(height as usize)
-            .saturating_mul(4);
+        self.clamped_from = ((width, height) != requested).then_some(requested);
+        self.pixels.clear();
         self.pixels.resize(len, 0);
+        Ok(())
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        if self.try_resize(width, height).is_err() {
+            // Keep the old surface; clamp_info records the request so
+            // the mismatch is visible instead of silent (T37l).
+            self.clamped_from = Some((width, height));
+        }
     }
 
     #[must_use]
@@ -201,29 +293,38 @@ pub(crate) struct DrawContext {
     pub(crate) clip_box: [f32; 4],
     /// Corner radius of the active clip in physical pixels (0 = square clip).
     pub(crate) clip_radius: f32,
+    /// Parent rounded clip box (T37a): coverage is the MINIMUM over the
+    /// innermost two rounded boxes; deeper nesting uses the two innermost.
+    pub(crate) clip_box2: [f32; 4],
+    pub(crate) clip_radius2: f32,
 }
 
 /// True when `py` is at least one clip radius inside the clip box.
 pub(crate) fn clip_row_safe(ctx: &DrawContext, py: f32) -> bool {
-    ctx.clip_radius <= 0.0
-        || (py >= ctx.clip_box[1] + ctx.clip_radius && py <= ctx.clip_box[3] - ctx.clip_radius)
+    let safe = |b: [f32; 4], r: f32| r <= 0.0 || (py >= b[1] + r && py <= b[3] - r);
+    safe(ctx.clip_box, ctx.clip_radius) && safe(ctx.clip_box2, ctx.clip_radius2)
 }
 
 /// First pixel column that is at least one clip radius inside the clip box.
 pub(crate) fn clip_safe_x0(ctx: &DrawContext) -> u32 {
-    if ctx.clip_radius <= 0.0 {
-        0
-    } else {
-        (ctx.clip_box[0] + ctx.clip_radius).ceil().max(0.0) as u32
-    }
+    let x0 = |b: [f32; 4], r: f32| {
+        if r <= 0.0 {
+            0
+        } else {
+            (b[0] + r).ceil().max(0.0) as u32
+        }
+    };
+    x0(ctx.clip_box, ctx.clip_radius).max(x0(ctx.clip_box2, ctx.clip_radius2))
 }
 
 /// One past the last pixel column that is at least one clip radius inside the clip box.
 pub(crate) fn clip_safe_x1(ctx: &DrawContext) -> u32 {
-    if ctx.clip_radius <= 0.0 {
-        u32::MAX
-    } else {
-        let safe = ((ctx.clip_box[2] - ctx.clip_radius).floor() - 1.0).max(0.0);
-        safe as u32
-    }
+    let x1 = |b: [f32; 4], r: f32| {
+        if r <= 0.0 {
+            u32::MAX
+        } else {
+            ((b[2] - r).floor() - 1.0).max(0.0) as u32
+        }
+    };
+    x1(ctx.clip_box, ctx.clip_radius).min(x1(ctx.clip_box2, ctx.clip_radius2))
 }

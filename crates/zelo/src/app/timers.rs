@@ -20,20 +20,44 @@ use zelo_cpu::RenderBackend;
 /// growing the queue without bound from a rebuild loop.
 const MAX_TIMERS: usize = 1024;
 
+/// Handle for one scheduled timer, returned by `Cx::after`.
+///
+/// `TimerId(0)` is inert: scheduling past the queue cap returns it and
+/// cancelling it always reports `false`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TimerId(u64);
+
+impl TimerId {
+    /// The inert id returned when a schedule was dropped at the cap.
+    pub const INERT: Self = Self(0);
+}
+
 #[derive(Debug)]
 struct Timer {
-    /// Remaining time on the queue's single clock, advanced by real elapsed
-    /// time (`fire_due`) or explicit virtual steps (`advance_timers`).
-    remaining: Duration,
+    id: u64,
+    /// Absolute deadline on the queue's single clock (T23a).
+    deadline: Duration,
+    /// Insertion sequence: tie-breaker for equal deadlines (T23b).
+    seq: u64,
     message: WorkerMessage,
 }
 
 /// Runtime-owned queue of timers scheduled through `Cx::after`.
+///
+/// One clock: `now` (a `Duration` accumulated from wall time by `sync`
+/// and from explicit virtual steps by `tick`). Every deadline is
+/// absolute on that clock, computed only after syncing — a timer
+/// scheduled while others are pending can never fire early.
 #[derive(Debug)]
 pub(crate) struct TimerQueue {
     timers: Vec<Timer>,
-    /// Wall-clock anchor for [`TimerQueue::fire_due`], reset on every tick.
-    last_wall: Instant,
+    now: Duration,
+    /// Wall instant at which `now` was last synced.
+    wall_anchor: Instant,
+    next_id: u64,
+    next_seq: u64,
+    /// Set when a schedule was dropped at the cap (reported once).
+    overflowed: bool,
 }
 
 impl TimerQueue {
@@ -41,66 +65,103 @@ impl TimerQueue {
     pub(super) fn new() -> Self {
         Self {
             timers: Vec::new(),
-            last_wall: Instant::now(),
+            now: Duration::ZERO,
+            wall_anchor: Instant::now(),
+            next_id: 1,
+            next_seq: 0,
+            overflowed: false,
         }
+    }
+
+    /// Folds real elapsed wall time into the queue clock.
+    fn sync(&mut self) {
+        let elapsed = self.wall_anchor.elapsed();
+        self.now += elapsed;
+        self.wall_anchor = Instant::now();
     }
 
     /// Schedules `message` to be delivered after `delay`.
-    pub(super) fn after(&mut self, delay: Duration, message: WorkerMessage) {
+    /// Returns `None` (and flags the drop) at the cap.
+    pub(super) fn after(&mut self, delay: Duration, message: WorkerMessage) -> Option<TimerId> {
+        self.sync();
         if self.timers.len() >= MAX_TIMERS {
-            return;
+            self.overflowed = true;
+            return None;
         }
-        if self.timers.is_empty() {
-            // A fresh batch measures wall time from its first schedule, not
-            // from whenever the queue happened to be created.
-            self.last_wall = Instant::now();
-        }
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.wrapping_add(1);
         self.timers.push(Timer {
-            remaining: delay,
+            id,
+            deadline: self.now + delay,
+            seq,
             message,
         });
+        Some(TimerId(id))
+    }
+
+    /// Cancels a pending timer. Returns `false` for unknown, inert,
+    /// already-fired, or already-cancelled ids.
+    pub(super) fn cancel(&mut self, id: TimerId) -> bool {
+        if id.0 == 0 {
+            return false;
+        }
+        let before = self.timers.len();
+        self.timers.retain(|timer| timer.id != id.0);
+        self.timers.len() != before
+    }
+
+    /// Takes (and clears) the dropped-schedule flag.
+    pub(super) fn take_overflow(&mut self) -> bool {
+        std::mem::take(&mut self.overflowed)
     }
 
     /// Earliest absolute deadline, used by the native loop to sleep until it.
-    /// Derived from the single remaining-time clock: the wall anchor plus the
-    /// smallest remaining duration.
     #[must_use]
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn next_deadline(&self) -> Option<Instant> {
-        let remaining = self.time_until_next()?;
+        let deadline = self.timers.iter().map(|timer| timer.deadline).min()?;
+        let remaining = deadline.saturating_sub(self.now);
         Some(
-            self.last_wall
+            self.wall_anchor
                 .checked_add(remaining)
-                .unwrap_or(self.last_wall),
+                .unwrap_or(self.wall_anchor),
         )
     }
 
     /// Time until the earliest timer fires on the queue's single clock.
     #[must_use]
     pub(super) fn time_until_next(&self) -> Option<Duration> {
-        self.timers.iter().map(|timer| timer.remaining).min()
+        let deadline = self.timers.iter().map(|timer| timer.deadline).min()?;
+        Some(deadline.saturating_sub(self.now))
     }
 
-    /// Advances every timer by `dt` and returns the messages that became due,
-    /// in schedule order. Partitions in place: no waiting-list allocation.
+    /// Extracts due timers in `(deadline, insertion)` order (T23b).
+    fn take_due(&mut self) -> Vec<WorkerMessage> {
+        let now = self.now;
+        let mut due: Vec<Timer> = self
+            .timers
+            .extract_if(.., |timer| timer.deadline <= now)
+            .collect();
+        due.sort_by_key(|timer| (timer.deadline, timer.seq));
+        due.into_iter().map(|timer| timer.message).collect()
+    }
+
+    /// Advances the clock by `dt` and returns the messages that became due.
     pub(super) fn tick(&mut self, dt: Duration) -> Vec<WorkerMessage> {
-        self.last_wall = Instant::now();
-        self.timers
-            .extract_if(.., |timer| {
-                timer.remaining = timer.remaining.saturating_sub(dt);
-                timer.remaining.is_zero()
-            })
-            .map(|timer| timer.message)
-            .collect()
+        self.now += dt;
+        self.wall_anchor = Instant::now();
+        self.take_due()
     }
 
     /// Fires every timer whose wall-clock deadline has passed.
     ///
     /// The native loop calls this when `WaitUntil(deadline)` wakes it, so the
-    /// elapsed real time since the last tick is what advances the queue.
+    /// elapsed real time since the last sync is what advances the queue.
     pub(super) fn fire_due(&mut self) -> Vec<WorkerMessage> {
-        let elapsed = self.last_wall.elapsed();
-        self.tick(elapsed)
+        self.sync();
+        self.take_due()
     }
 }
 
@@ -120,12 +181,34 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
     }
 
+    /// Sets `last_error` to `message` unless it already contains `marker`
+    /// (deduped, so a recurring condition reports one stable string).
+    pub(super) fn note_once(&mut self, marker: &str, message: String) {
+        let already = self
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains(marker));
+        if !already {
+            self.last_error = Some(message);
+        }
+    }
+
     /// Moves to `next`, recording a phase-lock violation instead of ignoring it.
     pub(super) fn enter_phase(&mut self, next: FramePhase) {
         let result = self.arena.transition_phase(next);
         debug_assert!(result.is_ok(), "frame phase lock violated: {result:?}");
         if let Err(error) = result {
             self.last_error = Some(format!("transition_phase: {error}"));
+        }
+    }
+
+    /// Reports a dropped schedule at the queue cap, once (T23c).
+    pub(super) fn note_timer_overflow(&mut self) {
+        if self.timers.take_overflow() {
+            self.note_once(
+                "timer queue full",
+                "timer queue full: scheduled message dropped".to_owned(),
+            );
         }
     }
 
@@ -139,6 +222,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
+        self.note_timer_overflow();
         changed
     }
 
@@ -149,6 +233,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
+        self.note_timer_overflow();
         changed
     }
 
@@ -171,14 +256,17 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// range stepping all work; dispatching raw `KeyDown` to the app
     /// would skip every one of them (the web keyboard was dead).
     pub fn handle_app_event(&mut self, event: AppEvent) -> bool {
-        match event {
+        let handled = match event {
             AppEvent::KeyDown { key } => self.handle_key(key, true),
+            AppEvent::KeyRepeat { key } => self.handle_key_repeat(key),
             AppEvent::KeyUp { key } => self.handle_key(key, false),
             other => {
                 let update = self.dispatch(other);
                 self.apply(update)
             }
-        }
+        };
+        self.note_timer_overflow();
+        handled
     }
 
     /// True while another frame is needed: pending animations, timers, or
@@ -215,8 +303,16 @@ mod tests {
     #[test]
     fn timers_fire_only_after_their_delay_has_elapsed() {
         let mut queue = TimerQueue::new();
-        queue.after(Duration::from_millis(10), Box::new(7_u32));
-        queue.after(Duration::from_millis(30), Box::new(9_u32));
+        assert!(
+            queue
+                .after(Duration::from_millis(10), Box::new(7_u32))
+                .is_some()
+        );
+        assert!(
+            queue
+                .after(Duration::from_millis(30), Box::new(9_u32))
+                .is_some()
+        );
         assert!(queue.next_deadline().is_some());
 
         assert!(queue.tick(Duration::from_millis(9)).is_empty());
@@ -234,9 +330,21 @@ mod tests {
     #[test]
     fn simultaneous_timers_fire_in_schedule_order() {
         let mut queue = TimerQueue::new();
-        queue.after(Duration::from_millis(10), Box::new(1_u32));
-        queue.after(Duration::from_millis(10), Box::new(2_u32));
-        queue.after(Duration::from_millis(10), Box::new(3_u32));
+        assert!(
+            queue
+                .after(Duration::from_millis(10), Box::new(1_u32))
+                .is_some()
+        );
+        assert!(
+            queue
+                .after(Duration::from_millis(10), Box::new(2_u32))
+                .is_some()
+        );
+        assert!(
+            queue
+                .after(Duration::from_millis(10), Box::new(3_u32))
+                .is_some()
+        );
         let due = queue.tick(Duration::from_millis(10));
         let fired: Vec<u32> = due
             .iter()
@@ -245,7 +353,11 @@ mod tests {
         assert_eq!(fired, [1, 2, 3]);
 
         // The single clock: virtual ticks move `time_until_next` immediately.
-        queue.after(Duration::from_millis(50), Box::new(4_u32));
+        assert!(
+            queue
+                .after(Duration::from_millis(50), Box::new(4_u32))
+                .is_some()
+        );
         assert_eq!(queue.time_until_next(), Some(Duration::from_millis(50)));
         assert!(queue.tick(Duration::from_millis(49)).is_empty());
         assert_eq!(queue.time_until_next(), Some(Duration::from_millis(1)));
@@ -254,16 +366,26 @@ mod tests {
     #[test]
     fn scheduling_is_capped() {
         let mut queue = TimerQueue::new();
-        for _ in 0..MAX_TIMERS + 32 {
-            queue.after(Duration::from_secs(1), Box::new(0_u32));
+        for index in 0..MAX_TIMERS + 32 {
+            let scheduled = queue.after(Duration::from_secs(1), Box::new(0_u32));
+            if index < MAX_TIMERS {
+                assert!(scheduled.is_some(), "schedule {index} must fit");
+            } else {
+                assert!(scheduled.is_none(), "schedule {index} must drop at the cap");
+            }
         }
         assert_eq!(queue.timers.len(), MAX_TIMERS);
+        assert!(queue.take_overflow(), "the drop must be flagged (T23c)");
     }
 
     #[test]
     fn fire_due_uses_elapsed_wall_time_since_the_last_tick() {
         let mut queue = TimerQueue::new();
-        queue.after(Duration::from_millis(10), Box::new(7_u32));
+        assert!(
+            queue
+                .after(Duration::from_millis(10), Box::new(7_u32))
+                .is_some()
+        );
         // Nothing is due immediately after scheduling.
         assert!(queue.fire_due().is_empty());
         // Rewind the wall anchor by 20ms: the 10ms timer must be due even
@@ -271,7 +393,7 @@ mod tests {
         let Some(rewound) = Instant::now().checked_sub(Duration::from_millis(20)) else {
             return;
         };
-        queue.last_wall = rewound;
+        queue.wall_anchor = rewound;
         let due = queue.fire_due();
         assert_eq!(due.len(), 1, "wall-clock fire_due delivers elapsed timers");
         assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(7));

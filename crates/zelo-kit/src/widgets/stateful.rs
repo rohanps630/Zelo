@@ -220,7 +220,7 @@ impl NumberInputState {
         let (min, max) = sane_bounds(min, max);
         Self {
             value: if value.is_finite() {
-                value.clamp(min, max)
+                crate::el::finite_or_zero(value).clamp(min, max)
             } else {
                 min
             },
@@ -250,7 +250,7 @@ impl NumberInputState {
         if !value.is_finite() {
             return false;
         }
-        let clamped = value.clamp(self.min, self.max);
+        let clamped = crate::el::finite_or_zero(value).clamp(self.min, self.max);
         let changed = clamped != self.value;
         self.value = clamped;
         changed
@@ -367,7 +367,7 @@ impl RangeSliderState {
         let (min, max) = sane_bounds(min, max);
         Self {
             value: if value.is_finite() {
-                value.clamp(min, max)
+                crate::el::finite_or_zero(value).clamp(min, max)
             } else {
                 min
             },
@@ -408,7 +408,7 @@ impl RangeSliderState {
         if !value.is_finite() {
             return false;
         }
-        let clamped = value.clamp(self.min, self.max);
+        let clamped = crate::el::finite_or_zero(value).clamp(self.min, self.max);
         let changed = clamped != self.value;
         self.value = clamped;
         changed

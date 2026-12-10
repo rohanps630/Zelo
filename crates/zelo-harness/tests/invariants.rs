@@ -298,3 +298,108 @@ fn semantic_json_dump_carries_labels_and_roles() -> Result<(), Box<dyn std::erro
     assert!(json.contains("Button"), "role in dump: {json}");
     Ok(())
 }
+
+#[test]
+fn content_past_the_left_and_top_edges_is_reported() -> Result<(), PhaseError> {
+    let (mut arena, root) = arena_with_root()?;
+    let child = arena.insert(Node {
+        label: Some("Sticking out".to_owned()),
+        ..Node::default()
+    })?;
+    arena.append_child(root, child)?;
+    // Past the parent's left edge.
+    place(&mut arena, child, Rect::new(-20.0, 16.0, 80.0, 24.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::ClippedByParent { overflow_px, .. } if *overflow_px >= 20.0
+        )),
+        "left overflow reported: {:?}",
+        violations(&arena)
+    );
+    // Past the parent's top edge.
+    place(&mut arena, child, Rect::new(16.0, -12.0, 80.0, 24.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::ClippedByParent { overflow_px, .. } if *overflow_px >= 12.0
+        )),
+        "top overflow reported: {:?}",
+        violations(&arena)
+    );
+    place(&mut arena, child, Rect::new(16.0, 16.0, 80.0, 24.0))?;
+    assert!(violations(&arena).is_empty(), "{:?}", violations(&arena));
+    Ok(())
+}
+
+#[test]
+fn hover_state_contrast_is_checked() -> Result<(), PhaseError> {
+    let (mut arena, root) = arena_with_root()?;
+    let button = arena.insert(Node {
+        role: SemanticRole::Button,
+        focusable: true,
+        label: Some("Hover me".to_owned()),
+        fg_color: Some(Color::WHITE),
+        bg_color: Some(Color::rgb(10, 10, 10)),
+        interaction_styles: Some(Box::new(zelo_core::InteractionStyles {
+            hover_bg: Some(Color::WHITE),
+            ..zelo_core::InteractionStyles::default()
+        })),
+        ..Node::default()
+    })?;
+    arena.append_child(root, button)?;
+    place(&mut arena, button, Rect::new(16.0, 16.0, 120.0, 36.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::LowContrast { .. }
+        )),
+        "white-on-white hover must be reported: {:?}",
+        violations(&arena)
+    );
+    // Repair: dark hover background.
+    if let Some(styles) = arena
+        .get_mut(button)?
+        .and_then(|node| node.interaction_styles.as_mut())
+    {
+        styles.hover_bg = Some(Color::rgb(20, 20, 20));
+    }
+    assert!(violations(&arena).is_empty(), "{:?}", violations(&arena));
+    Ok(())
+}
+
+#[test]
+fn nested_overlap_across_parents_is_reported() -> Result<(), PhaseError> {
+    let (mut arena, root) = arena_with_root()?;
+    let left_group = arena.insert(Node::default())?;
+    let right_group = arena.insert(Node::default())?;
+    arena.append_child(root, left_group)?;
+    arena.append_child(root, right_group)?;
+    let first = arena.insert(Node {
+        role: SemanticRole::Button,
+        focusable: true,
+        label: Some("Left".to_owned()),
+        ..Node::default()
+    })?;
+    let second = arena.insert(Node {
+        role: SemanticRole::Button,
+        focusable: true,
+        label: Some("Right".to_owned()),
+        ..Node::default()
+    })?;
+    arena.append_child(left_group, first)?;
+    arena.append_child(right_group, second)?;
+    place(&mut arena, first, Rect::new(16.0, 16.0, 80.0, 32.0))?;
+    place(&mut arena, second, Rect::new(40.0, 20.0, 80.0, 32.0))?;
+    assert!(
+        reports(&arena, |v| matches!(
+            v,
+            InvariantViolation::OverlappingInteractiveTargets { .. }
+        )),
+        "cross-parent overlap reported: {:?}",
+        violations(&arena)
+    );
+    place(&mut arena, second, Rect::new(120.0, 16.0, 80.0, 32.0))?;
+    assert!(violations(&arena).is_empty(), "{:?}", violations(&arena));
+    Ok(())
+}

@@ -5,7 +5,7 @@
 //! Hover, active, and accent tints are separate tokens, and every foreground
 //! token clears WCAG 4.5:1 against every surface it can sit on.
 
-use zelo_core::{BoxShadow, Color};
+use zelo_core::{BoxShadow, Color, FontFamily, FontWeight};
 
 /// Semantic color, elevation, and spacing tokens shared across Zelo widgets.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,7 +51,20 @@ pub struct Theme {
     /// Text and glyphs painted on top of [`Theme::accent`].
     pub accent_text: Color,
     pub danger: Color,
+    pub danger_hover: Color,
     pub success: Color,
+    /// Foreground of disabled controls (distinct from `text_muted`, T34a).
+    pub disabled_fg: Color,
+    /// Fill behind disabled controls.
+    pub disabled_bg: Color,
+    /// Warning accent (badges, inline cautions).
+    pub warning: Color,
+    /// Informational accent (hints, links).
+    pub info: Color,
+    /// Text selection highlight (translucent, T34b).
+    pub selection: Color,
+    /// Text caret colour (T34b).
+    pub caret: Color,
     /// Tightest corner: inputs, small controls, and badges' inner shapes.
     pub radius_sm: f32,
     /// Cards, menus, and select panels.
@@ -97,6 +110,116 @@ pub struct Theme {
     pub shadow_md: BoxShadow,
     /// Modal depth for dialogs.
     pub shadow_lg: BoxShadow,
+    /// Per-role text style overrides; `None` = derived from the font
+    /// scale above (see [`Theme::text_style`]).
+    pub text_role_overrides: [Option<TextStyle>; 7],
+}
+
+/// Semantic text roles (T33f): one style per textual purpose, resolved
+/// against the theme's font scale unless overridden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextRole {
+    Display,
+    Heading,
+    Body,
+    Label,
+    Caption,
+    Mono,
+    Numeric,
+}
+
+impl TextRole {
+    const fn index(self) -> usize {
+        match self {
+            TextRole::Display => 0,
+            TextRole::Heading => 1,
+            TextRole::Body => 2,
+            TextRole::Label => 3,
+            TextRole::Caption => 4,
+            TextRole::Mono => 5,
+            TextRole::Numeric => 6,
+        }
+    }
+}
+
+/// Resolved style for one [`TextRole`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStyle {
+    pub family: FontFamily,
+    pub font_size: f32,
+    pub weight: FontWeight,
+    pub line_height: Option<f32>,
+    pub letter_spacing: Option<f32>,
+}
+
+impl Theme {
+    /// Style for `role`: the per-role override when set, else the
+    /// default derived from this theme's font scale (defaults reproduce
+    /// today's widget sizes, so nothing changes unless overridden).
+    #[must_use]
+    pub fn text_style(&self, role: TextRole) -> TextStyle {
+        if let Some(style) = self.text_role_overrides[role.index()] {
+            return style;
+        }
+        match role {
+            TextRole::Display => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_heading * 1.25,
+                weight: FontWeight::SemiBold,
+                line_height: Some(1.15),
+                letter_spacing: None,
+            },
+            TextRole::Heading => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_title,
+                weight: FontWeight::SemiBold,
+                line_height: Some(1.25),
+                letter_spacing: None,
+            },
+            TextRole::Body => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_md,
+                weight: FontWeight::Regular,
+                line_height: None,
+                letter_spacing: None,
+            },
+            TextRole::Label => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_sm,
+                weight: FontWeight::Medium,
+                line_height: None,
+                letter_spacing: None,
+            },
+            TextRole::Caption => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_xs,
+                weight: FontWeight::Regular,
+                line_height: Some(1.4),
+                letter_spacing: None,
+            },
+            TextRole::Mono => TextStyle {
+                family: FontFamily::Monospace,
+                font_size: self.font_md,
+                weight: FontWeight::Regular,
+                line_height: None,
+                letter_spacing: None,
+            },
+            TextRole::Numeric => TextStyle {
+                family: FontFamily::Sans,
+                font_size: self.font_md,
+                weight: FontWeight::Regular,
+                line_height: None,
+                letter_spacing: None,
+            },
+        }
+    }
+
+    /// Overrides one role's style (builder style, returns the theme).
+    #[must_use]
+    pub fn with_text_role(mut self, role: TextRole, style: TextStyle) -> Self {
+        self.text_role_overrides[role.index()] = Some(style);
+        self
+    }
 }
 
 impl Theme {
@@ -111,7 +234,7 @@ impl Theme {
             surface_active: Color::rgb(44, 51, 61),
             input_bg: Color::rgb(17, 19, 25),
             border: Color::rgb(40, 45, 56),
-            border_strong: Color::rgb(58, 65, 80),
+            border_strong: Color::rgb(130, 136, 150),
             focus_ring: Color::rgb(110, 168, 254),
             text: Color::rgb(242, 244, 247),
             text_secondary: Color::rgb(185, 192, 204),
@@ -124,7 +247,14 @@ impl Theme {
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(10, 16, 28),
             danger: Color::rgb(248, 113, 113),
+            danger_hover: Color::rgb(252, 165, 165),
             success: Color::rgb(74, 222, 128),
+            disabled_fg: Color::rgb(125, 132, 145),
+            disabled_bg: Color::rgb(31, 36, 46),
+            warning: Color::rgb(251, 191, 36),
+            info: Color::rgb(147, 197, 253),
+            selection: Color::rgba(110, 168, 254, 140),
+            caret: Color::rgb(110, 168, 254),
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
@@ -146,6 +276,7 @@ impl Theme {
             control_h: 34.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
+            text_role_overrides: [None; 7],
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 170)),
         }
     }
@@ -161,7 +292,7 @@ impl Theme {
             surface_active: Color::rgb(229, 233, 240),
             input_bg: Color::rgb(242, 244, 247),
             border: Color::rgb(226, 230, 238),
-            border_strong: Color::rgb(203, 210, 222),
+            border_strong: Color::rgb(120, 130, 145),
             focus_ring: Color::rgb(26, 86, 210),
             text: Color::rgb(20, 22, 26),
             text_secondary: Color::rgb(74, 81, 96),
@@ -174,7 +305,14 @@ impl Theme {
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
             danger: Color::rgb(205, 44, 44),
+            danger_hover: Color::rgb(220, 38, 38),
             success: Color::rgb(20, 118, 66),
+            disabled_fg: Color::rgb(125, 132, 145),
+            disabled_bg: Color::rgb(239, 242, 246),
+            warning: Color::rgb(180, 83, 9),
+            info: Color::rgb(37, 99, 235),
+            selection: Color::rgba(26, 86, 210, 140),
+            caret: Color::rgb(26, 86, 210),
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
@@ -196,6 +334,7 @@ impl Theme {
             control_h: 34.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
+            text_role_overrides: [None; 7],
             shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
         }
     }
@@ -280,6 +419,37 @@ mod tests {
                     ratio >= 3.0,
                     "primary ring (accent_text) on accent is {ratio:.2}:1"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn control_borders_meet_non_text_contrast() {
+        // T34a / WCAG 1.4.11: resting control borders >= 3:1 on the
+        // surfaces controls sit on, in both themes.
+        for theme in [Theme::dark(), Theme::light()] {
+            for (name, surface) in [
+                ("surface", theme.surface),
+                ("surface_elevated", theme.surface_elevated),
+                ("input_bg", theme.input_bg),
+            ] {
+                let ratio = theme.border_strong.contrast_ratio(surface);
+                assert!(
+                    ratio >= 3.0,
+                    "border_strong on {name} ({}) is only {ratio:.2}:1",
+                    if theme.dark { "dark" } else { "light" }
+                );
+            }
+            // Disabled foreground is its own token, distinct from
+            // text_muted, and legible (>= 3:1) on its fill and surface.
+            assert_ne!(theme.disabled_fg, theme.text_muted);
+            for surface in [theme.disabled_bg, theme.surface] {
+                let ratio = theme.disabled_fg.contrast_ratio(surface);
+                assert!(ratio >= 3.0, "disabled_fg ratio {ratio:.2}:1");
+            }
+            for (name, fg) in [("warning", theme.warning), ("info", theme.info)] {
+                let ratio = fg.contrast_ratio(theme.surface);
+                assert!(ratio >= 3.0, "{name} on surface is {ratio:.2}:1");
             }
         }
     }

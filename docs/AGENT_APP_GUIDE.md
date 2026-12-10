@@ -53,33 +53,24 @@ impl App for NotesApp {
     fn view(&mut self, _cx: &mut Cx<'_>) -> El {
         let theme = Theme::dark();
         col()
+            .key("notes")
             .p(20.0)
             .gap(12.0)
-            .child(field_with(
-                &theme,
-                "Name",
-                true,
-                self.name.view_auto(&theme, true).w(280.0),
-                Some("Shown on your card"),
-                self.error.as_deref(),
-            ))
+            .child(text("Name"))
+            .child(self.name.view_auto(&theme, true).key("name").w(280.0))
             .child(button_auto(&theme, "Save", ButtonVariant::Primary, true).action(SAVE))
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        // Typed text goes nowhere unless the app routes it: the runtime
-        // delivers AppEvent::Text/ImePreedit, your focused TextEdit eats.
-        if cx.focused_label().as_deref() == Some("Name") {
-            match event {
-                AppEvent::Text(text) => {
-                    self.name.insert(&text);
-                    return Update::Rebuild;
-                }
-                AppEvent::ImePreedit { text, cursor } => {
-                    self.name.set_preedit(text.as_deref(), cursor);
-                    return Update::Rebuild;
-                }
-                _ => {}
+        // Route editing by identity (never by label): the field gets the
+        // stable key "name" in `view()` below via `.key(..)` — here the
+        // field element carries it through `field_with`'s control — and
+        // `Cx::edit_text` owns the whole key map (Backspace, arrows,
+        // selection, undo, clipboard, IME, repeats).
+        if cx.focused_key() == Some(NodeKey::path(&["notes", "name"])) {
+            let outcome = cx.edit_text(&mut self.name, &event);
+            if outcome.changed {
+                return Update::Rebuild;
             }
         }
         Update::None
@@ -111,9 +102,10 @@ Widget habits worth copying:
   are fine: the fast path is per control, so a state-reading control
   only rebuilds itself. (`button_auto`/`checkbox_auto`/`toggle_auto`/
   `slider_auto`/`select_auto`/`table_auto`/`tree_auto`/… — the whole
-  family is in the prelude.) Two traps: bare `text_input`/`textarea`
-  always render unfocused — use `edit.view_auto(theme, enabled)`; and
-  `button_auto`'s older 3-arg form is gone, `enabled` is explicit.
+  family is in the prelude.) The bare `text_input`/`textarea` helpers are
+  state-free (`view_auto` underneath): focus rings and the caret paint
+  declaratively when the field holds focus. And `button_auto`'s older
+  3-arg form is gone, `enabled` is explicit.
 - **Activation has one reducer.** Give a control an `.action(ID)` and
   handle it in `on_action` (pointer, keyboard, and assistive tech all
   funnel there). The alternative — `.key(..)` plus matching
@@ -122,14 +114,26 @@ Widget habits worth copying:
 - **`field_with(&theme, label, required, control, helper, error)`** renders
   label row + control + exactly one of error line (announced
   `"{label}: {message}"`) or helper text, and gives the control `label` as
-  its accessible name. Give the underlying `TextEdit` the same label
-  (`.with_label(..)`) so typed-text routing by `cx.focused_label()`
-  finds it — the sample above does exactly that.
+  its accessible name (helper and error text both link as its
+  description). Route editing by the control's `.key(..)` +
+  `cx.focused_key()` — never by label string, which two same-label fields
+  would conflate.
+
+### Keyboard patterns the runtime owns
+
+Radio groups, tab strips, menus, lists, trees, and table rows get
+WAI-ARIA-style arrow/Home/End movement, roving Tab stops (one stop per
+group), list typeahead, and Escape-as-`AppEvent::Dismiss` for the
+topmost dialog/menu scope — no per-widget key code. Held keys repeat as
+`AppEvent::KeyRepeat` (activation never fires on repeats; editing and
+traversal treat repeats like presses via `Cx::edit_text`).
 
 ## 3. The visual self-review loop (5 lines)
 
 After any layout/paint/widget change, audit every viewport, assert clean,
-and *look at the PNGs*. Invariants catch clipping/overlap/contrast/
+and *look at the PNGs*. For a whole-app verdict without PNGs, use
+`zelo_harness::sweep(factory, &ViewportSpec::STANDARD, settle_frames)` —
+the same accounting `zelo check` runs over the catalog. Invariants catch clipping/overlap/contrast/
 zero-size/offscreen-focus mechanically; the PNG catches everything else —
 alignment, spacing, "this looks broken" — that a human sees in 200 ms and
 no assertion does.

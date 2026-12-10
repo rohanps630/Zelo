@@ -1,6 +1,6 @@
 //! Decoupled 120 Hz spring tracks that advance without re-invoking user UI code.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::arena::{Arena, DirtyFlags, NodeId, PhaseError};
 
@@ -274,7 +274,12 @@ impl TweenTrack {
 #[derive(Debug, Default)]
 pub struct MotionRegistry {
     tracks: FxHashMap<(NodeId, u32), SpringTrack>,
+    /// Keys of unsettled tracks only (T37h): `tick` visits just these,
+    /// and `is_active` is O(1) regardless of settled-track count.
+    active: FxHashSet<(NodeId, u32)>,
     reduced_motion: bool,
+    #[cfg(test)]
+    tick_visits: usize,
 }
 
 impl MotionRegistry {
@@ -300,6 +305,11 @@ impl MotionRegistry {
             // Reduced motion never travels: the value lands on the target now.
             track.value = track.target;
             track.velocity = 0.0;
+            self.active.remove(&(node, channel));
+        } else if track.is_settled() {
+            self.active.remove(&(node, channel));
+        } else {
+            self.active.insert((node, channel));
         }
     }
 
@@ -322,7 +332,7 @@ impl MotionRegistry {
     /// True while any retained track has not settled (never under reduced motion).
     #[must_use]
     pub fn is_active(&self) -> bool {
-        !self.reduced_motion && self.tracks.values().any(|track| !track.is_settled())
+        !self.reduced_motion && !self.active.is_empty()
     }
 
     /// Number of retained tracks (active and settled).
@@ -337,15 +347,27 @@ impl MotionRegistry {
     }
 
     /// Advances all active tracks, marking only `TRANSFORM` dirty. Returns `true` if any remain active.
+    ///
+    /// Visits only unsettled tracks (the active set); settled tracks keep
+    /// their final value for paint reads but cost nothing per frame.
     pub fn tick(&mut self, arena: &mut Arena, dt_secs: f32) -> Result<bool, PhaseError> {
+        let keys: Vec<(NodeId, u32)> = self.active.iter().copied().collect();
         let mut any_active = false;
-        let mut dead_keys = Vec::new();
-
-        for (&(node, channel), track) in &mut self.tracks {
+        let mut done: Vec<(NodeId, u32)> = Vec::new();
+        for (node, channel) in keys {
+            #[cfg(test)]
+            {
+                self.tick_visits += 1;
+            }
             if arena.get(node).is_none() {
-                dead_keys.push((node, channel));
+                done.push((node, channel));
+                self.tracks.remove(&(node, channel));
                 continue;
             }
+            let Some(track) = self.tracks.get_mut(&(node, channel)) else {
+                done.push((node, channel));
+                continue;
+            };
             if self.reduced_motion {
                 // Snap once, mark the transform a single time, then rest.
                 if !track.is_settled() {
@@ -353,16 +375,18 @@ impl MotionRegistry {
                     track.velocity = 0.0;
                     arena.mark_dirty(node, DirtyFlags::TRANSFORM)?;
                 }
+                done.push((node, channel));
                 continue;
             }
             if track.step(dt_secs) {
                 any_active = true;
                 arena.mark_dirty(node, DirtyFlags::TRANSFORM)?;
+            } else {
+                done.push((node, channel));
             }
         }
-
-        for key in dead_keys {
-            self.tracks.remove(&key);
+        for key in done {
+            self.active.remove(&key);
         }
         Ok(any_active)
     }

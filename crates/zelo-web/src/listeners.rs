@@ -1,0 +1,214 @@
+//! Mount listener bookkeeping (T36): every DOM listener a mount
+//! registers is recorded with its target so `unmount`/drop can remove
+//! it. The registry core is target-kind bookkeeping that compiles and
+//! tests natively; the wasm entry list lives alongside it.
+
+use wasm_bindgen::JsCast;
+
+/// One registered listener (target label + event kind).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListenerRecord {
+    pub target: String,
+    pub kind: String,
+}
+
+/// Records registered listeners; `remove_all` empties the registry and
+/// reports how many records were dropped (the wasm side removes each
+/// real DOM listener as its record clears).
+#[derive(Debug, Default)]
+pub(crate) struct ListenerRegistry {
+    records: Vec<ListenerRecord>,
+}
+
+impl ListenerRegistry {
+    pub(crate) fn register(&mut self, target: &str, kind: &str) {
+        self.records.push(ListenerRecord {
+            target: target.to_owned(),
+            kind: kind.to_owned(),
+        });
+    }
+
+    /// Drops every record, returning the count removed.
+    pub(crate) fn remove_all(&mut self) -> usize {
+        let count = self.records.len();
+        self.records.clear();
+        count
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn records(&self) -> &[ListenerRecord] {
+        &self.records
+    }
+}
+
+/// Whether a DOM event target belongs to this mount: the canvas itself
+/// or a descendant of it (T36a). Pure so the decision is testable
+/// without a browser; the wasm side feeds it real `contains()` results.
+#[must_use]
+pub(crate) const fn event_target_belongs(is_canvas: bool, is_descendant: bool) -> bool {
+    is_canvas || is_descendant
+}
+
+use web_sys::{Event, HtmlCanvasElement};
+use zelo_core::{Key, Point, PointerButton};
+
+pub(crate) fn element_point(canvas: &HtmlCanvasElement, client_x: f64, client_y: f64) -> Point {
+    let rect = canvas.get_bounding_client_rect();
+    Point::new(
+        (client_x - rect.left()) as f32,
+        (client_y - rect.top()) as f32,
+    )
+}
+
+pub(crate) fn pointer_button(button: i16) -> PointerButton {
+    match button {
+        2 => PointerButton::Secondary,
+        1 => PointerButton::Middle,
+        _ => PointerButton::Primary,
+    }
+}
+
+pub(crate) fn map_key(key: &str) -> Option<Key> {
+    Some(match key {
+        "Escape" => Key::Escape,
+        "Enter" => Key::Enter,
+        "Tab" => Key::Tab,
+        "Backspace" => Key::Backspace,
+        "Delete" => Key::Delete,
+        "Insert" => Key::Insert,
+        "ArrowLeft" => Key::ArrowLeft,
+        "ArrowRight" => Key::ArrowRight,
+        "ArrowUp" => Key::ArrowUp,
+        "ArrowDown" => Key::ArrowDown,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        " " => Key::Space,
+        _ => {
+            // Function keys arrive as "F1".."F24".
+            if let Some(number) = key
+                .strip_prefix('F')
+                .and_then(|rest| rest.parse::<u8>().ok())
+                .filter(|number| (1..=24).contains(number))
+            {
+                return Some(Key::Function(number));
+            }
+            let mut chars = key.chars();
+            let first = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Key::Character(first)
+        }
+    })
+}
+
+/// Whether `event`'s target is the canvas or inside it (T36a guard;
+/// listeners attach to the canvas, so this also rejects synthetic
+/// events re-dispatched from unrelated page elements).
+pub(crate) fn target_belongs(event: &Event, canvas: &HtmlCanvasElement) -> bool {
+    let Some(target) = event.target() else {
+        return false;
+    };
+    let is_canvas = target.clone().dyn_into::<HtmlCanvasElement>().is_ok();
+    let is_descendant = target
+        .dyn_into::<web_sys::Node>()
+        .ok()
+        .is_some_and(|node| canvas.contains(Some(&node)));
+    event_target_belongs(is_canvas, is_descendant)
+}
+
+/// Wasm listener entries owned by a mount: removing them detaches the
+/// handlers from the DOM (T36b). Kept in mount order; `remove_all`
+/// walks in reverse so nested teardown unwinds cleanly.
+/// One owned DOM listener: (target, event kind, handler closure).
+type MountEntry = (
+    web_sys::EventTarget,
+    String,
+    wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+);
+
+pub(crate) struct MountListeners {
+    registry: ListenerRegistry,
+    entries: Vec<MountEntry>,
+}
+
+impl MountListeners {
+    pub(crate) fn new() -> Self {
+        Self {
+            registry: ListenerRegistry::default(),
+            entries: Vec::new(),
+        }
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        target_label: &str,
+        target: web_sys::EventTarget,
+        kind: &str,
+        handler: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+    ) {
+        self.registry.register(target_label, kind);
+        self.entries.push((target, kind.to_owned(), handler));
+    }
+
+    /// Removes every registered DOM listener; returns the count.
+    pub(crate) fn remove_all(&mut self) -> usize {
+        for (target, kind, handler) in self.entries.drain(..).rev() {
+            let _ =
+                target.remove_event_listener_with_callback(&kind, handler.as_ref().unchecked_ref());
+        }
+        self.registry.remove_all()
+    }
+}
+
+impl Drop for MountListeners {
+    fn drop(&mut self) {
+        // Dropping the handle unmounts (T36b): no listener outlives it.
+        let _ = self.remove_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_tracks_and_clears_every_record() {
+        let mut registry = ListenerRegistry::default();
+        assert!(registry.is_empty());
+        registry.register("canvas", "pointerdown");
+        registry.register("canvas", "keydown");
+        registry.register("window", "resize");
+        assert_eq!(registry.len(), 3);
+        assert_eq!(registry.records()[1].kind, "keydown");
+        assert_eq!(registry.remove_all(), 3);
+        assert!(registry.is_empty());
+        assert_eq!(registry.remove_all(), 0, "second remove is a no-op");
+    }
+
+    #[test]
+    fn event_target_membership_rules() {
+        assert!(event_target_belongs(true, false), "the canvas itself");
+        assert!(event_target_belongs(false, true), "a descendant");
+        assert!(event_target_belongs(true, true));
+        assert!(
+            !event_target_belongs(false, false),
+            "unrelated page elements never receive mount events"
+        );
+    }
+}

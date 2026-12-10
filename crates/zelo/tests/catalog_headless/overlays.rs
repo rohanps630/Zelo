@@ -11,7 +11,7 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
 {
     let mut agent = at_page(PageId::Dialog, true, Size::new(900.0, 700.0), 1.0);
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Open dialog")?;
+    agent.click_label_nth("Open dialog", 0)?;
     assert_clean(&agent, "dialog open");
     assert!(has_control(&agent, "Confirm"));
     // Tab stays trapped inside the modal.
@@ -30,7 +30,7 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
         "escape returns focus to the dialog trigger"
     );
 
-    agent.click_label("Open dialog")?;
+    agent.click_label_nth("Open dialog", 0)?;
     agent.click_at(Point::new(6.0, 6.0))?;
     assert_clean(&agent, "dialog dismissed by the scrim");
     assert!(!has_control(&agent, "Confirm"));
@@ -43,7 +43,7 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
     agent.target_mut().app_mut().open_page(PageId::Menu);
     agent.target_mut().rebuild();
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Open menu")?;
+    agent.click_label_nth("Open menu", 0)?;
     assert_clean(&agent, "menu open");
     assert!(has_control(&agent, "Duplicate") && has_control(&agent, "Archive"));
     assert!(
@@ -59,15 +59,15 @@ fn overlays_open_and_dismiss_on_escape_and_click_outside() -> Result<(), Box<dyn
         Some("Open menu"),
         "menu escape returns focus to its trigger"
     );
-    agent.click_label("Open menu")?;
-    agent.click_label("Delete")?;
+    agent.click_label_nth("Open menu", 0)?;
+    agent.click_label_nth("Delete", 0)?;
     assert_clean(&agent, "menu command ran");
     assert!(!has_control(&agent, "Duplicate"), "the menu closed");
     assert!(
         has_control(&agent, "Dismiss toast"),
         "the command raised a toast"
     );
-    agent.click_label("Dismiss toast")?;
+    agent.click_label_nth("Dismiss toast", 0)?;
     assert_clean(&agent, "toast dismissed");
     assert!(!has_control(&agent, "Dismiss toast"));
     Ok(())

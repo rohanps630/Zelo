@@ -12,12 +12,12 @@ use zelo_core::{
     PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, hit_interactive_key, hit_label,
     set_focus,
 };
-use zelo_kit::{InteractionState, ScrollState};
+use zelo_kit::{ClipboardText, EditOutcome, InteractionState, ScrollState, TextEdit};
 use zelo_platform::Clipboard;
 
-use super::WakeupSender;
 use super::runtime::InteractionReads;
-use super::timers::TimerQueue;
+use super::timers::{TimerId, TimerQueue};
+use super::{AppEvent, WakeupSender};
 
 /// Borrowed access to the retained state available while building a view.
 pub struct Cx<'a> {
@@ -47,6 +47,8 @@ pub struct Cx<'a> {
     pub(super) interaction_read: &'a std::cell::RefCell<InteractionReads>,
     /// Deferred message queue; apps schedule through [`Cx::after`].
     pub(super) timers: &'a mut TimerQueue,
+    /// Set by [`Cx::cancel_close`] while a close request is dispatched.
+    pub(super) close_cancelled: &'a mut bool,
     /// Runtime motion registry; reduced-motion is toggled through [`Cx::set_reduced_motion`].
     pub(super) motion: &'a mut MotionRegistry,
     pub viewport: Size,
@@ -74,14 +76,80 @@ impl Cx<'_> {
     ///
     /// The native loop sleeps until the earliest deadline instead of polling;
     /// a headless run advances timers explicitly with `Runtime::advance_timers`.
-    pub fn after<T: Send + 'static>(&mut self, delay: Duration, message: T) {
-        self.timers.after(delay, Box::new(message));
+    pub fn after<T: Send + 'static>(&mut self, delay: Duration, message: T) -> TimerId {
+        self.timers
+            .after(delay, Box::new(message))
+            .unwrap_or(TimerId::INERT)
+    }
+
+    /// Cancels a pending timer by id. Returns `false` for inert,
+    /// unknown, already-fired, or already-cancelled ids.
+    pub fn cancel(&mut self, id: TimerId) -> bool {
+        self.timers.cancel(id)
+    }
+
+    /// Vetoes a window close requested right now (unsaved changes):
+    /// the window stays open and `AppEvent::CloseRequested` may be
+    /// delivered again on the next request.
+    pub fn cancel_close(&mut self) {
+        *self.close_cancelled = true;
     }
 
     /// Cloneable, `Send + Sync` wakeup handle for background threads or async tasks.
     #[must_use]
     pub fn wakeup_sender(&self) -> WakeupSender {
         self.wakeup.clone()
+    }
+
+    /// Routes one input event into a text field's edit model (T27a):
+    /// committed text, IME preedit, and editing keys (including repeats)
+    /// all land here, so a field needs no hand-written key map. Route by
+    /// identity, never by label: give each field a `.key(..)`, match
+    /// `cx.focused_key()`, then call this with that field's `TextEdit`.
+    pub fn edit_text(&mut self, edit: &mut TextEdit, event: &AppEvent) -> EditOutcome {
+        match event {
+            AppEvent::Text(text) => {
+                let before = edit.text().to_owned();
+                edit.insert(text);
+                EditOutcome {
+                    handled: true,
+                    changed: before != edit.text(),
+                    error: None,
+                }
+            }
+            AppEvent::ImePreedit { text, cursor } => {
+                let before = edit.display_text().into_owned();
+                edit.set_preedit(text.as_deref(), *cursor);
+                EditOutcome {
+                    handled: true,
+                    changed: before != edit.display_text(),
+                    error: None,
+                }
+            }
+            AppEvent::KeyDown { key } | AppEvent::KeyRepeat { key } => {
+                struct Adapter<'a>(&'a mut Clipboard);
+                impl ClipboardText for Adapter<'_> {
+                    fn get_text(&mut self) -> Result<String, String> {
+                        self.0.get().map_err(|error| error.to_string())
+                    }
+                    fn set_text(&mut self, text: &str) -> Result<(), String> {
+                        self.0.set(text).map_err(|error| error.to_string())
+                    }
+                }
+                let mut adapter = Adapter(&mut *self.clipboard);
+                edit.handle_key(*key, &mut adapter)
+            }
+            AppEvent::Scroll { delta_y, .. } => {
+                let before = edit.scroll_y();
+                edit.scroll_by(*delta_y);
+                EditOutcome {
+                    handled: true,
+                    changed: before != edit.scroll_y(),
+                    error: None,
+                }
+            }
+            _ => EditOutcome::default(),
+        }
     }
 
     /// Uploads raw RGBA8 pixels into the renderer's texture store.

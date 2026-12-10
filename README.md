@@ -5,7 +5,7 @@ A lean, CPU-first retained-tree (Elm-style) native Rust UI framework with a GPU-
 app's own struct; the framework keeps no hidden reactive store — `view` is a pure
 function of app state plus the runtime's interaction snapshot.
 
-`zelo` renders with a dirty-rect CPU rasterizer (0% idle CPU, no GPU driver), keeps a
+`zelo` renders with a dirty-rect CPU rasterizer (sleeps until the next deadline when idle, no GPU driver), keeps a
 retained, keyed node arena that rebuilds in place, and ships a deterministic headless
 harness that runs the *real* runtime for tests, screenshots, and CI.
 
@@ -229,11 +229,28 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
   instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).
 - The glyph atlas and clip stacks are bounded, but the crate is not `no_std` and the CPU
   renderer allocates its framebuffer per window (`width × height × dpr² × 4` bytes).
-- `deny.toml` is enforced locally with `cargo deny` 0.22.3 (advisories, bans,
-  licenses, and sources all pass); running it in CI is still recommended.
+- `deny.toml` is enforced in CI with `cargo deny` (advisories, bans,
+  licenses, and sources) as well as locally; a weekly `cargo audit` sweep
+  also runs. Six transitive advisories are accepted and recorded in
+  `docs/AUDITS.md`.
 - `parley` 0.9 pins `skrifa` 0.42 while `zelo-cpu` rasterizes outlines through `skrifa`
   0.49, so the two versions are both resolved. The split is upstream; `deny.toml` records
   it as an accepted duplicate.
+
+## Known limitations
+
+Bundled-font builds (catalog, harness, web) carry no CJK/Arabic/Indic
+fonts and no colour emoji: such text is missing there by design, for
+deterministic rendering (see T35d in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
+
+See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the platform support
+matrix and honest capability limits (fonts, IME, GPU recovery, web).
+
+## License
+
+Dual-licensed under Apache-2.0 OR MIT, matching the workspace
+`Cargo.toml` license expression and the `LICENSE-APACHE` /
+`LICENSE-MIT` files at the repository root.
 
 ## Design invariants
 

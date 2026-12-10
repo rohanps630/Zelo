@@ -25,6 +25,9 @@ struct Uniforms {
     stops: array<vec4<f32>, 32>,
     offsets: array<vec4<f32>, 32>,
     quad: vec4<f32>,           // geometry rect (may exceed `rect` for shadows)
+    uv: vec4<f32>,             // normalized source rect for textured draws
+    clip_rect2: vec4<f32>,      // parent rounded clip (T37a)
+    clip_radius2: f32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -74,10 +77,15 @@ fn coverage(distance: f32) -> f32 {
 }
 
 fn clip_coverage(p: vec2<f32>) -> f32 {
-    if u.clip_radius <= 0.0 {
-        return 1.0;
+    // T37a: minimum over the two innermost rounded boxes.
+    var cov = 1.0;
+    if u.clip_radius > 0.0 {
+        cov = min(cov, coverage(rounded_distance(p, u.clip_rect, u.clip_radius)));
     }
-    return coverage(rounded_distance(p, u.clip_rect, u.clip_radius));
+    if u.clip_radius2 > 0.0 {
+        cov = min(cov, coverage(rounded_distance(p, u.clip_rect2, u.clip_radius2)));
+    }
+    return cov;
 }
 
 fn sample_stops(t: f32) -> vec4<f32> {
@@ -88,14 +96,21 @@ fn sample_stops(t: f32) -> vec4<f32> {
     if count == 1 || t <= u.offsets[0].x {
         return u.stops[0];
     }
-    for (var i = 0; i < 7; i = i + 1) {
+    for (var i = 0; i < 31; i = i + 1) {
         if i + 1 >= count {
             break;
         }
         if t <= u.offsets[i + 1].x {
             let span = max(u.offsets[i + 1].x - u.offsets[i].x, 0.00001);
             let local = clamp((t - u.offsets[i].x) / span, 0.0, 1.0);
-            return mix(u.stops[i], u.stops[i + 1], local);
+            // Premultiplied mix (T37b, matches the CPU rasterizer):
+            // fade toward transparent through the hue, not grey.
+            let pa = u.stops[i];
+            let pb = u.stops[i + 1];
+            let ma = mix(pa.a, pb.a, local);
+            let mrgb = mix(pa.rgb * pa.a, pb.rgb * pb.a, local);
+            let rgb = select(vec3<f32>(0.0), mrgb / max(ma, 0.00001), ma > 0.00001);
+            return vec4<f32>(rgb, ma);
         }
     }
     return u.stops[count - 1];
@@ -180,7 +195,8 @@ fn shade(p: vec2<f32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let local = (p - u.rect.xy) / max(u.rect.zw, vec2<f32>(0.0001, 0.0001));
-    let texel = textureSample(tex, samp, vec2<f32>(local.x, local.y));
-    return vec4<f32>(texel.rgb * outer, outer * texel.a);
+    let uv = u.uv.xy + local * u.uv.zw;
+    let texel = textureSample(tex, samp, uv);
+    return vec4<f32>(texel.rgb * u.fill.rgb * outer, outer * texel.a * u.fill.a);
 }
 "#;

@@ -16,14 +16,30 @@ fn deep_chain(depth: usize) -> El {
 
 #[test]
 fn dropping_a_deep_element_tree_does_not_overflow_the_stack() {
-    let el = deep_chain(8192);
-    drop(el);
+    // Teardown must be iterative: drop on a 2 MiB stack (the cargo-test
+    // default) and assert the thread survived (T31j).
+    let handle = std::thread::Builder::new().stack_size(2 << 20).spawn(|| {
+        let el = deep_chain(8192);
+        drop(el);
+    });
+    let joined = match handle {
+        Ok(handle) => handle.join().is_ok(),
+        Err(_) => false,
+    };
+    assert!(
+        joined,
+        "dropping an 8192-deep element tree overflowed a 2 MiB stack"
+    );
 }
 
 #[test]
 fn deep_plans_truncate_at_the_depth_cap_and_mount_cleanly() -> Result<(), Box<dyn std::error::Error>>
 {
     let plan = deep_chain(8192).into_plan();
+    assert!(
+        plan.truncated,
+        "an 8192-deep chain must report truncation (T10b), never drop silently"
+    );
     let count = plan.node_count();
     assert!(
         count <= zelo_kit::MAX_EL_DEPTH + 1,

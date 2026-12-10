@@ -13,6 +13,7 @@ use crate::text::{FontFamily, FontWeight, TextAlign};
 pub use crate::geometry::IconKind;
 pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
+mod detached;
 mod reuse;
 
 new_key_type! {
@@ -42,7 +43,7 @@ pub use crate::dirty::DirtyFlags;
 pub enum FramePhase {
     /// Event dispatch queues dirty flags only.
     InputMutation,
-    /// Deferred dirty queue flushes reactive bindings and incremental layout.
+    /// Deferred dirty queue flushes pending dirt for incremental layout.
     LayoutFlush,
     /// Arena is read-only while emitting `PaintIR` and accessibility updates.
     PaintReadOnly,
@@ -110,10 +111,20 @@ pub struct Node {
     pub center_vertical: bool,
     /// Wraps [`Node::text`] at the content-box width instead of overflowing.
     pub wrap: bool,
+    /// Line-height multiple for [`Node::text`]; `None` = engine default (T33a).
+    pub line_height: Option<f32>,
+    /// Extra letter-spacing in logical pixels; `None` = engine default (T33b).
+    pub letter_spacing: Option<f32>,
+    /// Overflow behaviour for unwrapped text wider than the box (T33c).
+    pub text_overflow: Option<crate::text::TextOverflow>,
     /// Measured text extent filled by layout and reused by paint for alignment.
     pub text_size: Size,
     /// Selected byte range of [`Node::text`], highlighted behind the glyphs.
     pub selection: Option<(usize, usize)>,
+    /// Selection highlight override; `None` = backend default (T34b).
+    pub selection_color: Option<Color>,
+    /// Caret colour override; `None` = backend default (T34b).
+    pub caret_color: Option<Color>,
     pub icon: Option<IconKind>,
     pub gradient: Option<crate::geometry::LinearGradient>,
     pub path: Option<crate::path::PathId>,
@@ -167,8 +178,13 @@ impl Default for Node {
             text_align: TextAlign::Start,
             center_vertical: false,
             wrap: true,
+            line_height: None,
+            letter_spacing: None,
+            text_overflow: None,
             text_size: Size::ZERO,
             selection: None,
+            selection_color: None,
+            caret_color: None,
             icon: None,
             gradient: None,
             path: None,
@@ -189,7 +205,13 @@ impl Default for Node {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhaseError {
     MutationDuringPaint,
-    InvalidPhaseTransition { from: FramePhase, to: FramePhase },
+    InvalidPhaseTransition {
+        from: FramePhase,
+        to: FramePhase,
+    },
+    /// `append_child` refused: the attach would form a cycle or exceed
+    /// the arena depth cap (reported, never a silent no-op — T10b).
+    CycleOrDepthLimit,
 }
 
 impl std::fmt::Display for PhaseError {
@@ -202,6 +224,9 @@ impl std::fmt::Display for PhaseError {
             Self::InvalidPhaseTransition { from, to } => {
                 write!(f, "invalid frame phase transition: {from:?} -> {to:?}")
             }
+            Self::CycleOrDepthLimit => f.write_str(
+                "append_child refused: attach would form a cycle or exceed the arena depth cap",
+            ),
         }
     }
 }
@@ -213,6 +238,10 @@ impl std::error::Error for PhaseError {}
 pub struct Arena {
     nodes: SlotMap<NodeId, Node>,
     dirty_queue: Vec<NodeId>,
+    detached_dirty: Vec<Rect>,
+    /// Path ids of removed subtrees, drained by the runtime each frame
+    /// so renderers free the uploaded path + masks (T37c).
+    detached_paths: Vec<crate::path::PathId>,
     phase: FramePhase,
     structure_epoch: u64,
     layout_epoch: u64,
@@ -230,6 +259,8 @@ impl Arena {
         Self {
             nodes: SlotMap::with_key(),
             dirty_queue: Vec::new(),
+            detached_dirty: Vec::new(),
+            detached_paths: Vec::new(),
             phase: FramePhase::InputMutation,
             structure_epoch: 0,
             layout_epoch: 0,
@@ -295,7 +326,7 @@ impl Arena {
             while let Some(id) = cursor {
                 steps += 1;
                 if steps > MAX_ARENA_DEPTH || id == child {
-                    return Ok(());
+                    return Err(PhaseError::CycleOrDepthLimit);
                 }
                 cursor = self.nodes.get(id).and_then(|node| node.parent);
             }
@@ -400,6 +431,9 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
+        // Painted pixels outside the parent's bounds (visible overflow,
+        // shadows) must repaint after removal or they ghost (T6b).
+        self.record_detached_dirty(root);
         if let Some(parent_id) = self.nodes.get(root).and_then(|n| n.parent)
             && let Some(parent) = self.nodes.get_mut(parent_id)
         {
@@ -415,6 +449,9 @@ impl Arena {
         while let Some(id) = stack.pop() {
             if let Some(node) = self.nodes.remove(id) {
                 removed += 1;
+                if let Some(path) = node.path {
+                    self.detached_paths.push(path);
+                }
                 stack.extend(node.children);
             }
         }
@@ -433,21 +470,6 @@ impl Arena {
             return Err(PhaseError::MutationDuringPaint);
         }
         Ok(self.nodes.get_mut(id))
-    }
-
-    pub fn drain_dirty(&mut self) -> Vec<NodeId> {
-        std::mem::take(&mut self.dirty_queue)
-    }
-
-    pub fn clear_all_dirty(&mut self) -> Result<(), PhaseError> {
-        if self.phase == FramePhase::PaintReadOnly {
-            return Err(PhaseError::MutationDuringPaint);
-        }
-        for (_, node) in self.nodes.iter_mut() {
-            node.dirty.clear();
-        }
-        self.dirty_queue.clear();
-        Ok(())
     }
 
     /// Records the painted bounds as the new baseline for the next frame's dirty rects.

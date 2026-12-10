@@ -8,9 +8,10 @@ use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Event, HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
-use zelo_core::{Key, KeyChord, Point, PointerButton, Size};
+use zelo_core::{KeyChord, Size};
 use zelo_cpu::CpuRenderer;
 
+use crate::listeners::{MountListeners, element_point, map_key, pointer_button, target_belongs};
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{WebState, apply_canvas_size, physical_dims};
 use crate::{CANVAS_ID, WebHandle};
@@ -20,58 +21,6 @@ fn document() -> Result<web_sys::Document, String> {
         .ok_or_else(|| "no window".to_owned())?
         .document()
         .ok_or_else(|| "no document".to_owned())
-}
-
-fn element_point(canvas: &HtmlCanvasElement, client_x: f64, client_y: f64) -> Point {
-    let rect = canvas.get_bounding_client_rect();
-    Point::new(
-        (client_x - rect.left()) as f32,
-        (client_y - rect.top()) as f32,
-    )
-}
-
-fn pointer_button(button: i16) -> PointerButton {
-    match button {
-        2 => PointerButton::Secondary,
-        1 => PointerButton::Middle,
-        _ => PointerButton::Primary,
-    }
-}
-
-fn map_key(key: &str) -> Option<Key> {
-    Some(match key {
-        "Escape" => Key::Escape,
-        "Enter" => Key::Enter,
-        "Tab" => Key::Tab,
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "Insert" => Key::Insert,
-        "ArrowLeft" => Key::ArrowLeft,
-        "ArrowRight" => Key::ArrowRight,
-        "ArrowUp" => Key::ArrowUp,
-        "ArrowDown" => Key::ArrowDown,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        "PageUp" => Key::PageUp,
-        "PageDown" => Key::PageDown,
-        " " => Key::Space,
-        _ => {
-            // Function keys arrive as "F1".."F24".
-            if let Some(number) = key
-                .strip_prefix('F')
-                .and_then(|rest| rest.parse::<u8>().ok())
-                .filter(|number| (1..=24).contains(number))
-            {
-                return Some(Key::Function(number));
-            }
-            let mut chars = key.chars();
-            let first = chars.next()?;
-            if chars.next().is_some() {
-                return None;
-            }
-            Key::Character(first)
-        }
-    })
 }
 
 /// Mounts `app` onto the `#zelo-canvas` element with a bundled font.
@@ -100,6 +49,9 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     // (without `touch-action: none` the browser hijacks drags for scroll).
     let _ = canvas.set_attribute("role", "img");
     let _ = canvas.set_attribute("aria-label", "Zelo application");
+    // Keyboard/IME listeners live on the canvas (T36a), so it must be
+    // focusable; pointerdown focuses it below.
+    let _ = canvas.set_attribute("tabindex", "0");
     let _ = canvas.style().set_property("touch-action", "none");
 
     let mut renderer = CpuRenderer::new(phys_w, phys_h);
@@ -123,7 +75,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     }) as Box<dyn FnMut()>);
     state.borrow_mut().frame_callback = Some(Rc::new(frame_callback));
 
-    let mut listeners: Vec<Closure<dyn FnMut(Event)>> = Vec::new();
+    let mut listeners = MountListeners::new();
     let listener_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let mut listen =
         |target: &web_sys::EventTarget, kind: &str, handler: Closure<dyn FnMut(Event)>| {
@@ -135,7 +87,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                     *slot = Some(format!("{kind} listener: {}", js_err(error)));
                 }
             }
-            listeners.push(handler);
+            listeners.register("listener", (*target).clone(), kind, handler);
         };
 
     // Pointer bridge.
@@ -176,6 +128,8 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                 event.prevent_default();
                 let mut state = down.borrow_mut();
                 let canvas = state.presenter.canvas().clone();
+                // Focus the canvas so keyboard/IME events target it (T36a).
+                let _ = canvas.focus();
                 // Capture so drags leaving the canvas still deliver their
                 // release instead of sticking mid-drag.
                 let _ = canvas
@@ -282,17 +236,23 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         );
     }
 
-    // Keyboard bridge on the window. While an IME composition runs, its
+    // Keyboard bridge on the canvas (T36a): window-level listeners made
+    // every mounted app receive every keystroke on the page. The canvas
+    // takes focus on pointerdown (below). While an IME composition runs, its
     // keydown echoes (often the literal "Process" key) must not synthesise
     // Text events — compositionupdate/end own the text.
     let composing = Rc::new(std::cell::Cell::new(false));
     {
         let down = Rc::clone(&state);
         let composing_down = Rc::clone(&composing);
+        let canvas_down = canvas.clone();
         listen(
-            window.unchecked_ref::<web_sys::EventTarget>(),
+            canvas.unchecked_ref::<web_sys::EventTarget>(),
             "keydown",
             Closure::wrap(Box::new(move |event: Event| {
+                if !target_belongs(&event, &canvas_down) {
+                    return;
+                }
                 let Ok(event) = event.dyn_into::<KeyboardEvent>() else {
                     return;
                 };
@@ -333,10 +293,14 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
             }) as Box<dyn FnMut(Event)>),
         );
         let up = Rc::clone(&state);
+        let canvas_up = canvas.clone();
         listen(
-            window.unchecked_ref::<web_sys::EventTarget>(),
+            canvas.unchecked_ref::<web_sys::EventTarget>(),
             "keyup",
             Closure::wrap(Box::new(move |event: Event| {
+                if !target_belongs(&event, &canvas_up) {
+                    return;
+                }
                 let Ok(event) = event.dyn_into::<KeyboardEvent>() else {
                     return;
                 };
@@ -350,21 +314,28 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         );
     }
 
-    // IME composition bridge on the window.
+    // IME composition bridge on the canvas (T36a, focused element).
     {
         let started = Rc::clone(&composing);
+        let canvas_start = canvas.clone();
         listen(
-            window.unchecked_ref::<web_sys::EventTarget>(),
+            canvas.unchecked_ref::<web_sys::EventTarget>(),
             "compositionstart",
-            Closure::wrap(Box::new(move |_event: Event| {
-                started.set(true);
+            Closure::wrap(Box::new(move |event: Event| {
+                if target_belongs(&event, &canvas_start) {
+                    started.set(true);
+                }
             }) as Box<dyn FnMut(Event)>),
         );
         let updated = Rc::clone(&state);
+        let canvas_updated = canvas.clone();
         listen(
-            window.unchecked_ref::<web_sys::EventTarget>(),
+            canvas.unchecked_ref::<web_sys::EventTarget>(),
             "compositionupdate",
             Closure::wrap(Box::new(move |event: Event| {
+                if !target_belongs(&event, &canvas_updated) {
+                    return;
+                }
                 let Ok(event) = event.dyn_into::<web_sys::CompositionEvent>() else {
                     return;
                 };
@@ -381,10 +352,14 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         );
         let ended = Rc::clone(&state);
         let ended_flag = Rc::clone(&composing);
+        let canvas_ended = canvas.clone();
         listen(
-            window.unchecked_ref::<web_sys::EventTarget>(),
+            canvas.unchecked_ref::<web_sys::EventTarget>(),
             "compositionend",
             Closure::wrap(Box::new(move |event: Event| {
+                if !target_belongs(&event, &canvas_ended) {
+                    return;
+                }
                 ended_flag.set(false);
                 let Ok(event) = event.dyn_into::<web_sys::CompositionEvent>() else {
                     return;
@@ -422,6 +397,9 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         );
     }
     let mut resize_observer: Option<web_sys::ResizeObserver> = None;
+    let mut resize_callback: Option<
+        Closure<dyn FnMut(wasm_bindgen::JsValue, web_sys::ResizeObserver)>,
+    > = None;
     {
         let observed = Rc::clone(&state);
         let callback = Closure::wrap(Box::new(
@@ -437,15 +415,14 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
             Ok(observer) => {
                 observer.observe(canvas.unchecked_ref::<web_sys::Element>());
                 resize_observer = Some(observer);
+                // Owned by the handle now (T36c): Drop disconnects the
+                // observer and drops this closure — no leaked callback.
+                resize_callback = Some(callback);
             }
             Err(error) => {
                 log_error("zelo-web ResizeObserver unavailable", &js_err(error));
             }
         }
-        // The closure must outlive registration; it is leaked into the
-        // observer by the browser callback table, and the observer itself
-        // is kept alive on the returned handle.
-        std::mem::forget(callback);
     }
 
     // OS reduced-motion preference: spring travel snaps when the user has
@@ -480,6 +457,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         _state: state,
         _listeners: listeners,
         resize_observer,
+        _resize_callback: resize_callback,
     })
 }
 
@@ -488,6 +466,7 @@ mod tests {
     use super::*;
     use crate::state::dirty_region;
     use zelo_core::Rect;
+    use zelo_core::{Key, PointerButton};
 
     #[test]
     fn dirty_region_floors_origin_and_ceils_extent() {

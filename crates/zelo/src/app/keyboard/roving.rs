@@ -1,0 +1,419 @@
+//! Role-driven keyboard navigation (T28): roving Tab stops and
+//! WAI-ARIA-style arrow/typeahead movement for radio groups, tab
+//! strips, menus, lists, trees, and table rows.
+
+use zelo_core::{Arena, Key, KeyChord, NodeId, NodeKey, SemanticRole, set_focus};
+
+use super::Runtime;
+use crate::app::AppEvent;
+use zelo_cpu::RenderBackend;
+
+/// Roles whose group members share one Tab stop (the active member).
+fn is_roving_role(role: SemanticRole) -> bool {
+    matches!(
+        role,
+        SemanticRole::Radio
+            | SemanticRole::Tab
+            | SemanticRole::MenuItem
+            | SemanticRole::ListItem
+            | SemanticRole::TableRow
+            | SemanticRole::TreeItem
+    )
+}
+
+/// All visible, enabled nodes of `role` under `scope`, in preorder.
+fn preorder_items(arena: &Arena, scope: NodeId, role: SemanticRole) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut stack = vec![scope];
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible || node.disabled {
+            continue;
+        }
+        if node.role == role {
+            out.push(id);
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    out
+}
+
+/// All visible, enabled members of `role` under `parent`, in order.
+fn group_members(arena: &Arena, parent: Option<NodeId>, role: SemanticRole) -> Vec<NodeId> {
+    let Some(parent) = parent else {
+        return Vec::new();
+    };
+    let Some(node) = arena.get(parent) else {
+        return Vec::new();
+    };
+    node.children
+        .iter()
+        .copied()
+        .filter(|id| {
+            arena
+                .get(*id)
+                .is_some_and(|child| child.visible && !child.disabled && child.role == role)
+        })
+        .collect()
+}
+
+/// Tab stops inside `scope` in document order, with roving groups
+/// collapsed to their active member (checked member, else the focused
+/// member, else the first).
+pub(super) fn collect_tab_stops(arena: &Arena, scope: NodeId) -> Vec<NodeId> {
+    let mut stops: Vec<NodeId> = Vec::new();
+    let mut stack = vec![scope];
+    // (parent, role) -> chosen active member, decided on first encounter.
+    let mut active: Vec<((Option<NodeId>, SemanticRole), NodeId)> = Vec::new();
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible || node.disabled {
+            continue;
+        }
+        if node.focusable && !node.bounds.is_empty() {
+            if is_roving_role(node.role) {
+                let group = (node.parent, node.role);
+                let chosen = active.iter().find(|(g, _)| *g == group).map(|(_, id)| *id);
+                let chosen = match chosen {
+                    Some(id) => id,
+                    None => {
+                        let members = group_members(arena, node.parent, node.role);
+                        let pick = members
+                            .iter()
+                            .copied()
+                            .find(|m| arena.get(*m).is_some_and(|n| n.checked == Some(true)))
+                            .or_else(|| {
+                                members
+                                    .iter()
+                                    .copied()
+                                    .find(|m| Some(*m) == arena.focused())
+                            })
+                            .or_else(|| members.first().copied())
+                            .unwrap_or(id);
+                        active.push((group, pick));
+                        pick
+                    }
+                };
+                if chosen == id {
+                    stops.push(id);
+                }
+            } else {
+                stops.push(id);
+            }
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    stops
+}
+
+impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
+    /// Moves focus within `scope` by one roving Tab stop. Returns true
+    /// when focus actually moved.
+    pub(super) fn traverse_roving(&mut self, reverse: bool) -> bool {
+        let Some(scope) = focus_scope(&self.arena) else {
+            return false;
+        };
+        let stops = collect_tab_stops(&self.arena, scope);
+        if stops.is_empty() {
+            return false;
+        }
+        let current = self.arena.focused();
+        let pos = current.and_then(|cur| stops.iter().position(|id| *id == cur));
+        let next = match pos {
+            Some(index) => {
+                if reverse {
+                    stops[(index + stops.len() - 1) % stops.len()]
+                } else {
+                    stops[(index + 1) % stops.len()]
+                }
+            }
+            None => {
+                if reverse {
+                    *stops.last().unwrap_or(&scope)
+                } else {
+                    stops[0]
+                }
+            }
+        };
+        if Some(next) == current {
+            // Single-stop scope: focus stays put but Tab is still handled
+            // (legacy focus_next wrapped onto the same node).
+            self.after_focus_move(current);
+            return true;
+        }
+        let before = current;
+        if set_focus(&mut self.arena, Some(next)).is_err() {
+            return false;
+        }
+        self.after_focus_move(before);
+        true
+    }
+
+    /// Shared post-focus-move bookkeeping (rebuild vs paint-only path).
+    pub(super) fn after_focus_move(&mut self, before: Option<NodeId>) {
+        let focus_was_read = before.is_some_and(|id| self.node_focus_was_read(id))
+            || self
+                .arena
+                .focused()
+                .is_some_and(|id| self.node_focus_was_read(id));
+        if focus_was_read {
+            self.needs_rebuild = true;
+        } else {
+            self.mark_interaction_paint(None, None, None, None, before, self.arena.focused());
+        }
+        self.needs_redraw = true;
+    }
+
+    /// Focuses `target` (changed from `before`), repainting as needed.
+    fn focus_to(&mut self, before: Option<NodeId>, target: NodeId) -> bool {
+        if Some(target) == before {
+            return false;
+        }
+        if set_focus(&mut self.arena, Some(target)).is_err() {
+            return false;
+        }
+        self.after_focus_move(before);
+        true
+    }
+
+    /// Role-driven arrow/Home/End/typeahead handling (T28). Returns
+    /// `Some(handled)` when the chord belongs to a roving role pattern.
+    pub(crate) fn handle_roving(&mut self, chord: KeyChord) -> Option<bool> {
+        if chord.modifiers.ctrl || chord.modifiers.alt || chord.modifiers.meta {
+            return None;
+        }
+        let focused = self.arena.focused()?;
+        let (role, parent) = {
+            let node = self.arena.get(focused)?;
+            if !node.visible || node.disabled {
+                return None;
+            }
+            (node.role, node.parent)
+        };
+        let step = match chord.key {
+            Key::ArrowDown | Key::ArrowRight => Some(1_i32),
+            Key::ArrowUp | Key::ArrowLeft => Some(-1_i32),
+            Key::Home => Some(i32::MIN),
+            Key::End => Some(i32::MAX),
+            _ => None,
+        };
+        // Typeahead for list-like roles.
+        if step.is_none()
+            && matches!(
+                role,
+                SemanticRole::MenuItem
+                    | SemanticRole::ListItem
+                    | SemanticRole::ComboBox
+                    | SemanticRole::TreeItem
+                    | SemanticRole::TableRow
+            )
+            && let Key::Character(c) = chord.key
+        {
+            let members = group_members(&self.arena, parent, role);
+            if members.len() <= 1 {
+                return Some(false);
+            }
+            let needle = c.to_lowercase().next().unwrap_or(c);
+            let start = members.iter().position(|id| *id == focused).unwrap_or(0);
+            for offset in 1..=members.len() {
+                let candidate = members[(start + offset) % members.len()];
+                let label = self
+                    .arena
+                    .get(candidate)
+                    .and_then(|n| n.label.clone())
+                    .unwrap_or_default();
+                if label
+                    .to_lowercase()
+                    .chars()
+                    .next()
+                    .is_some_and(|first| first == needle)
+                {
+                    return Some(self.focus_to(Some(focused), candidate));
+                }
+            }
+            return Some(false);
+        }
+        let step = step?;
+        // Key sets per role (T28, minimal WAI-ARIA patterns).
+        let horizontal_only = role == SemanticRole::Tab || role == SemanticRole::Radio;
+        let vertical_only = matches!(
+            role,
+            SemanticRole::MenuItem
+                | SemanticRole::ListItem
+                | SemanticRole::TableRow
+                | SemanticRole::TreeItem
+                | SemanticRole::ComboBox
+        );
+        if horizontal_only
+            && matches!(chord.key, Key::ArrowDown | Key::ArrowUp)
+            && !matches!(chord.key, Key::Home | Key::End)
+            && role == SemanticRole::Tab
+        {
+            // Tabs take Left/Right only; Up/Down stay with the app.
+            return None;
+        }
+        if vertical_only && matches!(chord.key, Key::ArrowLeft | Key::ArrowRight) {
+            if role == SemanticRole::TreeItem {
+                return Some(self.tree_side_key(focused, chord.key == Key::ArrowRight));
+            }
+            return None;
+        }
+        if !is_roving_role(role) && role != SemanticRole::ComboBox {
+            return None;
+        }
+        if role == SemanticRole::ComboBox {
+            // Combobox popup options are MenuItem/ListItem rows; the
+            // field itself only takes Home/End/Up/Down onto them via the
+            // app's Step path (existing behaviour).
+            return None;
+        }
+        // Trees move in document order across nesting levels.
+        if role == SemanticRole::TreeItem {
+            let scope = focus_scope(&self.arena)?;
+            let items = preorder_items(&self.arena, scope, SemanticRole::TreeItem);
+            if items.len() <= 1 {
+                return Some(false);
+            }
+            let index = items.iter().position(|id| *id == focused)?;
+            let target = match step {
+                i32::MIN => items[0],
+                i32::MAX => *items.last().unwrap_or(&focused),
+                1 => items[(index + 1) % items.len()],
+                _ => items[(index + items.len() - 1) % items.len()],
+            };
+            return Some(self.focus_to(Some(focused), target));
+        }
+        let members = group_members(&self.arena, parent, role);
+        if members.len() <= 1 {
+            return Some(false);
+        }
+        let index = members.iter().position(|id| *id == focused)?;
+        let target = match step {
+            i32::MIN => members[0],
+            i32::MAX => *members.last().unwrap_or(&focused),
+            1 => members[(index + 1) % members.len()],
+            _ => members[(index + members.len() - 1) % members.len()],
+        };
+        let moved = self.focus_to(Some(focused), target);
+        if moved
+            && matches!(
+                role,
+                SemanticRole::Radio | SemanticRole::Tab | SemanticRole::TableRow
+            )
+        {
+            // Selection follows focus for radio groups and tab strips.
+            let (key, label) = self
+                .arena
+                .get(target)
+                .map_or((None, None), |n| (n.key, n.label.clone()));
+            let update = self.dispatch(AppEvent::Step {
+                node: target,
+                key,
+                label,
+                direction: step,
+            });
+            self.apply(update);
+        }
+        Some(moved)
+    }
+
+    /// Tree Left/Right: expand/collapse via Activate, else move to the
+    /// parent item / first child item.
+    fn tree_side_key(&mut self, focused: NodeId, right: bool) -> bool {
+        let (expanded, parent) = {
+            let Some(node) = self.arena.get(focused) else {
+                return false;
+            };
+            (node.expanded, node.parent)
+        };
+        if right {
+            if expanded == Some(false) {
+                return self.activate_node(focused);
+            }
+            // Move to the first visible child tree item, if any.
+            let first_child = self.arena.get(focused).and_then(|node| {
+                node.children.iter().copied().find(|child| {
+                    self.arena.get(*child).is_some_and(|n| {
+                        n.visible && !n.disabled && n.role == SemanticRole::TreeItem
+                    })
+                })
+            });
+            return first_child.is_some_and(|child| self.focus_to(Some(focused), child));
+        }
+        if expanded == Some(true) {
+            return self.activate_node(focused);
+        }
+        // Collapsed: move focus to the parent tree item.
+        let mut cursor = parent;
+        let mut steps = 0usize;
+        while let Some(id) = cursor {
+            steps += 1;
+            if steps > self.arena.len() + 1 {
+                break;
+            }
+            let Some(node) = self.arena.get(id) else {
+                break;
+            };
+            if node.role == SemanticRole::TreeItem {
+                return self.focus_to(Some(focused), id);
+            }
+            cursor = node.parent;
+        }
+        false
+    }
+}
+
+/// Scope that traps `Tab`: the topmost visible dialog, else the view root.
+///
+/// "Topmost" is the last visible [`SemanticRole::Dialog`] in paint
+/// (tree preorder) order — the one painted last owns the trap, and a
+/// nested dialog wins over its parent. While a modal is open the pointer
+/// cannot reach the page behind it, so the keyboard must not tab into it
+/// either.
+#[must_use]
+pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
+    let root = arena.root()?;
+    let mut dialog = None;
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if node.visible && node.role == SemanticRole::Dialog {
+            dialog = Some(id);
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    dialog.or(Some(root))
+}
+
+/// Topmost dismissible scope (Dialog/Menu in paint preorder) for
+/// Escape dismissal (T28): the last visible such node, if any.
+#[must_use]
+pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> {
+    let root = arena.root()?;
+    let mut found = None;
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if node.visible && matches!(node.role, SemanticRole::Dialog | SemanticRole::Menu) {
+            found = Some((id, node.key));
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    found
+}

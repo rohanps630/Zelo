@@ -43,7 +43,7 @@ impl TextEdit {
             theme.text
         };
         let height = if self.multiline {
-            96.0
+            self.view_height
         } else {
             theme.control_h
         };
@@ -62,7 +62,11 @@ impl TextEdit {
         let focused = state.is_focused();
         let selection_or_caret = self.paint_selection().or_else(|| {
             focused.then(|| {
-                let pos = if placeholder { 0 } else { self.cursor };
+                let pos = if placeholder {
+                    0
+                } else {
+                    self.display_cursor()
+                };
                 (pos, pos)
             })
         });
@@ -88,12 +92,14 @@ impl TextEdit {
             .padding(Edges {
                 left: PADDING.left - self.scroll_x,
                 right: PADDING.right + self.scroll_x,
-                top: PADDING.top,
-                bottom: PADDING.bottom,
+                top: PADDING.top - self.scroll_y,
+                bottom: PADDING.bottom + self.scroll_y,
             })
             .h(height)
             .selection(selection_or_caret)
-            .text_display(self.display_text())
+            .selection_color(theme.selection)
+            .caret_color(theme.caret)
+            .text_display(&self.display_text())
     }
 
     /// Builds the input element state-free: hover/press/focus borders
@@ -110,7 +116,7 @@ impl TextEdit {
             theme.text
         };
         let height = if self.multiline {
-            96.0
+            self.view_height
         } else {
             theme.control_h
         };
@@ -119,7 +125,11 @@ impl TextEdit {
         } else {
             theme.surface
         };
-        let caret_pos = if placeholder { 0 } else { self.cursor };
+        let caret_pos = if placeholder {
+            0
+        } else {
+            self.display_cursor()
+        };
         let selection_or_caret = self.paint_selection().or(Some((caret_pos, caret_pos)));
         El::new()
             .role(SemanticRole::TextInput)
@@ -147,12 +157,14 @@ impl TextEdit {
             .padding(Edges {
                 left: PADDING.left - self.scroll_x,
                 right: PADDING.right + self.scroll_x,
-                top: PADDING.top,
-                bottom: PADDING.bottom,
+                top: PADDING.top - self.scroll_y,
+                bottom: PADDING.bottom + self.scroll_y,
             })
             .h(height)
             .selection(selection_or_caret)
-            .text_display(self.display_text())
+            .selection_color(theme.selection)
+            .caret_color(theme.caret)
+            .text_display(&self.display_text())
     }
 
     /// Mounts the input element into `arena`, returning its node id.

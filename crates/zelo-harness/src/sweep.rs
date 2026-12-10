@@ -1,0 +1,114 @@
+//! User-app sweep helper (T31b): the same settle-frames + invariants +
+//! frame-error accounting `zelo check` runs over the catalog, exposed
+//! for any `HarnessTarget` app. This is THE way to verify a user app
+//! headlessly; loading an arbitrary user crate from the CLI binary
+//! would need dynamic loading and is deliberately out of scope.
+
+use serde::Serialize;
+use zelo_core::Size;
+use zelo_paint::access::AccessSummary;
+
+use crate::audit::ViewportSpec;
+use crate::driver::{Agent, HarnessTarget};
+use crate::{HarnessError, InvariantViolation};
+
+/// One swept viewport's outcome.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SweepResult {
+    pub name: String,
+    pub size: Size,
+    pub scale_factor: f32,
+    pub nodes: usize,
+    pub violations: Vec<InvariantViolation>,
+    /// First pipeline error recorded during the settle frames, if any.
+    pub frame_error: Option<String>,
+    /// AccessKit summary when the target exposes an access tree.
+    pub access: Option<AccessSummary>,
+}
+
+/// Aggregate sweep outcome (mirrors the `zelo check` payload fields).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SweepReport {
+    pub frames: u64,
+    pub violations: usize,
+    pub frame_errors: usize,
+    pub first_frame_error: Option<String>,
+    pub results: Vec<SweepResult>,
+}
+
+impl SweepReport {
+    #[must_use]
+    pub const fn is_clean(&self) -> bool {
+        self.violations == 0 && self.frame_errors == 0
+    }
+}
+
+/// Sweeps `specs`, building a fresh agent per spec via `make`, settling
+/// `settle_frames` frames each, then running invariant checks.
+pub fn sweep<T: HarnessTarget>(
+    mut make: impl FnMut(&ViewportSpec) -> Agent<T>,
+    specs: &[ViewportSpec],
+    settle_frames: u32,
+) -> Result<SweepReport, HarnessError> {
+    sweep_items(specs, |spec| make(spec), |spec| *spec, settle_frames)
+}
+
+/// [`sweep`] over caller-defined items (e.g. `(page, theme)` pairs),
+/// with `spec_of` projecting each item to its viewport spec.
+pub fn sweep_items<T: HarnessTarget, S>(
+    items: &[S],
+    mut make: impl FnMut(&S) -> Agent<T>,
+    mut spec_of: impl FnMut(&S) -> ViewportSpec,
+    settle_frames: u32,
+) -> Result<SweepReport, HarnessError> {
+    let mut frames = 0u64;
+    let mut violations_total = 0usize;
+    let mut frame_errors = 0usize;
+    let mut first_frame_error: Option<String> = None;
+    let mut results = Vec::with_capacity(items.len());
+    for item in items {
+        let spec = spec_of(item);
+        let mut agent = make(item);
+        for _ in 0..settle_frames {
+            let _ = agent.frame();
+        }
+        frames = frames.saturating_add(u64::from(settle_frames));
+        if let Some(error) = agent.target().last_error() {
+            frame_errors += 1;
+            if first_frame_error.is_none() {
+                let message = error.to_owned();
+                first_frame_error = Some(format!(
+                    "{} @ {}x{}px/{}dpr: {message}",
+                    spec.name, spec.size.width, spec.size.height, spec.scale_factor
+                ));
+            }
+        }
+        // The factory builds each agent at its spec size (documented
+        // contract), so the spec rect is the sweep viewport.
+        let viewport = zebra_rect(spec.size);
+        let violations = crate::check_invariants(agent.arena(), viewport);
+        violations_total += violations.len();
+        let frame_error = agent.target().last_error().map(str::to_owned);
+        let access = agent.target().access_summary();
+        results.push(SweepResult {
+            name: spec.name.to_owned(),
+            size: spec.size,
+            scale_factor: spec.scale_factor,
+            nodes: agent.arena().len(),
+            violations,
+            frame_error,
+            access,
+        });
+    }
+    Ok(SweepReport {
+        frames,
+        violations: violations_total,
+        frame_errors,
+        first_frame_error,
+        results,
+    })
+}
+
+fn zebra_rect(size: Size) -> zelo_core::Rect {
+    zelo_core::Rect::new(0.0, 0.0, size.width, size.height)
+}

@@ -15,6 +15,7 @@ mod tests;
 pub use cx::Cx;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
+pub use timers::TimerId;
 pub use wakeup::{WakeupSender, WorkerMessage};
 
 use std::path::PathBuf;
@@ -105,6 +106,27 @@ pub enum AppEvent {
         label: Option<String>,
         direction: i32,
     },
+    /// The window was asked to close. The default is to close; call
+    /// `cx.cancel_close()` during this event to veto (T22a).
+    CloseRequested,
+    /// The pointer left the window (hover and press state are cleared
+    /// by the runtime before delivery).
+    PointerLeft,
+    /// A held key repeated. Delivered instead of `KeyDown` for repeats:
+    /// activation never fires on repeats, but traversal, stepping, and
+    /// text editing treat it like `KeyDown` (T22c). Editing code should
+    /// handle `KeyDown | KeyRepeat` (see `Cx::edit_text`).
+    KeyRepeat {
+        key: KeyChord,
+    },
+    /// Escape inside the topmost dialog/menu/popover scope: dismiss the
+    /// scope rooted at `node` (T28). Delivered instead of `KeyDown`.
+    Dismiss {
+        node: NodeId,
+        key: Option<NodeKey>,
+    },
+    /// The runner is exiting (final event; flush state here).
+    Shutdown,
 }
 
 /// A Zelo application: a retained view builder plus an event/action reducer.
@@ -183,29 +205,28 @@ pub fn run_gpu<A: App>(options: WindowOptions, app: A) -> Result<(), PlatformErr
 
         let width = (options.size.width).round().clamp(1.0, 16_384.0) as u32;
         let height = (options.size.height).round().clamp(1.0, 16_384.0) as u32;
-        // Probe for an adapter first (the live device is then created
-        // surface-compatibly by the presenter factory and shared with the
-        // renderer, so the windowed path presents GPU-side with a single
-        // device). No adapter -> the CPU `run` fallback, as before.
-        match GpuRenderer::try_new(width, height) {
-            Some(_) => {
-                let shared = Arc::new(SharedGpu::new());
-                let renderer = GpuRenderer::with_shared(shared.clone(), width, height);
-                let runtime = Runtime::with_backend(app, options.size, renderer);
-                zelo_platform::run_winit_app_with_presenter(
-                    options,
-                    runtime,
-                    move |window, physical_width, physical_height| {
-                        WgpuPresenter::new_with_shared(
-                            shared.clone(),
-                            window,
-                            physical_width,
-                            physical_height,
-                        )
-                    },
-                )
-            }
-            None => run(options, app),
+        // Cheap adapter-only probe (T19): no throwaway renderer/device.
+        // The live device is then created surface-compatibly by the
+        // presenter factory and shared with the renderer; if that fails
+        // the runner falls back to the CPU presenter once, at startup.
+        if GpuRenderer::probe_adapter() {
+            let shared = Arc::new(SharedGpu::new());
+            let renderer = GpuRenderer::with_shared(shared.clone(), width, height);
+            let runtime = Runtime::with_backend(app, options.size, renderer);
+            zelo_platform::run_winit_app_with_presenter(
+                options,
+                runtime,
+                move |window, physical_width, physical_height| {
+                    WgpuPresenter::new_with_shared(
+                        shared.clone(),
+                        window,
+                        physical_width,
+                        physical_height,
+                    )
+                },
+            )
+        } else {
+            run(options, app)
         }
     }
 }

@@ -69,7 +69,7 @@ pub fn click_nav(agent: &mut Agent<Runtime<Catalog>>, page: PageId) -> Result<()
             && viewport.contains(point)
             && point.y < viewport.y + viewport.height - 16.0
         {
-            agent.click_label(title)?;
+            agent.click_label_nth(title, 0)?;
             assert_eq!(opened_page(agent), page, "{title} opens its page");
             return Ok(());
         }
@@ -121,11 +121,14 @@ pub fn click_and_settle(
 }
 
 /// (Tab stops, enabled visible controls) mounted on the current page.
+/// Scrollbar sliders are deliberately not Tab stops (T28c), so they are
+/// excluded from both counts.
 pub fn tab_stops(agent: &Agent<Runtime<Catalog>>) -> (usize, usize) {
     agent
         .arena()
         .iter()
         .filter(|(_, node)| node.visible && node.role.is_control() && !node.disabled)
+        .filter(|(_, node)| !(node.role == SemanticRole::Slider && !node.focusable))
         .fold((0, 0), |(stops, total), (_, node)| {
             let reachable = node.focusable && !node.bounds.is_empty();
             (stops + usize::from(reachable), total + 1)
@@ -228,7 +231,7 @@ pub fn assert_narrow_overlays_clean(
     agent.target_mut().app_mut().open_page(PageId::Dialog);
     agent.target_mut().rebuild();
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Open dialog")?;
+    agent.click_label_nth("Open dialog", 0)?;
     assert_clean(agent, "320px dialog open");
     agent.press_key(Key::Escape)?;
     assert_clean(agent, "320px dialog dismissed");
@@ -236,7 +239,7 @@ pub fn assert_narrow_overlays_clean(
     agent.target_mut().app_mut().open_page(PageId::Menu);
     agent.target_mut().rebuild();
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Open menu")?;
+    agent.click_label_nth("Open menu", 0)?;
     assert_clean(agent, "320px menu open");
     agent.press_key(Key::Escape)?;
     assert_clean(agent, "320px menu dismissed");
@@ -244,7 +247,7 @@ pub fn assert_narrow_overlays_clean(
     agent.target_mut().app_mut().open_page(PageId::Select);
     agent.target_mut().rebuild();
     agent.wait_until_quiescent(8)?;
-    agent.click_label("Choose an option")?;
+    agent.click_label_nth("Choose an option", 0)?;
     assert_clean(agent, "320px select open");
     agent.press_key(Key::Escape)?;
     assert_clean(agent, "320px select dismissed");

@@ -28,7 +28,7 @@ fn click_nav(agent: &mut Agent<Runtime<Catalog>>, page: PageId) -> Result<(), Ha
             && viewport.contains(point)
             && point.y < viewport.y + viewport.height - 16.0
         {
-            agent.click_label(title)?;
+            agent.click_label_nth(title, 0)?;
             return Ok(());
         }
         agent.target_mut().pointer_move(sidebar);

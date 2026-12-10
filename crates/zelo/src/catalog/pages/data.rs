@@ -139,6 +139,7 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
     let rows: Vec<El> = range
         .map(|index| {
             row()
+                .key(index)
                 .h(LIST_ROW_H)
                 .px(theme.space_sm, 0.0)
                 .gap(theme.space_sm)
