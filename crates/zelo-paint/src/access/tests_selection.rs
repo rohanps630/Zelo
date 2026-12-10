@@ -68,10 +68,7 @@ fn fixture(selection: (usize, usize)) -> Result<Fixture, Box<dyn std::error::Err
     })
 }
 
-fn access_node(
-    update: &TreeUpdate,
-    id: NodeId,
-) -> Result<&AccessNode, Box<dyn std::error::Error>> {
+fn access_node(update: &TreeUpdate, id: NodeId) -> Result<&AccessNode, Box<dyn std::error::Error>> {
     update
         .nodes
         .iter()
