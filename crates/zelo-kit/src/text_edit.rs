@@ -213,6 +213,16 @@ impl TextEdit {
         self.anchor = snap_grapheme(&self.text, index);
     }
 
+    /// Sets the selection from byte-index `anchor` and `focus` ends
+    /// (T24e), each snapped to a grapheme boundary and clamped to the
+    /// buffer. Direction is preserved: `anchor` may sit after `focus`
+    /// for a reverse selection, and equal ends place a collapsed caret.
+    /// Indices address [`Self::text`], not the composed display text.
+    pub fn select_range(&mut self, anchor: usize, focus: usize) {
+        self.anchor = snap_grapheme(&self.text, anchor);
+        self.cursor = snap_grapheme(&self.text, focus);
+    }
+
     pub fn select_all(&mut self) {
         self.anchor = 0;
         self.cursor = self.text.len();

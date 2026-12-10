@@ -224,9 +224,62 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             accesskit::Action::Decrement => self.step_access_node(target, -1),
             accesskit::Action::Expand => self.expand_access_node(target, true),
             accesskit::Action::Collapse => self.expand_access_node(target, false),
+            accesskit::Action::SetTextSelection => {
+                self.set_selection_access_node(target, request.data)
+            }
             _ => false,
         }
     }
+}
+
+impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// Applies an AccessKit `SetTextSelection` request (T24e): the
+    /// character indices become byte offsets into the target node's
+    /// text and dispatch as [`AppEvent::SetTextSelection`]. Requests
+    /// without selection data, addressing any node other than the
+    /// target (single-run text model), or aimed at a disabled,
+    /// invisible, or non-text-input node are refused.
+    pub(crate) fn set_selection_access_node(
+        &mut self,
+        node: NodeId,
+        data: Option<accesskit::ActionData>,
+    ) -> bool {
+        let Some(accesskit::ActionData::SetTextSelection(selection)) = data else {
+            return false;
+        };
+        let target = accesskit::NodeId(node.raw());
+        if selection.anchor.node != target || selection.focus.node != target {
+            return false;
+        }
+        let Some((key, label, text)) = self.arena.get(node).and_then(|target| {
+            (target.visible && !target.disabled && target.role == SemanticRole::TextInput)
+                .then(|| (target.key, target.label.clone(), target.text.clone()))
+        }) else {
+            return false;
+        };
+        let Some(text) = text else {
+            return false;
+        };
+        let anchor = character_to_byte(&text, selection.anchor.character_index);
+        let focus = character_to_byte(&text, selection.focus.character_index);
+        let update = self.dispatch(AppEvent::SetTextSelection {
+            node,
+            key,
+            label,
+            anchor,
+            focus,
+        });
+        self.apply(update)
+    }
+}
+
+/// Byte offset of character `character_index` in `text`, clamped to
+/// the text length when the index runs past the end.
+fn character_to_byte(text: &str, character_index: usize) -> usize {
+    text.char_indices()
+        .nth(character_index)
+        .map(|(byte, _char)| byte)
+        .unwrap_or(text.len())
 }
 
 /// Caret rect of the focused text input, in logical pixels.

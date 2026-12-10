@@ -106,6 +106,18 @@ pub enum AppEvent {
         label: Option<String>,
         direction: i32,
     },
+    /// Assistive technology set the text selection of a text input
+    /// (AccessKit `SetTextSelection`, T24e). `anchor` and `focus` are
+    /// byte indices into the node's text with direction preserved
+    /// (anchor may follow focus); apply them with
+    /// `TextEdit::select_range` in the reducer for the field's key.
+    SetTextSelection {
+        node: NodeId,
+        key: Option<NodeKey>,
+        label: Option<String>,
+        anchor: usize,
+        focus: usize,
+    },
     /// The window was asked to close. The default is to close; call
     /// `cx.cancel_close()` during this event to veto (T22a).
     CloseRequested,

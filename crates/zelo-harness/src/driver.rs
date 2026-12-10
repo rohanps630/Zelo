@@ -16,6 +16,12 @@ pub enum AccessActionKind {
     Decrement,
     Expand,
     Collapse,
+    /// Sets the text selection by character indices (`anchor`, `focus`)
+    /// into the target node's text (T24e).
+    SetTextSelection {
+        anchor: usize,
+        focus: usize,
+    },
 }
 
 /// The narrow surface a headless app exposes so an [`Agent`] can script it.
