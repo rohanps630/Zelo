@@ -12,6 +12,8 @@ pub use measure::EngineMeasure;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_bold;
+#[cfg(test)]
 mod tests_italic;
 
 use std::fmt;
@@ -410,6 +412,10 @@ impl TextEngine {
                 // variation) for the rasterizer to apply.
                 let synthesis = run.synthesis();
                 let skew_degrees = synthesis.skew().unwrap_or(0.0);
+                // Faux bold (T33e): parley reports embolden only when
+                // the shaped face is static and lighter than requested
+                // (a real bold face or a wght axis needs no synthesis).
+                let embolden = synthesis.embolden();
                 let variations: Vec<([u8; 4], f32)> = synthesis
                     .variation_settings()
                     .iter()
@@ -426,6 +432,7 @@ impl TextEngine {
                         weight: run_weight,
                         skew_degrees,
                         variations: &variations,
+                        embolden,
                     }) else {
                         continue;
                     };

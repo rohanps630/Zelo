@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use skrifa::font::Font;
 use skrifa::{DrawMemory, GlyphId, HintOptions, PathSink, ScalerFont};
 use zelo_core::FontWeight;
-use zeno::{Command, Format, Mask, Origin, Vector};
+use zeno::{Command, Format, Mask, Origin, Placement, Stroke, Vector};
 
 const MAX_ATLAS_GLYPHS: usize = 4096;
 const MAX_CACHED_FONTS: usize = 16;
@@ -31,6 +31,10 @@ struct GlyphKey {
     weight: FontWeight,
     /// Oblique skew in tenths of a degree; 0 = upright (T33d).
     skew_tenths: i32,
+    /// Synthetic embolden (faux bold, T33e): the outline was stroked
+    /// outward before rasterization; keyed so a faux-bold glyph never
+    /// serves a regular run.
+    embolden: bool,
     /// Synthesis variation settings as `(tag bits, value bits)`, padded
     /// with zeros past `variation_count` (at most three exist).
     variations: [(u32, u32); 3],
@@ -44,7 +48,11 @@ struct GlyphKey {
 /// `ital` or `slnt` axis on a variable font) — bytes, not a `Tag` type,
 /// because parley/fontique and skrifa pin different `Tag` crates. The
 /// weight variation is applied from `weight` unless the settings
-/// already carry `wght`.
+/// already carry `wght`. `embolden` (T33e) asks for synthetic faux
+/// bold: parley reports it only when the shaped face is static and
+/// lighter than requested (a real bold face or a `wght` axis settles
+/// the weight without synthesis), and the rasterizer thickens the
+/// outline by stroking it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct GlyphRequest<'a> {
     pub font_blob_id: u64,
@@ -55,6 +63,7 @@ pub(crate) struct GlyphRequest<'a> {
     pub weight: FontWeight,
     pub skew_degrees: f32,
     pub variations: &'a [([u8; 4], f32)],
+    pub embolden: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +124,54 @@ impl PathSink for ZenoPathSink {
     fn close(&mut self) {
         self.commands.push(Command::Close);
     }
+}
+
+/// Unions two alpha masks (max per pixel) into their bounding-box union
+/// placement — the faux-bold composite (T33e): the fill mask plus the
+/// outline stroked outward, so counters shrink and stems thicken
+/// exactly as a synthesized bold face's would.
+fn union_masks(fill: (Vec<u8>, Placement), stroke: (Vec<u8>, Placement)) -> (Vec<u8>, Placement) {
+    let (fill_mask, fill_place) = fill;
+    let (stroke_mask, stroke_place) = stroke;
+    if stroke_mask.is_empty() || stroke_place.width == 0 || stroke_place.height == 0 {
+        return (fill_mask, fill_place);
+    }
+    if fill_mask.is_empty() || fill_place.width == 0 || fill_place.height == 0 {
+        return (stroke_mask, stroke_place);
+    }
+    let left = fill_place.left.min(stroke_place.left);
+    let top = fill_place.top.min(stroke_place.top);
+    let right = (fill_place.left + fill_place.width as i32)
+        .max(stroke_place.left + stroke_place.width as i32);
+    let bottom = (fill_place.top + fill_place.height as i32)
+        .max(stroke_place.top + stroke_place.height as i32);
+    let width = (right - left).max(0) as u32;
+    let height = (bottom - top).max(0) as u32;
+    let mut combined = vec![0_u8; (width * height) as usize];
+    for (mask, place) in [(fill_mask, fill_place), (stroke_mask, stroke_place)] {
+        let origin_x = (place.left - left) as u32;
+        let origin_y = (place.top - top) as u32;
+        for row in 0..place.height {
+            let src_row = (row * place.width) as usize;
+            let dst_row = ((origin_y + row) * width) as usize;
+            for col in 0..place.width {
+                let alpha = mask[src_row + col as usize];
+                if alpha > 0 {
+                    let slot = &mut combined[dst_row + (origin_x + col) as usize];
+                    *slot = (*slot).max(alpha);
+                }
+            }
+        }
+    }
+    (
+        combined,
+        Placement {
+            left,
+            top,
+            width,
+            height,
+        },
+    )
 }
 
 /// Bounded LRU glyph mask atlas caching `skrifa` → `zeno` coverage masks.
@@ -246,6 +303,7 @@ impl GlyphAtlas {
             weight,
             skew_degrees,
             variations,
+            embolden,
         } = *request;
         self.tick = self.tick.saturating_add(1);
         let current_tick = self.tick;
@@ -260,6 +318,7 @@ impl GlyphAtlas {
             size_tenths: (size_px * 10.0).round().max(1.0) as u32,
             weight,
             skew_tenths: (skew_degrees * 10.0).round() as i32,
+            embolden,
             variations: key_variations,
             variation_count: variations.len().min(3) as u8,
         };
@@ -296,6 +355,21 @@ impl GlyphAtlas {
             .format(Format::Alpha)
             .origin(Origin::TopLeft)
             .render();
+        // Faux bold (T33e): stroke the outline outward and union the
+        // stroke mask with the fill. The stroke width scales with the
+        // em size (3.5% of it, clamped) so captions thicken gently and
+        // display sizes thicken proportionally more in absolute px.
+        let (mask, placement) = if embolden {
+            let stroke_width = (size_px * 0.035).clamp(0.4, 4.0);
+            let stroked = Mask::new(&sink.commands)
+                .style(Stroke::new(stroke_width))
+                .format(Format::Alpha)
+                .origin(Origin::TopLeft)
+                .render();
+            union_masks((mask, placement), stroked)
+        } else {
+            (mask, placement)
+        };
 
         if !self.evict_until_fits(mask.len()) {
             return None;
@@ -334,6 +408,7 @@ mod tests {
                 weight: FontWeight::Regular,
                 skew_degrees: 0.0,
                 variations: &[],
+                embolden: false,
             })
             .map(|g| g.mask.len())
     }

@@ -163,6 +163,7 @@ fn atlas_skew_transform_slants_the_mask() {
         weight: FontWeight::Regular,
         skew_degrees,
         variations: &[],
+        embolden: false,
     };
     let mut found = None;
     for glyph_id in 30..90_u32 {

@@ -7,6 +7,15 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Faux bold (T33e): when the shaped face is static and lighter than
+  the requested weight (the bundled Regular-only faces), bold and
+  semibold runs are now synthesized by stroking the glyph outline
+  outward in the CPU atlas (`synthesis.embolden()`), instead of
+  painting the Regular face unchanged. A real bold face or a `wght`
+  variable axis still wins when present. No API change; advances
+  always come from the shaped face, so synthesized weight never
+  changes line breaks.
+
 ## 0.9.0
 
 - Italic text (T33d): `El::font_style(FontStyle::Italic)` (plus
