@@ -499,7 +499,7 @@ impl El {
 
     /// Appends one child element.
     ///
-    /// Identity is by [`NodeKey`](zelo_core::NodeKey): an explicit `.key(..)`
+    /// Identity is by [`NodeKey`]: an explicit `.key(..)`
     /// (scoped under this parent), or — when unkeyed — the child's
     /// *position* among its siblings. Positional identity is the
     /// documented contract for unkeyed children: inserting or removing

@@ -128,7 +128,7 @@ pub fn tabs(
 
 /// Clip-only viewport: clips `content` to `height` and its own radius but
 /// holds no scroll state — offsetting is the caller's job. For scrolling
-/// use `scroll_view_stateful` / [`ScrollState`](crate::ScrollState).
+/// use `scroll_view_stateful` / [`ScrollState`].
 #[must_use]
 pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
     crate::col()
