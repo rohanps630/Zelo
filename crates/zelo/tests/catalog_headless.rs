@@ -362,15 +362,18 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
                 .is_some_and(|label| label.contains("\"Fetch\""))),
         "label prop rewrites preview and snippet"
     );
-    // Copy: the confirmation toast names the native clipboard.
+    // Copy: the confirmation toast names the native clipboard — or, on
+    // a headless host with no clipboard backend, reports that instead
+    // of discarding the error (T37f). Either toast proves reporting.
     agent.click_label_nth("Copy code", 0)?;
     assert!(
         agent.arena().iter().any(|(_, node)| node.visible
             && node
                 .label
                 .as_deref()
-                .is_some_and(|label| label.contains("system clipboard"))),
-        "copy confirmation is shown"
+                .is_some_and(|label| label.contains("system clipboard")
+                    || label.contains("Clipboard unavailable"))),
+        "copy outcome is reported"
     );
     assert_clean(&agent, "button playground journey");
     Ok(())
