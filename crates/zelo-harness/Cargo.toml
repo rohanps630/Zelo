@@ -22,4 +22,4 @@ zelo-paint.workspace = true
 zelo-kit.workspace = true
 # Seam tests drive the real facade Runtime (dev-only edge; the library
 # itself never depends on the facade — boundaries exempt dev edges).
-zelo = { version = "0.9.0", path = "../zelo", features = ["harness"] }
+zelo = { version = "0.10.0", path = "../zelo", features = ["harness"] }
