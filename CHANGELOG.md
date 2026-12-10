@@ -7,6 +7,16 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Measured text editing through the facade (T27d/T35b): `Cx::edit_text`
+  now supplies the runtime text engine's shaped widths and the
+  focused field's laid-out inner width, so single-line caret
+  scrolling follows real glyph advances (not the 0.55em
+  approximation) and ArrowUp/Down move by wrapped visual line
+  preserving measured x. New kit API `TextEdit::handle_key_measured`;
+  new defaulted `TextHitTest::text_width` for shaping backends
+  (the CPU engine implements it). The kit `_with` measure seams now
+  take `&mut dyn FnMut` (a shaping engine is `&mut`); engine-less
+  `handle_key` behaviour is unchanged.
 - Tree row level (T28e): `El::level(u32)` sets a node's zero-based
   hierarchical level, published to AccessKit as the `level` property
   (`aria-level`). Both kit tree widgets (`tree`/`tree_auto`) now

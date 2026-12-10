@@ -358,6 +358,18 @@ pub trait TextHitTest {
         let _ = (request, index);
         None
     }
+
+    /// Unwrapped shaped width of `request.text` in logical pixels
+    /// (the request's `point`, `origin`, and `max_width` are ignored;
+    /// the style subset is the same as [`TextHitTest::hit_test_index`]).
+    /// `None` keeps the caller's approximation. Shaping backends
+    /// override with a real measure — the facade's measured text-edit
+    /// path (T27d/T35b) consumes this to scroll a single-line field by
+    /// shaped prefix widths instead of a per-character estimate.
+    fn text_width(&mut self, request: &TextHitRequest<'_>) -> Option<f32> {
+        let _ = request;
+        None
+    }
 }
 
 /// Approximate caret rect for `caret` inside `bounds`, using fallback metrics.

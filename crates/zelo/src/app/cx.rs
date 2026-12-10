@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData, PathId,
-    PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, hit_interactive_key, hit_label,
-    set_focus,
+    Arena, FontFamily, FontStyle, FontWeight, ImageId, ImageStore, Keymap, MotionRegistry, NodeId,
+    NodeKey, PathData, PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest,
+    hit_interactive_key, hit_label, set_focus,
 };
 use zelo_kit::{ClipboardText, EditOutcome, InteractionState, ScrollState, TextEdit};
 use zelo_platform::Clipboard;
@@ -53,6 +53,18 @@ pub struct Cx<'a> {
     pub(super) motion: &'a mut MotionRegistry,
     pub viewport: Size,
     pub scale_factor: f32,
+}
+
+/// Laid-out geometry and font of the focused text field, read from
+/// the arena node so [`Cx::edit_text`] can supply the kit's measured
+/// path (T27d/T35b): inner content width plus the run's font inputs.
+#[derive(Debug, Clone, Copy)]
+struct FieldGeometry {
+    wrap_width: f32,
+    font_size: f32,
+    weight: FontWeight,
+    family: FontFamily,
+    font_style: FontStyle,
 }
 
 impl std::fmt::Debug for Cx<'_> {
@@ -106,11 +118,26 @@ impl Cx<'_> {
     /// all land here, so a field needs no hand-written key map. Route by
     /// identity, never by label: give each field a `.key(..)`, match
     /// `cx.focused_key()`, then call this with that field's `TextEdit`.
+    ///
+    /// When the focused arena node is laid out, the measured path
+    /// (T27d/T35b) supplies the runtime's text engine and the field's
+    /// inner width: single-line caret scrolling follows shaped
+    /// prefix widths and ArrowUp/Down travel wrapped visual lines.
+    /// Without a focused node (pre-layout, or an engine-less runtime)
+    /// the kit's approximate/logical fallback applies unchanged.
     pub fn edit_text(&mut self, edit: &mut TextEdit, event: &AppEvent) -> EditOutcome {
+        let geometry = self.focused_field_geometry();
         match event {
             AppEvent::Text(text) => {
                 let before = edit.text().to_owned();
                 edit.insert(text);
+                if let Some(geometry) = geometry
+                    && !edit.is_multiline()
+                {
+                    let mut measure =
+                        Self::field_measure(&mut self.text, geometry, self.scale_factor);
+                    edit.scroll_caret_into_view_with(geometry.wrap_width, &mut measure);
+                }
                 EditOutcome {
                     handled: true,
                     changed: before != edit.text(),
@@ -137,7 +164,19 @@ impl Cx<'_> {
                     }
                 }
                 let mut adapter = Adapter(&mut *self.clipboard);
-                edit.handle_key(*key, &mut adapter)
+                match geometry {
+                    Some(geometry) => {
+                        let mut measure =
+                            Self::field_measure(&mut self.text, geometry, self.scale_factor);
+                        edit.handle_key_measured(
+                            *key,
+                            &mut adapter,
+                            geometry.wrap_width,
+                            &mut measure,
+                        )
+                    }
+                    None => edit.handle_key(*key, &mut adapter),
+                }
             }
             AppEvent::Scroll { delta_y, .. } => {
                 let before = edit.scroll_y();
@@ -149,6 +188,46 @@ impl Cx<'_> {
                 }
             }
             _ => EditOutcome::default(),
+        }
+    }
+
+    /// Geometry/font of the focused node, if the arena has one laid
+    /// out. `wrap_width` is the inner content width (bounds minus
+    /// horizontal padding; views encode horizontal scroll into that
+    /// padding symmetrically, so the sum stays the well width).
+    fn focused_field_geometry(&self) -> Option<FieldGeometry> {
+        let focused = self.arena.focused()?;
+        let node = self.arena.get(focused)?;
+        Some(FieldGeometry {
+            wrap_width: (node.bounds.width - node.layout.padding.horizontal()).max(0.0),
+            font_size: node.font_size,
+            weight: node.font_weight,
+            family: node.font_family,
+            font_style: node.font_style,
+        })
+    }
+
+    /// Prefix-width measure over the runtime's text engine (T27d):
+    /// shaped widths via [`TextHitTest::text_width`], falling back to
+    /// the kit's 0.55em approximation when no engine is attached.
+    /// Takes the engine slot directly (not `&mut self`) so the
+    /// clipboard adapter can borrow its own field alongside.
+    fn field_measure<'e, 'i>(
+        engine: &'e mut Option<&'i mut (dyn TextHitTest + 'i)>,
+        geometry: FieldGeometry,
+        scale_factor: f32,
+    ) -> impl FnMut(&str) -> f32 + 'e {
+        move |prefix: &str| {
+            let measured = engine.as_mut().and_then(|engine| {
+                let request =
+                    TextHitRequest::new(prefix, geometry.font_size, Point::ZERO, Point::ZERO)
+                        .weight(geometry.weight)
+                        .family(geometry.family)
+                        .font_style(geometry.font_style)
+                        .dpr(scale_factor);
+                engine.text_width(&request)
+            });
+            measured.unwrap_or_else(|| prefix.chars().count() as f32 * geometry.font_size * 0.55)
         }
     }
 

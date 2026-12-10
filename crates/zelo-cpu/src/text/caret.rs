@@ -184,4 +184,25 @@ impl TextHitTest for TextEngine {
     ) -> Option<zelo_core::Rect> {
         self.caret_rect_for(request, index)
     }
+
+    fn text_width(&mut self, request: &TextHitRequest<'_>) -> Option<f32> {
+        // T27d/T35b: unwrapped shaped width through the same measure
+        // layout uses, so facade caret scrolling agrees with paint.
+        let size = self.measure_text_spanned(
+            request.text,
+            request.font_size,
+            None,
+            request.dpr.max(1.0),
+            super::MeasureStyle {
+                weight: request.weight,
+                family: request.family,
+                font_style: request.font_style,
+                spans: &[],
+                line_height: None,
+                letter_spacing: None,
+                text_overflow: None,
+            },
+        );
+        Some(size.width)
+    }
 }

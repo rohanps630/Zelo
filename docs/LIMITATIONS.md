@@ -85,12 +85,14 @@ updated in the same change.
 - **Dialogs block the UI thread** (synchronous `rfd` file dialogs); async
   dialogs are deferred. Clipboard init failures retry after a 1 s
   cooldown (T37f) instead of latching permanently.
-- **Wrapped-line Up/Down:** the kit exposes measured visual-line movement
-  (`TextEdit::move_line_by_with`) taking an engine measure + wrap width,
-  but the facade does not yet supply either (no field width on `Cx`), so
-  `Cx::edit_text` ArrowUp/Down still move by logical line with a
-  character column. Caret/selection *painting* is alignment- and
-  bidi-correct via parley cursor/selection geometry (T35b).
+- **Wrapped-line Up/Down:** `Cx::edit_text` supplies the runtime's text
+  engine measure plus the focused field's laid-out inner width (T27d/
+  T35b), so ArrowUp/Down travel wrapped visual lines preserving
+  measured x and single-line fields scroll by shaped prefix widths.
+  The kit's unmeasured `handle_key` keeps the logical-line +
+  approximation behaviour for engine-less callers. Caret/selection
+  *painting* is alignment- and bidi-correct via parley
+  cursor/selection geometry (T35b).
 - **Timers/tasks:** there is no task-spawn runtime by design. `Cx::after`
   returns a `TimerId` for cancellation; stale worker results are suppressed
   with the documented token recipe (tag each request, compare in

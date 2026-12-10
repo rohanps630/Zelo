@@ -3,7 +3,8 @@
 //! Editing mechanics live in `Cx::edit_text` + `TextEdit::handle_key`
 //! (one shared key map); this module only decides *which* field is
 //! focused and keeps side effects (filter pinning, palette reset,
-//! caret scrolling, clipboard-error toast) in sync. Field identity in
+//! clipboard-error toast) in sync — caret scrolling is the facade's
+//! measured path. Field identity in
 //! the catalog is still label-based by construction (each field's
 //! `TextEdit` carries a unique label, and the catalog keys no ancestors
 //! — see RUNLOG T27 deviation); the reusable key-based pattern is the
@@ -100,8 +101,8 @@ impl Catalog {
         if field == Field::OverviewEmail {
             self.ov_email_err = None;
         }
-        // A long single-line value shifts its well so the caret stays visible.
-        let width = if field == Field::Filter { 220.0 } else { 260.0 };
-        self.field(field).scroll_caret_into_view(width);
+        // Caret scrolling needs no per-field width here any more:
+        // `Cx::edit_text` scrolls by measured width against the
+        // field's laid-out inner width (T27d).
     }
 }

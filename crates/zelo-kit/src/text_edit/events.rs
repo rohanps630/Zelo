@@ -6,6 +6,10 @@ use zelo_core::{Key, KeyChord};
 
 use super::TextEdit;
 
+/// Optional measured-path inputs for `handle_key_inner`: the field's
+/// inner wrap width plus the shaping measure (`prefix -> logical px`).
+type Measured<'a> = Option<(f32, &'a mut dyn FnMut(&str) -> f32)>;
+
 /// Clipboard surface text editing needs, abstracted over the platform
 /// clipboard (facade) and test fakes (kit).
 pub trait ClipboardText {
@@ -33,7 +37,36 @@ impl TextEdit {
     /// Enter in multiline fields, and Ctrl/Cmd+A/C/X/V/Z/Y shortcuts.
     /// Clipboard errors are returned in `EditOutcome::error`.
     pub fn handle_key(&mut self, chord: KeyChord, clip: &mut dyn ClipboardText) -> EditOutcome {
-        let before = (self.text.clone(), self.cursor, self.anchor);
+        self.handle_key_inner(chord, clip, None)
+    }
+
+    /// [`Self::handle_key`] with a shaping measure supplied (T27d/T35b):
+    /// `measure` maps a text prefix to logical pixels exactly as the
+    /// painted run shapes it, and `wrap_width` is the field's inner
+    /// content width. Supplied, vertical arrows travel wrapped visual
+    /// lines preserving measured x (`move_line_by_with`) and a
+    /// single-line field scrolls its caret into view by measured
+    /// prefix width after every key; without it, the logical-line and
+    /// 0.55em-approximation behaviour of [`Self::handle_key`] applies.
+    /// The facade routes through this with the runtime's text engine
+    /// and the focused field's laid-out inner width.
+    pub fn handle_key_measured(
+        &mut self,
+        chord: KeyChord,
+        clip: &mut dyn ClipboardText,
+        wrap_width: f32,
+        measure: &mut dyn FnMut(&str) -> f32,
+    ) -> EditOutcome {
+        self.handle_key_inner(chord, clip, Some((wrap_width, measure)))
+    }
+
+    fn handle_key_inner(
+        &mut self,
+        chord: KeyChord,
+        clip: &mut dyn ClipboardText,
+        mut measured: Measured<'_>,
+    ) -> EditOutcome {
+        let before = (self.text.clone(), self.cursor, self.anchor, self.scroll_x);
         let mut outcome = EditOutcome {
             handled: true,
             changed: false,
@@ -74,8 +107,18 @@ impl TextEdit {
                     self.move_right(extend);
                 }
             }
-            Key::ArrowUp if self.multiline => self.move_line_up(extend),
-            Key::ArrowDown if self.multiline => self.move_line_down(extend),
+            Key::ArrowUp if self.multiline => match &mut measured {
+                Some((wrap_width, measure)) => {
+                    self.move_line_by_with(false, extend, *wrap_width, &mut **measure)
+                }
+                None => self.move_line_up(extend),
+            },
+            Key::ArrowDown if self.multiline => match &mut measured {
+                Some((wrap_width, measure)) => {
+                    self.move_line_by_with(true, extend, *wrap_width, &mut **measure)
+                }
+                None => self.move_line_down(extend),
+            },
             Key::Home => self.move_line_start(extend),
             Key::End => self.move_line_end(extend),
             Key::Enter if self.multiline => self.insert("\n"),
@@ -115,7 +158,14 @@ impl TextEdit {
                 return outcome;
             }
         }
-        outcome.changed = before != (self.text.clone(), self.cursor, self.anchor);
+        // Measured path (T27d): keep a single-line caret inside its
+        // well by shaped width after any key that moved it.
+        if let Some((wrap_width, measure)) = measured
+            && !self.multiline
+        {
+            self.scroll_caret_into_view_with(wrap_width, measure);
+        }
+        outcome.changed = before != (self.text.clone(), self.cursor, self.anchor, self.scroll_x);
         outcome
     }
 }

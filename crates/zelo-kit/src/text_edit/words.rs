@@ -161,14 +161,15 @@ impl TextEdit {
     /// maps a text prefix to logical pixels (the same engine-free seam
     /// as `caret_offset_x_with`); `wrap_width` is the field's inner
     /// width. Falls back to logical-line movement when the width is
-    /// unusable. Facade supply (a real engine measure + field width) is
-    /// deferred exactly as in T27d; `handle_key` keeps the logical path.
+    /// unusable. The facade supplies a real engine measure + the
+    /// field's inner width through `handle_key_measured` (T27d/T35b);
+    /// engine-less `handle_key` keeps the logical path.
     pub fn move_line_by_with(
         &mut self,
         down: bool,
         extend: bool,
         wrap_width: f32,
-        measure: &dyn Fn(&str) -> f32,
+        measure: &mut dyn FnMut(&str) -> f32,
     ) {
         if !self.multiline || !wrap_width.is_finite() || wrap_width <= 0.0 {
             self.move_line_by(down, extend);
@@ -220,7 +221,11 @@ impl TextEdit {
     /// Visual (wrapped) line ranges `(start, end)` in byte offsets, split
     /// at logical newlines first, then greedily at `wrap_width` measured
     /// pixels (T35b). Line ends exclude the `\n` itself.
-    fn visual_lines(&self, wrap_width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<(usize, usize)> {
+    fn visual_lines(
+        &self,
+        wrap_width: f32,
+        measure: &mut dyn FnMut(&str) -> f32,
+    ) -> Vec<(usize, usize)> {
         let mut lines = Vec::new();
         let mut seg_start = 0_usize;
         loop {

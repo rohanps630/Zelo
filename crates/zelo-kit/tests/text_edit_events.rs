@@ -263,9 +263,9 @@ fn measured_caret_scroll_keeps_wide_text_visible() {
     // (e.g. CJK glyphs at this font size).
     let mut edit = Edit2::single_line().with_text("你好世界你好世界");
     edit.set_cursor(edit.text().len());
-    let measure = |prefix: &str| prefix.chars().count() as f32 * 20.0;
-    edit.scroll_caret_into_view_with(100.0, &measure);
-    let caret_x = edit.caret_offset_x_with(&measure);
+    let mut measure = |prefix: &str| prefix.chars().count() as f32 * 20.0;
+    edit.scroll_caret_into_view_with(100.0, &mut measure);
+    let caret_x = edit.caret_offset_x_with(&mut measure);
     assert!(
         caret_x - edit.scroll_x() <= 100.0,
         "measured caret {caret_x} must stay inside the 100px well (scroll {})",
@@ -338,26 +338,26 @@ fn arrow_up_down_walk_wrapped_visual_lines_by_x() {
     // T35b: with a monospace fake measure (10px/char) and a 50px wrap,
     // "abcdefghij" wraps after 5 chars; Up/Down move between *visual*
     // lines inside one logical line, preserving the x-offset.
-    let mono = |s: &str| s.chars().count() as f32 * 10.0;
+    let mut mono = |s: &str| s.chars().count() as f32 * 10.0;
     let mut edit = TextEdit::multiline().with_text("abcdefghij");
     edit.set_cursor(7);
-    edit.move_line_by_with(false, false, 50.0, &mono);
+    edit.move_line_by_with(false, false, 50.0, &mut mono);
     assert_eq!(edit.cursor(), 2, "up: visual line 2 col 2 -> line 1 col 2");
-    edit.move_line_by_with(true, false, 50.0, &mono);
+    edit.move_line_by_with(true, false, 50.0, &mut mono);
     assert_eq!(edit.cursor(), 7, "down returns by x-offset");
-    edit.move_line_by_with(true, false, 50.0, &mono);
+    edit.move_line_by_with(true, false, 50.0, &mut mono);
     assert_eq!(edit.cursor(), 10, "down past the last visual line -> end");
 
     // Proportional fake measure: 'W' is 30px, others 10px. Caret x is
     // preserved, NOT the character column (logical Up would land at 3).
-    let prop = |s: &str| {
+    let mut prop = |s: &str| {
         s.chars()
             .map(|c| if c == 'W' { 30.0 } else { 10.0 })
             .sum::<f32>()
     };
     let mut edit = TextEdit::multiline().with_text("WWWW");
     edit.set_cursor(4);
-    edit.move_line_by_with(false, false, 100.0, &prop);
+    edit.move_line_by_with(false, false, 100.0, &mut prop);
     assert_eq!(
         edit.cursor(),
         1,

@@ -95,7 +95,7 @@ impl TextEdit {
     /// The `chars * 0.55em` approximation scrolls wide (CJK) or narrow
     /// text wrong; engine-backed callers supply the measured prefix (T27d).
     #[must_use]
-    pub fn caret_offset_x_with(&self, prefix_width: &dyn Fn(&str) -> f32) -> f32 {
+    pub fn caret_offset_x_with(&self, prefix_width: &mut dyn FnMut(&str) -> f32) -> f32 {
         let caret = self.cursor.min(self.text.len());
         prefix_width(&self.text[..caret])
     }
@@ -110,7 +110,7 @@ impl TextEdit {
             return;
         }
         let font_size = self.font_size;
-        self.scroll_caret_into_view_with(content_width, &|prefix: &str| {
+        self.scroll_caret_into_view_with(content_width, &mut |prefix: &str| {
             prefix.chars().count() as f32 * font_size * 0.55
         });
     }
@@ -119,7 +119,7 @@ impl TextEdit {
     pub fn scroll_caret_into_view_with(
         &mut self,
         content_width: f32,
-        prefix_width: &dyn Fn(&str) -> f32,
+        prefix_width: &mut dyn FnMut(&str) -> f32,
     ) {
         if self.multiline || !content_width.is_finite() || content_width <= 0.0 {
             return;
