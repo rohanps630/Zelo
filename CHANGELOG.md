@@ -7,6 +7,8 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+## 0.9.0
+
 - Italic text (T33d): `El::font_style(FontStyle::Italic)` (plus
   `TextStyle`/`TextRole` support and `TextSpan::italic`) flows through
   layout measure, paint, hit-testing, and the GPU mask path. Native

@@ -59,7 +59,7 @@ public interface.
 are opt-in, so a consumer never links demo or verification code:
 
 ```toml
-zelo = { version = "0.8.0", features = ["catalog", "harness"] }
+zelo = { version = "0.9.0", features = ["catalog", "harness"] }
 ```
 
 ## A minimal app
