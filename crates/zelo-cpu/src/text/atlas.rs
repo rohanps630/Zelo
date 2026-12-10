@@ -9,7 +9,7 @@ use skrifa::{DrawMemory, GlyphId, HintOptions, PathSink, ScalerFont};
 use zelo_core::FontWeight;
 use zeno::{Command, Format, Mask, Origin, Placement, Stroke, Vector};
 
-mod shift;
+pub(super) mod shift;
 
 const MAX_ATLAS_GLYPHS: usize = 4096;
 const MAX_CACHED_FONTS: usize = 16;

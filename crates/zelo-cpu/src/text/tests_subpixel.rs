@@ -138,19 +138,70 @@ fn draw_at(renderer: &mut CpuRenderer, paint: &mut PaintArena, origin_x: f32) {
 }
 
 #[test]
-fn fractional_origin_paints_at_the_fraction_not_rounded() {
+fn container_origins_are_pixel_snapped_for_cross_os_determinism() {
     let mut renderer = CpuRenderer::new(340, 80);
     let mut paint = PaintArena::new();
 
     draw_at(&mut renderer, &mut paint, 4.0);
     let at_int = surface_centroid_x(&renderer);
-    // +0.25px: integer snapping would round back to 4.0 (no shift);
-    // sub-pixel positioning shifts the ink by the quarter pixel.
     draw_at(&mut renderer, &mut paint, 4.25);
     let at_quarter = surface_centroid_x(&renderer);
-    let delta = at_quarter - at_int;
+    let delta = (at_quarter - at_int).abs();
     assert!(
-        (0.1..0.45).contains(&delta),
-        "quarter-pixel origin shifts ink by ~0.25px, not 0 or 1: delta={delta:.2}"
+        delta < 0.1,
+        "container fractions snap to whole pixels so tiny cross-platform layout drift \
+         cannot flip a glyph phase: delta={delta:.2}"
+    );
+}
+
+#[test]
+fn shaped_glyph_advances_carry_subpixel_phases() {
+    // The sub-pixel positioning that remains is on glyph advances
+    // (parley shapes with the deterministic bundled font), not on the
+    // container origin. Multiple distinct quarter phases from one run
+    // prove the phase-keyed atlas is actually exercised by painting.
+    let mut engine = TextEngine::new();
+    let layout = engine.build_layout(
+        "AVAVAWA",
+        37.0,
+        FontWeight::Regular,
+        TextFamily::Sans,
+        FontStyle::Normal,
+        1.0,
+        None,
+        &[],
+        None,
+        None,
+    );
+    let mut phases = std::collections::BTreeSet::new();
+    for line in layout.lines() {
+        for item in line.items() {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
+            for glyph in run.positioned_glyphs() {
+                phases.insert((
+                    glyph.id,
+                    super::atlas::shift::quantize_phase(glyph.x.fract()),
+                ));
+            }
+        }
+    }
+    assert!(
+        phases.iter().any(|(_, phase)| *phase != 0),
+        "shaped advances have non-zero quarter phases: {phases:?}"
+    );
+
+    let mut renderer = CpuRenderer::new(340, 80);
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    list.push_text_run(
+        TextRunSpec::new(Point::new(4.0, 4.0), "AVAVAWA", 37.0, Color::WHITE)
+            .frame(Size::new(320.0, 64.0)),
+    );
+    let _ = renderer.render(&list, &DirtyRegions::new(), Color::BLACK);
+    assert!(
+        renderer.text_engine().atlas().len() >= phases.len(),
+        "each distinct (glyph, phase) pair caches its own mask"
     );
 }

@@ -13,11 +13,14 @@ note and are removed by the next minor. MSRV is pinned in the root
   API (shared with the CPU painter's shaping). Changing a selection or
   blinking a caret no longer re-rasterizes or re-uploads the text
   mask. The GPU cache key no longer includes selection/caret state.
-- Sub-pixel glyph positioning (T35c): glyph origins keep their
-  fractional offset (quantized to quarter pixels, phase-keyed in
-  the atlas) instead of rounding to whole pixels, so text stems
-  render at their true positions. Catalog goldens regenerated
-  deliberately. No API change.
+- Sub-pixel glyph positioning (T35c): glyph advances keep their
+  fractional offset (quarter-pixel phases, keyed separately in the
+  atlas) instead of rounding every glyph to a whole pixel. Container
+  origins stay pixel-snapped: cross-platform layout drift used to
+  flip a glyph's phase and break the cross-OS golden checksums.
+  Coverage masks are shifted by deterministic integer quarter
+  weights, so rasterization stays bit-identical on every OS.
+  Catalog goldens regenerated deliberately. No API change.
 - Measured text editing through the facade (T27d/T35b): `Cx::edit_text`
   now supplies the runtime text engine's shaped widths and the
   focused field's laid-out inner width, so single-line caret

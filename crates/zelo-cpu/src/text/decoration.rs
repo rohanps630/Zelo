@@ -117,13 +117,17 @@ impl TextEngine {
                 TextAlign::Start => 0.0,
             }
         };
-        // No rounding (T35c): the fraction is carried into the glyph
-        // loop's quarter-pixel snap.
+        // Container origins snap to whole pixels; only glyph advances
+        // (from parley's deterministic bundled-font shaping) carry a
+        // sub-pixel phase into the mask (T35c). Keeping the box origin
+        // integral is also what makes the cross-OS golden checksums
+        // reproducible: fractional layout bounds drift by tiny amounts
+        // between compilers and used to flip a glyph's phase.
         ShapedRun {
             layout,
             origin: Point::new(
-                draw.origin.x * scale + align_offset,
-                draw.origin.y * scale + vertical_offset,
+                (draw.origin.x * scale).round() + align_offset,
+                (draw.origin.y * scale).round() + vertical_offset,
             ),
         }
     }

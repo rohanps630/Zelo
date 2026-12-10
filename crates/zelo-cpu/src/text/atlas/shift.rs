@@ -13,7 +13,7 @@ use zeno::Placement;
 /// Fractions rounding up to a whole pixel wrap to phase 0 — the
 /// caller carries the whole pixel in its floor, so the phase is the
 /// remaining fraction of the snapped origin.
-pub(super) fn quantize_phase(fraction: f32) -> u8 {
+pub(crate) fn quantize_phase(fraction: f32) -> u8 {
     ((fraction.clamp(0.0, 1.0) * 4.0).round() as u32 % 4) as u8
 }
 
