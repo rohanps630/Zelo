@@ -3,7 +3,7 @@
 //! Both are out-of-flow layers (`El::at`), so opening a menu or hinting a badge
 //! never moves the layout underneath it.
 
-use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
+use zelo_core::{AlignItems, Color, FontWeight, Overflow, Point, Rect, SemanticRole, Size};
 
 use crate::{El, InteractionState, Theme};
 
@@ -24,8 +24,34 @@ const MENU_ROW_PAD: f32 = 10.0;
 /// hint floats above the surrounding layout.
 #[must_use]
 pub fn tooltip(theme: &Theme, hint: &str, anchor: Rect) -> El {
+    tooltip_panel(
+        theme,
+        hint,
+        Point::new(anchor.x, anchor.bottom() + TOOLTIP_GAP),
+    )
+}
+
+/// [`tooltip`] clamped inside `viewport` (T28g): the pill flips above
+/// the anchor when there is no room below and never crosses the right
+/// edge. The pill's height is fixed, so only its `width` — which view
+/// code cannot measure — is caller-supplied; it steers placement only
+/// and the pill still sizes to the hint text.
+#[must_use]
+pub fn tooltip_in_viewport(
+    theme: &Theme,
+    hint: &str,
+    anchor: Rect,
+    width: f32,
+    viewport: Size,
+) -> El {
+    let size = Size::new(width.max(0.0), TOOLTIP_HEIGHT);
+    let position = super::placement::place_overlay_with_gap(anchor, size, viewport, TOOLTIP_GAP);
+    tooltip_panel(theme, hint, position)
+}
+
+fn tooltip_panel(theme: &Theme, hint: &str, position: Point) -> El {
     crate::text(hint)
-        .at(anchor.bottom() + TOOLTIP_GAP, anchor.x)
+        .at(position.y, position.x)
         .pointer_events(false)
         .font_size(theme.font_xs)
         .font_weight(FontWeight::Medium)
@@ -90,6 +116,28 @@ impl<'a> MenuItem<'a> {
     pub const fn is_divider(self) -> bool {
         self.label.is_empty()
     }
+}
+
+/// Exact laid-out size of the [`menu`] panel for `items` (T28g): the
+/// fixed [`MENU_WIDTH`], plus padding, row heights, divider hairlines,
+/// and inter-row gaps taken from the same constants the panel is built
+/// with. Viewport-aware widgets use it to clamp the panel inside the
+/// window; it is the single source of truth menus used to duplicate.
+#[must_use]
+pub fn menu_size(theme: &Theme, items: &[MenuItem<'_>]) -> Size {
+    let gap = theme.space_xs * 0.5;
+    let mut height = theme.space_xs * 2.0;
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            height += gap;
+        }
+        height += if item.is_divider() {
+            theme.border_hairline
+        } else {
+            MENU_ROW_HEIGHT
+        };
+    }
+    Size::new(MENU_WIDTH, height)
 }
 
 /// Floating command menu; `state` resolves the hover/press state of each row.

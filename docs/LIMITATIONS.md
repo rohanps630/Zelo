@@ -51,9 +51,13 @@ updated in the same change.
 - **Overlays:** `OverlayHost` is stack/focus bookkeeping. Content mounted with
   `mount_into` lives outside reconcile and is removed by the next rebuild —
   persistent overlays keep their content in the view plan (the catalog
-  pattern). Popovers use the non-trapping `Popover` role; the pure placement
-  helper (`place_overlay`) exists, but popover/tooltip widgets still position
-  relative to their anchor only (they receive no viewport).
+  pattern). Popovers use the non-trapping `Popover` role. View-placed
+  overlays come in anchor-only and viewport forms (T28g): context menus
+  clamp inside the viewport by their exact panel size (`menu_size`), while
+  popovers and tooltips take a caller-supplied size/width because view
+  code cannot measure arbitrary content — full auto-placement at view
+  time remains impossible, so the plain forms keep anchor-relative
+  placement for callers who position overlays themselves.
 - **Opacity:** group opacity applies per drawn element, not as a composited
   group: overlapping children inside an `opacity` subtree each blend at the
   group alpha (double-blend). Avoid fading overlapping content; offscreen

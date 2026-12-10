@@ -25,7 +25,8 @@ pub mod tree;
 
 pub use advanced::{
     ComboboxState, ContextMenuState, DrawerState, PopoverState, combobox, combobox_styled,
-    context_menu, drawer, popover, popover_with_label,
+    context_menu, context_menu_in_viewport, drawer, popover, popover_in_viewport,
+    popover_with_label, popover_with_label_in_viewport,
 };
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
@@ -44,9 +45,9 @@ pub use data_auto::{scrollbar_interactive_auto, split_pane_auto, table_auto, tre
 pub use field::{
     FieldResult, email_basic, field, field_with, first_error, max_len, min_len, required,
 };
-pub use menus::{MenuItem, menu, menu_auto, tooltip};
+pub use menus::{MenuItem, menu, menu_auto, menu_size, tooltip, tooltip_in_viewport};
 pub use meters::{badge, progress, progress_labeled};
-pub use placement::place_overlay;
+pub use placement::{clamp_overlay_position, place_overlay, place_overlay_with_gap};
 pub use select::{select, select_auto, select_menu, select_menu_auto};
 pub use stateful::{
     AccordionState, CollapsibleState, NumberInputState, RangeSliderState, accordion, collapsible,
@@ -54,7 +55,7 @@ pub use stateful::{
 };
 pub use stateful_auto::{
     accordion_auto, collapsible_auto, color_picker_auto, combobox_auto, context_menu_auto,
-    number_input_auto, range_slider_auto,
+    context_menu_auto_in_viewport, number_input_auto, range_slider_auto,
 };
 pub use tree::{TreeNode, TreeState, tree};
 

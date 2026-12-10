@@ -7,6 +7,15 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Viewport-aware overlays (T28g): `context_menu_in_viewport` /
+  `context_menu_auto_in_viewport` clamp the panel inside the window by
+  its exact size (`menu_size`); `popover_in_viewport` /
+  `popover_with_label_in_viewport` flip above the anchor and clamp from
+  a caller-supplied size; `tooltip_in_viewport` does the same from a
+  caller-supplied width. Pure helpers `place_overlay_with_gap` and
+  `clamp_overlay_position` join `place_overlay`. The plain forms keep
+  anchor-relative placement. Additive only.
+
 ## 0.8.0
 
 - Breaking: `button_auto(theme, label, variant)` gains an explicit
