@@ -332,15 +332,28 @@ impl TextEngine {
                     .map(|(tag, value)| (tag.to_be_bytes(), *value))
                     .collect();
 
+                // Sub-pixel phase is reproducible at 1.0 DPR with
+                // the bundled font, but the shaped advances at
+                // fractional DPR differ by tiny amounts across
+                // compilers and flipped quarter phases on Linux/
+                // Windows (see RUNLOG). Keep integer placement at
+                // fractional DPR so pixel goldens stay cross-OS
+                // deterministic; standard-density displays get the
+                // full quarter-pixel feature.
+                let subpixel = (scale - 1.0).abs() < 0.01;
                 for glyph in glyph_run.positioned_glyphs() {
-                    // Sub-pixel positioning (T35c): snap the glyph
-                    // origin to quarter pixels; the atlas rasterizes
-                    // the fraction into the mask, placement carries
-                    // the whole-pixel part, and the blit lands on the
-                    // snapped floor — ink sits at its true fraction
-                    // instead of rounding to the nearest pixel.
-                    let snapped_x = ((origin_x + glyph.x) * 4.0).round() / 4.0;
-                    let snapped_y = ((origin_y + glyph.y) * 4.0).round() / 4.0;
+                    // Snap the glyph origin to quarter pixels; the
+                    // atlas applies the fraction to the coverage
+                    // mask, placement carries the whole-pixel part,
+                    // and the blit lands on the snapped floor.
+                    let (snapped_x, snapped_y) = if subpixel {
+                        (
+                            ((origin_x + glyph.x) * 4.0).round() / 4.0,
+                            ((origin_y + glyph.y) * 4.0).round() / 4.0,
+                        )
+                    } else {
+                        ((origin_x + glyph.x).round(), (origin_y + glyph.y).round())
+                    };
                     let Some(cached) = self.atlas.get_or_rasterize(&atlas::GlyphRequest {
                         font_blob_id,
                         font_bytes,

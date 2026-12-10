@@ -33,6 +33,12 @@ updated in the same change.
   database has one (native builds) and a synthetic oblique skew
   otherwise (bundled-font builds ship Regular-only faces — synthesizing
   was chosen over bundling italic binary assets).
+- **Sub-pixel text:** glyph advances are placed at quarter-pixel
+  phases at 1.0 DPR (integer redistributed coverage, deterministic
+  across OSes). At fractional DPRs glyphs are integer-placed, because
+  shaped advances differ by tiny amounts across compilers there and
+  flipped quarter phases, breaking the cross-OS pixel goldens. Only
+  the bundled deterministic fonts are covered by this guarantee.
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
   border width never affects layout (focus rings swap inside the box; use

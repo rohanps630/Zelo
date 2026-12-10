@@ -117,12 +117,10 @@ impl TextEngine {
                 TextAlign::Start => 0.0,
             }
         };
-        // Container origins snap to whole pixels; only glyph advances
-        // (from parley's deterministic bundled-font shaping) carry a
-        // sub-pixel phase into the mask (T35c). Keeping the box origin
-        // integral is also what makes the cross-OS golden checksums
-        // reproducible: fractional layout bounds drift by tiny amounts
-        // between compilers and used to flip a glyph's phase.
+        // The container origin is pixel-snapped: only glyph advances
+        // (from parley's deterministic bundled-font shaping) may carry
+        // a sub-pixel phase, and only at 1.0 DPR where that phase is
+        // cross-OS reproducible (see `draw_text_run`).
         ShapedRun {
             layout,
             origin: Point::new(
