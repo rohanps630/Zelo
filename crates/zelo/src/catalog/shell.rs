@@ -6,18 +6,16 @@
 //! collapses to one column with no clipped controls and no one-frame lag while a
 //! scrollable region measures itself.
 
-use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole};
+use zelo_core::{AlignItems, Color, FontWeight, Overflow, SemanticRole, Size};
 use zelo_kit::{
-    ButtonVariant, El, MenuItem, SplitOrientation, Theme, badge, button_auto, col, dialog,
-    menu_auto, row, scrollbar_interactive_auto, select_menu_auto, split_pane_auto, text,
-    toast_auto, tooltip,
+    ButtonVariant, El, SplitOrientation, Theme, badge, button_auto, col, dialog, menu_auto,
+    menu_size, popover_in_viewport, row, scrollbar_interactive_auto, select_menu_auto,
+    split_pane_auto, text, toast_auto, tooltip_in_viewport,
 };
 
 use super::metrics::Metrics;
 use super::page::{Category, PageId};
-use super::{
-    Catalog, MENU_ITEMS, MENU_ROW_H, OVERLAY_GAP, PANEL_GAP, PANEL_PAD, SELECT_OPTION_H, labels,
-};
+use super::{Catalog, MENU_ITEMS, OVERLAY_GAP, PANEL_GAP, PANEL_PAD, SELECT_OPTION_H, labels};
 use crate::app::Cx;
 
 /// Height of one sidebar page row.
@@ -28,8 +26,12 @@ const NAV_GROUP_H: f32 = 20.0;
 const NAV_GAP: f32 = 2.0;
 /// Gap between two categories.
 const NAV_GROUP_GAP: f32 = 10.0;
-/// Width of the command menu panel, matching `zelo_kit`'s own menu width.
-const MENU_W: f32 = 200.0;
+/// Expected size of the shell popover panel, for viewport placement:
+/// its content column is fixed 240px wide (+ `space_md` padding =
+/// 264) and the wrapped caption plus button stack to roughly 104px
+/// tall at builtin-theme padding. Placement only — the panel still
+/// sizes to its content.
+const POPOVER_SIZE: Size = Size::new(264.0, 104.0);
 /// Shortest select panel, wide enough for a comfortable option row.
 const SELECT_MIN_W: f32 = 160.0;
 /// Widest select panel, so it never spans the whole stage.
@@ -359,11 +361,14 @@ impl Catalog {
             ));
         }
         if self.popover.is_open() {
-            root = root.child(zelo_kit::popover(
+            root = root.child(popover_in_viewport(
                 theme,
                 self.popover_anchor,
+                POPOVER_SIZE,
+                Size::new(m.width, m.height),
                 &self.popover,
                 col()
+                    .w(240.0)
                     .gap(theme.space_sm)
                     .child(
                         text("A small anchored panel: actions that belong to the trigger.")
@@ -379,10 +384,11 @@ impl Catalog {
             ));
         }
         if self.context_menu.is_open() {
-            root = root.child(zelo_kit::context_menu_auto(
+            root = root.child(zelo_kit::context_menu_auto_in_viewport(
                 theme,
                 &MENU_ITEMS,
                 &self.context_menu,
+                Size::new(m.width, m.height),
             ));
         }
         if self.select_open {
@@ -401,19 +407,20 @@ impl Catalog {
             );
         }
         if self.menu_open {
-            let height = menu_panel_height(&MENU_ITEMS);
+            let panel = menu_size(theme, &MENU_ITEMS);
             let anchor = self.menu_anchor;
-            let left = clamp_left(anchor.x, MENU_W, m.width);
-            let top = clamp_top(anchor.bottom() + OVERLAY_GAP, height, m.height);
+            let left = clamp_left(anchor.x, panel.width, m.width);
+            let top = clamp_top(anchor.bottom() + OVERLAY_GAP, panel.height, m.height);
             root = root.child(menu_auto(theme, &MENU_ITEMS).at(top, left));
         }
         if self.tooltip && !self.dialog_open {
             let anchor = self.tooltip_anchor;
-            let left = clamp_left(anchor.x, TOOLTIP_W, m.width);
-            root = root.child(tooltip(
+            root = root.child(tooltip_in_viewport(
                 theme,
                 &self.tooltip_hint_text,
-                Rect::new(left, anchor.y, anchor.width, anchor.height),
+                anchor,
+                TOOLTIP_W,
+                Size::new(m.width, m.height),
             ));
         }
         if self.dialog_open {
@@ -465,18 +472,6 @@ fn nav_height(groups: &[(Category, Vec<PageId>)]) -> f32 {
         height += pages.len() as f32 * NAV_ITEM_H;
         // Each group column has 1 heading + pages.len() items, so pages.len() gaps.
         height += pages.len() as f32 * NAV_GAP;
-    }
-    height
-}
-
-/// Height of the command menu panel, used to clamp it above the window edge.
-fn menu_panel_height(items: &[MenuItem<'_>]) -> f32 {
-    let mut height = PANEL_PAD * 2.0;
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            height += PANEL_GAP;
-        }
-        height += if item.is_divider() { 1.0 } else { MENU_ROW_H };
     }
     height
 }

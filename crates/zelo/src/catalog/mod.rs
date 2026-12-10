@@ -76,8 +76,6 @@ pub(super) const SCROLL_VIEW_H: f32 = 168.0;
 pub(super) const OVERLAY_GAP: f32 = 2.0;
 /// Height of one option inside a select panel.
 const SELECT_OPTION_H: f32 = 30.0;
-/// Height of one command row inside a menu panel.
-const MENU_ROW_H: f32 = 28.0;
 /// Padding a menu or select panel adds around its rows.
 const PANEL_PAD: f32 = 4.0;
 /// Gap a panel leaves between two rows.

@@ -4,7 +4,7 @@
 //! emission. Palettes match the styled counterparts exactly (parity
 //! tests in `tests/auto_variants.rs`).
 
-use zelo_core::{AlignItems, FontWeight, IconKind, SemanticRole};
+use zelo_core::{AlignItems, FontWeight, IconKind, SemanticRole, Size};
 
 use super::advanced::{ComboboxState, ContextMenuState};
 use super::color::ColorPickerState;
@@ -239,4 +239,25 @@ pub fn context_menu_auto(theme: &Theme, items: &[MenuItem<'_>], state: &ContextM
         return El::new().w(0.0).h(0.0).pointer_events(false);
     };
     menu_auto(theme, items).at(position.y, position.x)
+}
+
+/// State-free [`super::advanced::context_menu_in_viewport`]: `menu_auto`
+/// rows at the recorded position, clamped inside `viewport` by the
+/// panel's exact size (T28g).
+#[must_use]
+pub fn context_menu_auto_in_viewport(
+    theme: &Theme,
+    items: &[MenuItem<'_>],
+    state: &ContextMenuState,
+    viewport: Size,
+) -> El {
+    let Some(position) = state.position() else {
+        return El::new().w(0.0).h(0.0).pointer_events(false);
+    };
+    let clamped = super::placement::clamp_overlay_position(
+        position,
+        super::menus::menu_size(theme, items),
+        viewport,
+    );
+    menu_auto(theme, items).at(clamped.y, clamped.x)
 }
