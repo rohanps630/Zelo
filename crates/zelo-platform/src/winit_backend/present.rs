@@ -25,7 +25,7 @@ impl<A: PlatformApp> WinitRunner<A> {
 
     /// Routes queued native menu clicks into typed app actions.
     #[cfg(feature = "menu-bar")]
-    fn drain_menu_actions(&mut self) {
+    pub(super) fn drain_menu_actions(&mut self) {
         let Some(spec) = self.menu_spec.as_ref() else {
             return;
         };
