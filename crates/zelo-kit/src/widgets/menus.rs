@@ -119,7 +119,7 @@ impl<'a> MenuItem<'a> {
 }
 
 /// Exact laid-out size of the [`menu`] panel for `items` (T28g): the
-/// fixed [`MENU_WIDTH`], plus padding, row heights, divider hairlines,
+/// fixed menu width, plus padding, row heights, divider hairlines,
 /// and inter-row gaps taken from the same constants the panel is built
 /// with. Viewport-aware widgets use it to clamp the panel inside the
 /// window; it is the single source of truth menus used to duplicate.
