@@ -13,6 +13,38 @@ use zeno::Placement;
 /// Fractions rounding up to a whole pixel wrap to phase 0 — the
 /// caller carries the whole pixel in its floor, so the phase is the
 /// remaining fraction of the snapped origin.
+/// Synthesizes faux bold (T33e) by thickening coverage horizontally
+/// with an integer max-filter: a stem of `k` pixels gains `k` extra
+/// columns and counters shrink, the visual effect of a heavier face.
+/// A zeno stroke with a fractional width instead produced
+/// compiler-dependent AA coverage and broke the cross-OS golden
+/// checksums; max-filter dilation is bit-identical everywhere.
+pub(super) fn embolden_x(
+    (mask, mut place): (Vec<u8>, Placement),
+    pixels: u32,
+) -> (Vec<u8>, Placement) {
+    if pixels == 0 {
+        return (mask, place);
+    }
+    let width = place.width as usize;
+    let height = place.height as usize;
+    let grown = width + pixels as usize;
+    let mut out = vec![0_u8; grown * height];
+    for row in 0..height {
+        for col in 0..grown {
+            let mut best = 0_u8;
+            for distance in 0..=pixels as usize {
+                if col >= distance && col - distance < width {
+                    best = best.max(mask[row * width + col - distance]);
+                }
+            }
+            out[row * grown + col] = best;
+        }
+    }
+    place.width += pixels;
+    (out, place)
+}
+
 pub(crate) fn quantize_phase(fraction: f32) -> u8 {
     ((fraction.clamp(0.0, 1.0) * 4.0).round() as u32 % 4) as u8
 }

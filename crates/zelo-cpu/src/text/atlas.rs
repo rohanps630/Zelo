@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use skrifa::font::Font;
 use skrifa::{DrawMemory, GlyphId, HintOptions, PathSink, ScalerFont};
 use zelo_core::FontWeight;
-use zeno::{Command, Format, Mask, Origin, Placement, Stroke, Vector};
+use zeno::{Command, Format, Mask, Origin, Vector};
 
 pub(super) mod shift;
 
@@ -33,8 +33,8 @@ struct GlyphKey {
     weight: FontWeight,
     /// Oblique skew in tenths of a degree; 0 = upright (T33d).
     skew_tenths: i32,
-    /// Synthetic embolden (faux bold, T33e): the outline was stroked
-    /// outward before rasterization; keyed so a faux-bold glyph never
+    /// Synthetic embolden (faux bold, T33e): the fill mask was dilated
+    /// horizontally after rasterization; keyed so faux-bold never
     /// serves a regular run.
     embolden: bool,
     /// Sub-pixel phase in quarter pixels (0..=3, T35c): the fraction
@@ -135,54 +135,6 @@ impl PathSink for ZenoPathSink {
     fn close(&mut self) {
         self.commands.push(Command::Close);
     }
-}
-
-/// Unions two alpha masks (max per pixel) into their bounding-box union
-/// placement — the faux-bold composite (T33e): the fill mask plus the
-/// outline stroked outward, so counters shrink and stems thicken
-/// exactly as a synthesized bold face's would.
-fn union_masks(fill: (Vec<u8>, Placement), stroke: (Vec<u8>, Placement)) -> (Vec<u8>, Placement) {
-    let (fill_mask, fill_place) = fill;
-    let (stroke_mask, stroke_place) = stroke;
-    if stroke_mask.is_empty() || stroke_place.width == 0 || stroke_place.height == 0 {
-        return (fill_mask, fill_place);
-    }
-    if fill_mask.is_empty() || fill_place.width == 0 || fill_place.height == 0 {
-        return (stroke_mask, stroke_place);
-    }
-    let left = fill_place.left.min(stroke_place.left);
-    let top = fill_place.top.min(stroke_place.top);
-    let right = (fill_place.left + fill_place.width as i32)
-        .max(stroke_place.left + stroke_place.width as i32);
-    let bottom = (fill_place.top + fill_place.height as i32)
-        .max(stroke_place.top + stroke_place.height as i32);
-    let width = (right - left).max(0) as u32;
-    let height = (bottom - top).max(0) as u32;
-    let mut combined = vec![0_u8; (width * height) as usize];
-    for (mask, place) in [(fill_mask, fill_place), (stroke_mask, stroke_place)] {
-        let origin_x = (place.left - left) as u32;
-        let origin_y = (place.top - top) as u32;
-        for row in 0..place.height {
-            let src_row = (row * place.width) as usize;
-            let dst_row = ((origin_y + row) * width) as usize;
-            for col in 0..place.width {
-                let alpha = mask[src_row + col as usize];
-                if alpha > 0 {
-                    let slot = &mut combined[dst_row + (origin_x + col) as usize];
-                    *slot = (*slot).max(alpha);
-                }
-            }
-        }
-    }
-    (
-        combined,
-        Placement {
-            left,
-            top,
-            width,
-            height,
-        },
-    )
 }
 
 /// Bounded LRU glyph mask atlas caching `skrifa` → `zeno` coverage masks.
@@ -375,18 +327,13 @@ impl GlyphAtlas {
             .format(Format::Alpha)
             .origin(Origin::TopLeft)
             .render();
-        // Faux bold (T33e): stroke the outline outward and union the
-        // stroke mask with the fill. The stroke width scales with the
-        // em size (3.5% of it, clamped) so captions thicken gently and
+        // Faux bold (T33e): thicken the coverage mask with an
+        // integer-pixel max-filter. The number of extra columns
+        // scales with the em size so captions thicken gently and
         // display sizes thicken proportionally more in absolute px.
         let (mask, placement) = if embolden {
-            let stroke_width = (size_px * 0.035).clamp(0.4, 4.0);
-            let stroked = Mask::new(&sink.commands)
-                .style(Stroke::new(stroke_width))
-                .format(Format::Alpha)
-                .origin(Origin::TopLeft)
-                .render();
-            union_masks((mask, placement), stroked)
+            let pixels = (size_px * 0.035).round().max(1.0) as u32;
+            shift::embolden_x((mask, placement), pixels)
         } else {
             (mask, placement)
         };

@@ -21,8 +21,9 @@ updated in the same change.
 
 - **Text:** bundled-font builds ship Regular-only faces (Inter + Plex Mono), so
   weights beyond Regular use a real bold face when the platform provides
-  one and synthetic embolden (outline stroke, T33e) on static faces
-  otherwise; synthesized weight never changes advances or line breaks.
+  one and synthetic embolden (integer mask dilation, T33e) on static
+  faces otherwise; synthesized weight never changes advances or line
+  breaks.
   No colour emoji or bitmap glyphs (`sbix`/`CBDT`/`COLR`
   draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic fonts are bundled —
   non-Latin text falls back to platform fonts in default native builds and is
