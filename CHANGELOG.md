@@ -20,6 +20,14 @@ note and are removed by the next minor. MSRV is pinned in the root
   `Cx::advance_focus`, `Agent::label_at`, `MotionRegistry::remap`,
   `Rect::inflate`, `WebHandle::is_alive`, `OverlayHost::close_all_restoring`.
   `PaintCommand::ExternalSurface` is now `#[doc(hidden)]`.
+- Accessibility text selection (T24e): text nodes publish their byte
+  selection as AccessKit character indices, enabled text inputs
+  advertise `SetTextSelection`, and requests dispatch the new
+  `AppEvent::SetTextSelection` with byte offsets (apply via the new
+  `TextEdit::select_range`; harness scripts get
+  `AccessActionKind::SetTextSelection`). Single-run model: selection
+  positions must address the text node itself. Breaking: `AppEvent`
+  and `AccessActionKind` gain variants.
 
 - Hover/press/focus transitions no longer rebuild the view for apps that
   never read interaction state: declarative `El::hover_bg`/`active_bg`/

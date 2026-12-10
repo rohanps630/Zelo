@@ -83,7 +83,7 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
     }
 
     fn access_action(&mut self, label: &str, action: zelo_harness::AccessActionKind) -> bool {
-        use accesskit::{Action, ActionRequest, TreeId};
+        use accesskit::{Action, ActionData, ActionRequest, TextPosition, TextSelection, TreeId};
         let Some(node) = self
             .arena()
             .iter()
@@ -92,19 +92,33 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         else {
             return false;
         };
-        let action = match action {
-            zelo_harness::AccessActionKind::Click => Action::Click,
-            zelo_harness::AccessActionKind::Focus => Action::Focus,
-            zelo_harness::AccessActionKind::Increment => Action::Increment,
-            zelo_harness::AccessActionKind::Decrement => Action::Decrement,
-            zelo_harness::AccessActionKind::Expand => Action::Expand,
-            zelo_harness::AccessActionKind::Collapse => Action::Collapse,
+        let access_id = zelo_paint::access::access_node_id(node);
+        let (action, data) = match action {
+            zelo_harness::AccessActionKind::Click => (Action::Click, None),
+            zelo_harness::AccessActionKind::Focus => (Action::Focus, None),
+            zelo_harness::AccessActionKind::Increment => (Action::Increment, None),
+            zelo_harness::AccessActionKind::Decrement => (Action::Decrement, None),
+            zelo_harness::AccessActionKind::Expand => (Action::Expand, None),
+            zelo_harness::AccessActionKind::Collapse => (Action::Collapse, None),
+            zelo_harness::AccessActionKind::SetTextSelection { anchor, focus } => (
+                Action::SetTextSelection,
+                Some(ActionData::SetTextSelection(TextSelection {
+                    anchor: TextPosition {
+                        node: access_id,
+                        character_index: anchor,
+                    },
+                    focus: TextPosition {
+                        node: access_id,
+                        character_index: focus,
+                    },
+                })),
+            ),
         };
         let request = ActionRequest {
             action,
             target_tree: TreeId::ROOT,
-            target_node: zelo_paint::access::access_node_id(node),
-            data: None,
+            target_node: access_id,
+            data,
         };
         zelo_platform::PlatformApp::on_access_action(self, request)
     }

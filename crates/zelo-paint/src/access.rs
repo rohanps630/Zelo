@@ -1,8 +1,8 @@
 //! Direct `NodeId` -> `AccessKit` tree sync built from the retained post-layout arena.
 
 use accesskit::{
-    Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, Toggled, TreeId,
-    TreeInfo, TreeUpdate,
+    Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, TextPosition,
+    TextSelection, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 use zelo_core::{Arena, Live, NodeId, Rect, SemanticRole};
 
@@ -103,6 +103,25 @@ pub fn build_tree_update(
         {
             access.set_value(text.clone());
         }
+        // Text selection (T24e): the node's byte range publishes as
+        // character indices addressing the node itself (single-run
+        // model — Zelo nodes carry one text string, so there are no
+        // TextRun children to address). Collapsed ranges publish as a
+        // degenerate caret selection.
+        if matches!(node.role, SemanticRole::TextInput | SemanticRole::Text)
+            && let (Some(text), Some((start, end))) = (&node.text, node.selection)
+        {
+            access.set_text_selection(TextSelection {
+                anchor: TextPosition {
+                    node: access_node_id(id),
+                    character_index: byte_to_character_index(text, start),
+                },
+                focus: TextPosition {
+                    node: access_node_id(id),
+                    character_index: byte_to_character_index(text, end),
+                },
+            });
+        }
         access.set_bounds(access_bounds(node.bounds, scale_factor));
 
         let children: Vec<AccessNodeId> = node
@@ -129,6 +148,9 @@ pub fn build_tree_update(
         if node.role == SemanticRole::Slider && !node.disabled {
             access.add_action(Action::Increment);
             access.add_action(Action::Decrement);
+        }
+        if node.role == SemanticRole::TextInput && !node.disabled && node.text.is_some() {
+            access.add_action(Action::SetTextSelection);
         }
         if !node.disabled
             && let Some(expanded) = node.expanded
@@ -197,6 +219,17 @@ pub fn build_tree_update(
         tree_id: TreeId::ROOT,
         focus: access_node_id(focus.unwrap_or(root)),
     }
+}
+
+/// Converts a byte offset in `text` to a character index, flooring a
+/// mid-character byte to the preceding character boundary and clamping
+/// past-the-end offsets to the text length.
+fn byte_to_character_index(text: &str, byte: usize) -> usize {
+    let mut byte = byte.min(text.len());
+    while byte > 0 && !text.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    text[..byte].chars().count()
 }
 
 /// Concatenates visible descendant `Text` nodes (depth-first, space-joined,
@@ -277,3 +310,7 @@ pub fn summarize(update: &TreeUpdate) -> AccessSummary {
 #[cfg(test)]
 #[path = "access/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "access/tests_selection.rs"]
+mod tests_selection;

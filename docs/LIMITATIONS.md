@@ -61,9 +61,14 @@ updated in the same change.
 - **GPU text masks:** selection/caret remain part of the text-mask key (a
   caret blink re-rasterizes that run's mask); run colour is a draw-time tint
   and does not. Selection geometry sharing needs a TextEngine
-  selection-geometry API. AccessKit `SetTextSelection` is not advertised:
-  selections address TextRun children with character lengths, which the tree
-  does not publish yet.
+  selection-geometry API. AccessKit text selection uses a single-run
+  model (T24e): selections publish as character indices addressing the
+  text node itself (its byte range converted at sync time), enabled text
+  inputs advertise `SetTextSelection`, and requests whose positions
+  address any other node are rejected. Structured multi-run text
+  (AccessKit `TextRun` children with per-run `character_lengths`) is not
+  modelled — Zelo nodes carry one text string, so a selection cannot
+  span runs.
 - **Catalog field routing:** the catalog identifies its fields by their
   (unique-by-construction) labels; the reusable pattern for apps is key-based
   (`focused_key` + `edit_text`). Two same-label fields in a user app **must**
