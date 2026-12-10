@@ -261,9 +261,8 @@ impl GpuRenderer {
                         line_height.map_or(0, f32::to_bits).hash(hasher);
                         letter_spacing.map_or(0, f32::to_bits).hash(hasher);
                         text_overflow.map_or(0, |o| o as u8).hash(hasher);
-                        selection_color.hash(hasher);
-                        caret_color.hash(hasher);
-                        selection.hash(hasher);
+                        // Selection, caret and their colours are separate
+                        // rect draws (T21), never glyph-mask key material.
                         for span in spans {
                             span.start.hash(hasher);
                             span.end.hash(hasher);
@@ -325,13 +324,10 @@ impl GpuRenderer {
                                     .wrap(wrap)
                                     .align(align)
                                     .center_vertical(center_vertical)
-                                    .selection(selection)
                                     .spans(spans);
                                     spec.line_height = line_height;
                                     spec.letter_spacing = letter_spacing;
                                     spec.text_overflow = text_overflow;
-                                    spec.selection_color = selection_color;
-                                    spec.caret_color = caret_color;
                                     list.push_text_run(spec);
                                 },
                                 scale,
@@ -346,6 +342,48 @@ impl GpuRenderer {
                         }
                     };
                     if let Some(view) = view {
+                        // T21: selection/caret are separate shaded rects
+                        // behind the glyph mask, so a blink or a colour
+                        // change never re-rasterizes or re-uploads the
+                        // mask. Geometry comes from the same parley
+                        // layout the CPU painter uses (T35b).
+                        let decorations = self.resources.text_engine_mut().selection_rects(
+                            &zelo_cpu::TextDraw {
+                                origin,
+                                text,
+                                font_size,
+                                weight,
+                                family,
+                                font_style,
+                                color,
+                                frame,
+                                wrap,
+                                align,
+                                center_vertical,
+                                selection,
+                                spans,
+                                line_height,
+                                letter_spacing,
+                                text_overflow,
+                                selection_color,
+                                caret_color,
+                            },
+                            scale,
+                        );
+                        for decoration in decorations {
+                            let mut rect_uniforms = base;
+                            let rect = decoration.rect;
+                            rect_uniforms.rect = physical(Rect::new(
+                                origin.x + rect.x,
+                                origin.y + rect.y,
+                                rect.width,
+                                rect.height,
+                            ));
+                            rect_uniforms.radius = 0.0;
+                            rect_uniforms.kind = 0.0;
+                            rect_uniforms.fill = rgba(decoration.color);
+                            draws.push(Draw::Shaded(rect_uniforms));
+                        }
                         base.rect = physical(Rect::new(origin.x, origin.y, est_w, est_h));
                         base.kind = 3.0;
                         base.fill = rgba(color);

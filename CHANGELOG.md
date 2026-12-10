@@ -7,6 +7,12 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- GPU text selection (T21): glyph masks now contain white glyph ink
+  only — selection, caret and their colours are emitted as separate
+  shaded rect draws from a new `TextEngine::selection_rects` geometry
+  API (shared with the CPU painter's shaping). Changing a selection or
+  blinking a caret no longer re-rasterizes or re-uploads the text
+  mask. The GPU cache key no longer includes selection/caret state.
 - Sub-pixel glyph positioning (T35c): glyph origins keep their
   fractional offset (quantized to quarter pixels, phase-keyed in
   the atlas) instead of rounding to whole pixels, so text stems

@@ -36,6 +36,53 @@ fn tint_scene<'a>(arena: &'a mut PaintArena, color: Color) -> PaintList<'a> {
     list
 }
 
+fn selection_scene<'a>(
+    arena: &'a mut PaintArena,
+    selection: Option<(usize, usize)>,
+) -> PaintList<'a> {
+    let mut list = arena.begin_frame(1.0);
+    let mut spec = TextRunSpec::new(Point::new(20.0, 20.0), "tint me", 24.0, Color::BLACK)
+        .frame(zelo_core::Size::new(160.0, 40.0));
+    spec.selection = selection;
+    list.push_text_run(spec);
+    list
+}
+
+/// T21: selection/caret are separate rect draws, so changing them
+/// must not miss the glyph-mask cache (the mask is white glyph ink
+/// only). Skips when no adapter, like the other GPU tests.
+#[test]
+fn selection_changes_do_not_rasterize_a_new_mask() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let mut arena = PaintArena::new();
+    let render = |gpu: &mut super::GpuRenderer, arena: &mut PaintArena, selection| {
+        let list = selection_scene(arena, selection);
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    };
+    render(&mut gpu, &mut arena, None);
+    let (_, misses_plain, _) = gpu.texture_cache_stats();
+    assert!(misses_plain > 0, "the first frame rasterizes the mask");
+
+    render(&mut gpu, &mut arena, Some((0, 3)));
+    let (_, misses_range, _) = gpu.texture_cache_stats();
+    assert_eq!(
+        misses_range, misses_plain,
+        "a selection range must not re-rasterize the glyph mask"
+    );
+
+    render(&mut gpu, &mut arena, Some((3, 3)));
+    let (_, misses_caret, _) = gpu.texture_cache_stats();
+    assert_eq!(
+        misses_caret, misses_range,
+        "a caret blink must not re-rasterize the glyph mask"
+    );
+}
+
 fn wide_scene<'a>(arena: &'a mut PaintArena) -> PaintList<'a> {
     let mut list = arena.begin_frame(1.0);
     list.push_rounded_rect(

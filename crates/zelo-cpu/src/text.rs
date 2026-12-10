@@ -5,6 +5,7 @@ pub mod atlas;
 mod cache;
 mod caret;
 mod clip;
+mod decoration;
 mod ellipsis;
 mod measure;
 
@@ -17,10 +18,11 @@ mod tests_bold;
 mod tests_italic;
 #[cfg(test)]
 mod tests_subpixel;
+#[cfg(test)]
+mod tests_t21;
 
 use std::fmt;
 
-use parley::layout::AlignmentOptions;
 use parley::style::FontStyle as ParleyStyle;
 use parley::style::FontWeight as ParleyWeight;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily, LineHeight};
@@ -32,7 +34,8 @@ use zelo_core::{
 
 use crate::{DrawContext, SurfaceBuffer};
 pub use atlas::GlyphAtlas;
-use clip::{break_width, run_misses_clip};
+use clip::run_misses_clip;
+pub use decoration::DecorationRect;
 
 /// Largest logical font size shaped (physical size is this × scale).
 const MAX_FONT_SIZE: f32 = 512.0;
@@ -282,112 +285,14 @@ impl TextEngine {
         if run_misses_clip(draw, scale, ctx.clip) {
             return;
         }
-        let frame_width = (draw.frame.width * scale).max(0.0);
-        let break_width = break_width(draw.wrap, draw.frame.width);
-
-        // Ellipsis (T33c): shape unwrapped first; when it overflows the
-        // frame, shape the truncated candidate (owned locally, scoped to
-        // this call — no leak) so paint matches measure exactly.
-        let owned_candidate: Option<String>;
-        let mut layout =
-            if draw.text_overflow == Some(TextOverflow::Ellipsis) && draw.frame.width > 0.0 {
-                let full = self.build_layout(
-                    draw.text,
-                    draw.font_size,
-                    draw.weight,
-                    draw.family,
-                    draw.font_style,
-                    scale,
-                    None,
-                    draw.spans,
-                    draw.line_height,
-                    draw.letter_spacing,
-                );
-                if full.width() <= frame_width {
-                    full
-                } else {
-                    let boundaries = Self::grapheme_boundaries(draw.text);
-                    owned_candidate = Some(self.ellipsize_candidate(
-                        draw.text,
-                        draw.font_size,
-                        draw.weight,
-                        draw.family,
-                        draw.font_style,
-                        scale,
-                        frame_width,
-                        draw.spans,
-                        draw.line_height,
-                        draw.letter_spacing,
-                        &boundaries,
-                    ));
-                    self.build_layout(
-                        owned_candidate.as_deref().unwrap_or(""),
-                        draw.font_size,
-                        draw.weight,
-                        draw.family,
-                        draw.font_style,
-                        scale,
-                        Some(draw.frame.width),
-                        draw.spans,
-                        draw.line_height,
-                        draw.letter_spacing,
-                    )
-                }
-            } else {
-                self.build_layout(
-                    draw.text,
-                    draw.font_size,
-                    draw.weight,
-                    draw.family,
-                    draw.font_style,
-                    scale,
-                    break_width,
-                    draw.spans,
-                    draw.line_height,
-                    draw.letter_spacing,
-                )
-            };
-        if draw.align != TextAlign::Start {
-            // Alignment mutates the layout: copy-on-write off the shared
-            // cache entry (T35a) so the cached start-aligned layout stays.
-            std::sync::Arc::make_mut(&mut layout)
-                .align(alignment_for(draw.align), AlignmentOptions::default());
-        }
-
-        let vertical_offset = if draw.center_vertical {
-            ((draw.frame.height * scale) - layout.height()).max(0.0) * 0.5
-        } else {
-            0.0
-        };
-        // Unwrapped runs shape at intrinsic width; alignment inside the
-        // frame is applied as an origin offset (never by re-wrapping at
-        // frame width, which spilled centered button labels onto a
-        // second line outside their pill).
-        let align_offset = if draw.wrap {
-            0.0
-        } else {
-            let extra = (frame_width - layout.width()).max(0.0);
-            match draw.align {
-                TextAlign::Center => extra * 0.5,
-                TextAlign::End => extra,
-                TextAlign::Start => 0.0,
-            }
-        };
-        // No rounding (T35c): the fraction is carried into the glyph
-        // loop's quarter-pixel snap; selection/caret fill rounds its
-        // own rects from this origin.
-        let origin_x = draw.origin.x * scale + align_offset;
-        let origin_y = draw.origin.y * scale + vertical_offset;
+        // One shaping source for glyphs (this painter) and the GPU's
+        // selection rects (T21): ellipsis, alignment, and centering
+        // agree by construction.
+        let decoration::ShapedRun { layout, origin } = self.shape_for_draw(draw, scale);
+        let (origin_x, origin_y) = (origin.x, origin.y);
 
         if let Some((start, end)) = draw.selection {
-            self.fill_selection(
-                surface,
-                draw,
-                &layout,
-                (start, end),
-                Point::new(origin_x, origin_y),
-                ctx,
-            );
+            self.fill_selection(surface, draw, &layout, (start, end), origin, ctx);
         }
 
         for line in layout.lines() {

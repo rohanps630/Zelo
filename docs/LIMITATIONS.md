@@ -65,10 +65,13 @@ updated in the same change.
   group: overlapping children inside an `opacity` subtree each blend at the
   group alpha (double-blend). Avoid fading overlapping content; offscreen
   group layers are deliberately not built.
-- **GPU text masks:** selection/caret remain part of the text-mask key (a
-  caret blink re-rasterizes that run's mask); run colour is a draw-time tint
-  and does not. Selection geometry sharing needs a TextEngine
-  selection-geometry API. AccessKit text selection uses a single-run
+- **GPU text masks:** glyph masks are white ink tinted at draw time;
+  selection and caret are separate rect draws from the shared parley
+  geometry (`TextEngine::selection_rects`), so a caret blink or a
+  selection change never re-rasterizes the mask (T21). Selection rects
+  use the same single-run geometry as CPU painting; compositing the
+  translucent selection under the glyphs is per-rect, not a single
+  composited text layer. AccessKit text selection uses a single-run
   model (T24e): selections publish as character indices addressing the
   text node itself (its byte range converted at sync time), enabled text
   inputs advertise `SetTextSelection`, and requests whose positions

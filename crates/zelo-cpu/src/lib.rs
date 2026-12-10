@@ -31,7 +31,7 @@ use crate::shapes::{IconCache, draw_icon, draw_rounded_rect};
 pub use resources::{RenderBackend, RenderResources};
 pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1};
 pub use surface::{SurfaceBuffer, SurfaceError};
-pub use text::{EngineMeasure, GlyphAtlas, MeasureStyle, TextDraw, TextEngine};
+pub use text::{DecorationRect, EngineMeasure, GlyphAtlas, MeasureStyle, TextDraw, TextEngine};
 
 /// Bundled Inter font bytes (SIL OFL 1.1; see `assets/Inter-OFL.txt` in this
 /// crate), available with the `bundled-font` feature. Registering it makes
