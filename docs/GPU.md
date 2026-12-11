@@ -137,9 +137,113 @@ compose (forms, 100k-row virtual list, overlays, gradients via the
 theme), so the subset decision applies to it unchanged. A direct
 `--gpu` timing path for the reference binary remains future work.
 
-## Lifecycle (Suboptimal ordering, device loss)
+## Parity matrix (Phase 8b)
 
-Phase 8b adds the present-ordering fix, device-loss recovery policy,
-and the page/DPR/theme parity matrix on top of this decision;
-`docs/LIMITATIONS.md` is the current statement of what is and is not
-recovered until then.
+`catalog_page_dpr_theme_parity_matrix` (`crates/zelo/tests/audit_gpu.rs`,
+mod `parity`) renders **all 32 catalog pages × light/dark × DPR
+1.0/1.5/2.0** (192 combinations, 900×680 logical, Apple M4/Metal,
+release) on both backends and compares GPU offscreen readback with
+the CPU reference. It runs in CI on macOS under
+`ZELO_REQUIRE_GPU_TESTS=1` (the pre-existing "GPU integration
+regressions" step) and skips cleanly only when no adapter exists and
+the env var is unset. The existing `gpu_cpu_parity` tests keep their
+per-pixel tolerances unchanged.
+
+Documented tolerances for this matrix (the acceptance contract):
+
+- Worst **full** 32×32 block mean-luminance difference ≤ 6/255.
+  Observed worst across the 192 combinations: **5** (toggle-and-switch
+  at 1.5 DPR, both themes); a planted pipeline-swap fault produced
+  worst blocks of 12–143 and failed the matrix.
+- Strongly-differing pixels (any channel delta > 40) ≤ 0.1% at
+  integer DPRs and ≤ 1% at 1.5 DPR. Observed maxima: 0.05% at
+  1.0/2.0; 0.58% at 1.5, where nearest-sampled masks at fractional
+  offsets legitimately move glyph-edge pixels while block means stay
+  ≤5.
+- Partial blocks at the surface's right/bottom edge are excluded
+  from the block worst (they still count toward the strong-diff
+  bound): at the clipped stage corner on the surface edge the two
+  rasterisers' edge coverage diverges by a few pixels — worst
+  observed combination 444 differing pixels of 2.45M, all in the
+  last rows — which a half-area edge block would amplify past any
+  sane tolerance. This exclusion is the one deliberate blind spot:
+  a regression confined to the outermost <32 px strip could evade
+  the block metric while remaining visible in the PNGs written on
+  any other failure. Both PNGs are written to
+  `CARGO_TARGET_TMPDIR/gpu-parity` on mismatch.
+
+## Present ordering: Suboptimal (V6-13, fixed)
+
+`configure` may invalidate an acquired swapchain texture, so a
+suboptimal frame must be presented **before** the surface is
+reconfigured. `PresentPlanner` (`present_policy.rs`) records the debt
+when a suboptimal frame is acquired; the presenter presents that
+frame untouched and calls `configure` at the top of the next
+acquisition. Explicit configures (resize, size-mismatch) pay the
+debt via `note_configured`, so it is never paid twice. Policy tests
+cover every acquisition outcome — normal, Suboptimal (ordering log
+asserts present-then-configure), Outdated/Lost (reconfigure+retry,
+no frame to lose), Timeout/Occluded (skip), Validation and the
+test-only OutOfMemory input (fatal). wgpu 29 has no OutOfMemory
+acquisition variant; OOM surfaces via validation/device-lost paths,
+which classify fatal/loss respectively.
+
+## Device/surface loss recovery (V6-14)
+
+One policy (`LossRecovery`) is shared by renderer and presenter:
+first loss → one rebuild attempt; a successful GPU frame re-arms it;
+a second loss with no intervening success, or a failed rebuild,
+latches the fallback permanently. No path retries in a loop.
+
+| Mode | On loss | Post-loss state the app sees |
+|---|---|---|
+| Headless renderer | Rebuild adapter/device once, retry the same frame | Transparent on success (pixels unchanged); on rebuild failure one `Err` reaches the frame transaction (`last_error`), then frames render on the CPU fallback (`is_gpu() == false`, `loss_fallback_latched() == true`) |
+| Direct-present renderer | Drop dead device + caches, flag shared cell, render this frame on CPU | Correct CPU pixels this frame; mirror reflects the CPU frame |
+| Presenter (shared or standalone) | Rebuild surface/device once at the retained window/extent during `present` | Staging path presents this frame's CPU bytes on the rebuilt device; direct path skips the stale-device texture for one frame (previous frame stays up), renderer re-adopts via the shared generation bump next frame and direct rendering resumes |
+| Second loss / failed rebuild | Presenter: clear `PresentFailed` error (platform fatal path). Renderer: latched CPU fallback | No blank-window loop; either a working CPU frame or one clear error |
+
+Resources are recreated lazily: textures/bind groups of a dead device
+are dropped with it and re-uploaded/rebuilt on demand after
+re-adoption; the CPU mirror/fallback allocates only when a CPU frame
+actually renders. Zero-size surfaces clamp to 1×1 (presenter resize
+and renderer resize both), and a minimized/occluded surface skips
+frames via the existing Timeout/Occluded policy.
+
+**Verification status: real device loss is NOT VERIFIED.** Metal
+offers no safe in-process way to force device loss, and wgpu exposes
+no test kill switch, so no test kills a real device. What is tested:
+the policy state machine (one rebuild → latch; re-arm on success),
+sink-injected renderer rebuild + retry with pixel checks, forced
+rebuild failure with CPU-latch pixel checks, direct-mode flag +
+generation re-adoption with a simulated presenter rebuild, and
+zero-size clamp/recovery. The windowed presenter rebuild against a
+genuinely lost device (and the platform runner's reaction to its
+error) remain unverified until a human or CI host can force loss
+(e.g. GPU reset via external tooling) — recorded here rather than
+claimed.
+
+## Software-adapter CI evaluation (B4)
+
+Evaluated for Linux/Windows CI, where runners have no GPU:
+
+- **lavapipe** (Mesa CPU Vulkan, `mesa-vulkan-drivers` on Ubuntu):
+  installable without new workspace dependencies, and wgpu's Vulkan
+  backend would discover it as the only adapter. Cost is runtime:
+  software rasterisation of the full 192-combination matrix would
+  take minutes-class time at llvmpipe speeds versus ~6 s on Metal
+  for the same release run, with floating-point/tolerance risk on a
+  different rasteriser. Surface presentation stays untestable
+  headless; only offscreen parity/readback would run.
+- **WARP** (Windows software adapter): available on Windows runners
+  as a Basic Render Driver, but selecting it deterministically needs
+  adapter-selection plumbing this phase does not add (no new
+  backend/dependency is sanctioned), and its behaviour is likewise
+  unverified here.
+
+Decision: **not added to PR CI.** The macOS Metal step is the
+adapter gate; Linux/Windows skip GPU tests cleanly (documented in
+LIMITATIONS). Suggested cheap weekly/manual smoke job: Ubuntu +
+`mesa-vulkan-drivers`, run only
+`ZELO_REQUIRE_GPU_TESTS=1 cargo test -p zelo-gpu gpu_cpu_parity`
+(the small crate suite, not the page matrix) to catch gross
+software-path breakage. Revisit if that job exists and stays green.

@@ -7,6 +7,26 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- GPU usefulness & lifecycle (Phase 8, `docs/GPU.md`): a measured
+  CPU/GPU table on Apple M4/Metal (3-run medians, headless incl.
+  readback; bench in `crates/zelo/examples/gpu_bench/`) decides the
+  scope — GPU accelerates shaded full repaints (gradients ~6×,
+  shadows ~6×, large windows ~1.5×) while text shaping/masks, path
+  masks, and image decode stay CPU-owned and text-heavy/incremental
+  frames stay faster on CPU; the backend remains a startup choice
+  (`run_gpu`), never auto-switched. The page parity matrix now covers
+  all 32 catalog pages × light/dark × DPR 1.0/1.5/2.0 against the CPU
+  reference (worst full-block diff 5/6; PNGs on mismatch; macOS CI
+  step), keeping the existing `gpu_cpu_parity` tolerances. Present
+  ordering fixed (V6-13): a suboptimal frame presents before the
+  surface reconfigures for the next frame. Device loss (V6-14) gets
+  one rebuild+retry (`LossRecovery` in renderer and presenter;
+  shared-generation re-adoption in direct mode), then a latched CPU
+  fallback or a clear present error — tested via sink-injected
+  faults; a real forced windowed device loss is NOT VERIFIED.
+  Software adapters (lavapipe/WARP) were evaluated and deferred from
+  PR CI with a documented weekly smoke suggestion.
+
 - Application foundations (Phase 7): a small explicit task/lifecycle
   model (`docs/APP_LIFECYCLE.md`) — `TaskSlot`/`TaskToken` ownership
   with `Cx::after_tagged` / `WakeupSender::send_tagged` delivery,

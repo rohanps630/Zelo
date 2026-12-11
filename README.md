@@ -239,7 +239,11 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
   swapchain on the live `run_gpu` path (one shared device, GPU-side blit, RGBA/BGRA
   negotiated); its headless/offscreen mode still mirrors via readback for
   `surface()`/parity, and text/path/icon commands still rasterize on the CPU into
-  cached masks.
+  cached masks. Measured scope and lifecycle (Phase 8): gradients, shadows, and
+  large-window full repaints are faster on Metal; text-heavy and incremental
+  frames stay faster on CPU — table, parity matrix (all 32 pages × DPR × theme),
+  Suboptimal ordering, and one-rebuild device-loss recovery in
+  [docs/GPU.md](docs/GPU.md); a real forced windowed device loss is NOT VERIFIED.
 - Per-frame allocation counts (measured Phase 6 with a counting allocator in a
   scratch crate outside the workspace, which the `unsafe` deny requires): idle
   frames allocate 0; a declarative hover frame allocates ~97 small blocks

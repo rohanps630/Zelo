@@ -81,7 +81,7 @@ agent.write_png(Path::new("app.png"))?;
 | Paint emission | `crates/zelo-paint/src/emit.rs` |
 | AccessKit sync | `crates/zelo-paint/src/access.rs` |
 | CPU renderer / text | `crates/zelo-cpu/src/lib.rs`, `text.rs` (+ `text/measure.rs`, `text/caret.rs`) |
-| GPU renderer | `crates/zelo-gpu/src/{render,encode,helpers,cache,presenter,present_policy}.rs` |
+| GPU renderer | `crates/zelo-gpu/src/{render,encode,helpers,cache,presenter,present_policy,shared_gpu,device}.rs` (scope/lifecycle decisions: `docs/GPU.md`) |
 | Harness checks/seams/sweep | `crates/zelo-harness/src/{lib,driver,contrast,sweep}.rs` |
 
 ## Adding a Widget (checklist)

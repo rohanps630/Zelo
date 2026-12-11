@@ -50,6 +50,10 @@ around three goals:
   CPU-rasterized cached masks for text/paths/icons, image textures, a
   mirrored CPU readback surface behind the `RenderBackend` seam, a
   `WgpuPresenter` surface presenter, and `zelo::run_gpu` with CPU fallback.
+  Lifecycle (Phase 8, `docs/GPU.md`): suboptimal surfaces present the
+  acquired frame before reconfiguring; device loss gets one
+  rebuild+retry (`LossRecovery`), then a latched CPU fallback (renderer)
+  or a clear present error (presenter) — never automatic switching.
 - `zelo-cli` — `zelo check` (every catalog page at 320/800/1280 px × both themes ×
   1.0/1.5/2.0 DPR, plus 320px overlay probes, with optional PNG export), `zelo doctor`,
   and `zelo bench`.
