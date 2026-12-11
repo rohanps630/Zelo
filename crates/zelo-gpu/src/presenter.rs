@@ -38,6 +38,8 @@ pub struct WgpuPresenter {
     /// Direct-present hand-off to the renderer; `None` in standalone mode.
     shared: Option<Arc<SharedGpu>>,
     device_error: DeviceErrorSink,
+    /// Deferred-reconfigure ordering for suboptimal surfaces (V6-13).
+    planner: crate::present_policy::PresentPlanner,
 }
 
 impl std::fmt::Debug for WgpuPresenter {
@@ -91,6 +93,7 @@ impl WgpuPresenter {
             staging_data: Vec::new(),
             shared: None,
             device_error,
+            planner: crate::present_policy::PresentPlanner::new(),
         })
     }
 
@@ -117,27 +120,30 @@ impl WgpuPresenter {
             staging_data: Vec::new(),
             device_error: shared.device_error_sink(),
             shared: Some(shared),
+            planner: crate::present_policy::PresentPlanner::new(),
         })
     }
 
-    /// Acquires one surface frame under the present policy (T17):
-    /// suboptimal frames present after a reconfigure, outdated/lost
-    /// surfaces reconfigure and retry once, timeout/occluded skip.
+    /// Acquires one surface frame under the present policy (T17, V6-13):
+    /// a suboptimal frame is presented first and the surface is
+    /// reconfigured at the top of the *next* acquisition (configuring
+    /// may invalidate the acquired texture); outdated/lost surfaces
+    /// reconfigure and retry once, timeout/occluded skip.
     fn acquire_frame(&mut self) -> Result<Option<wgpu::SurfaceTexture>, PlatformError> {
-        use crate::present_policy::{PresentAction, SurfaceStatus, classify};
+        use crate::present_policy::{PresentAction, SurfaceStatus};
+        if self.planner.take_reconfigure() {
+            self.surface.configure(&self.device, &self.config);
+        }
         for attempt in 0..2 {
             let acquired = self.surface.get_current_texture();
             let status = SurfaceStatus::from_wgpu(&acquired);
-            match classify(status) {
-                PresentAction::Present => {
+            match self.planner.after_acquire(status) {
+                PresentAction::Present | PresentAction::PresentThenReconfigure => {
                     let frame = match acquired {
                         wgpu::CurrentSurfaceTexture::Success(frame)
                         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                         _ => return Ok(None),
                     };
-                    if status == SurfaceStatus::Suboptimal {
-                        self.surface.configure(&self.device, &self.config);
-                    }
                     return Ok(Some(frame));
                 }
                 PresentAction::ReconfigureRetry => {
@@ -188,6 +194,7 @@ impl WgpuPresenter {
             self.config.height = size.height;
             self.extent = (size.width, size.height);
             self.surface.configure(&self.device, &self.config);
+            self.planner.note_configured();
         }
         let Some(frame) = self.acquire_frame()? else {
             return Ok(());
@@ -232,6 +239,7 @@ impl Presenter for WgpuPresenter {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
+            self.planner.note_configured();
             self.extent = (width, height);
         }
         Ok(())
