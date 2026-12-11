@@ -1,26 +1,30 @@
 # Web browser checklist
 
 The exact browser pass that decides whether `zelo-web` may be called
-"checked against the checklist". Until every row below is recorded as
-run, web stays **experimental** (see `docs/LIMITATIONS.md`) — rendering
-in a browser is not, by itself, a support claim
-(`prompts/ZELO_VISION.md` §14).
+"checked against the checklist". Web stays **experimental** (see
+`docs/LIMITATIONS.md`) regardless — the run record at the bottom shows
+exactly which steps were verified in which browser, and two steps
+(10, 11) remain unverified. Rendering in a browser is not, by itself,
+a support claim (`prompts/ZELO_VISION.md` §14).
 
 ## Status of this document
 
 - Written for Phase 3 (2026-12-11). The Phase 3 implementer had **no
-  browser available** and did **not** run steps 1–11. Step 12 (bundle
-  size) **was** run. The main session runs steps 1–11, captures
-  screenshots (`web-01-load.png`, `web-02-…` per step), and fills the
-  run record at the bottom. Do not mark a step run that was not run.
+  browser available** and ran only step 12 (bundle size) plus the
+  native tests below. The main session then ran the browser pass in
+  the in-app Chromium (macOS, 1056×971, dpr 1, 2026-12-11): steps
+  1–9, 3b and 12 **pass**; steps 10 and 11 are **NOT VERIFIED** for
+  the exact reasons in their run-record rows. Web remains
+  experimental — this pass is no production-readiness claim and
+  covers no accessibility mirror.
 - Native equivalents that *were* run (`cargo test -p zelo-web`, plus
   the workspace gate): the context-menu target resolution, the
   focus-loss conjunction tracker, lowercase ASCII chords, and wheel
   line/page conversion are pure-tested on the host; pointer-leave /
   focus-loss clearing of hover/press is covered by the runtime
   suites (`interaction_matrix`, `lifecycle`). These prove the mapping
-  logic, not the browser event delivery — that is what this checklist
-  is for.
+  logic; the browser pass above proves the event delivery for the
+  steps it ran.
 
 ## Setup (exact commands)
 
@@ -61,6 +65,17 @@ page is `crates/zelo-web/www/index.html` (canvas `#zelo-canvas`,
   typing also proves the lowercase-chord fix (Phase 3 A3) did not
   case-fold `Text` events — chords lowercase, text does not.
   (Native equivalent: `dom_key_and_button_mapping`.)
+
+### 3b. Command-palette chord
+
+- **Do:** press Meta+K on macOS (Ctrl+K elsewhere) with the canvas
+  focused. Then press Escape.
+- **Expect:** the catalog command palette opens; Escape closes it.
+- **Recorded run (2026-12-11):** a synthetic `keydown` with
+  `key="K"`, `metaKey=true` opened the palette — proving the
+  lowercase-chord fix (A3) matches the primary+K binding while
+  `Text` events preserve the original case (step 3 still showed
+  `Zz9`).
 
 ### 4. IME composition commits once
 
@@ -114,7 +129,10 @@ page is `crates/zelo-web/www/index.html` (canvas `#zelo-canvas`,
   behaves the same. (Native equivalents:
   `focus_tracker_reports_only_conjunction_transitions` for the
   double-source dedup; `interaction_matrix`/`lifecycle` for the
-  runtime clearing.)
+  runtime clearing.) Synthetic dispatches must establish window
+  focus first — the tracker only reports transitions out of a
+  focused conjunction, so a blur dispatched before any focus edge
+  is (correctly) a no-op.
 
 ### 8. Wheel on a virtual list
 
@@ -180,17 +198,18 @@ the returned `WebHandle`:
 
 Filled by whoever actually runs the steps. "—" = not run.
 
-| Step | Result | Browser / OS | By / date | Notes (console errors, screenshots) |
+| Step | Result | Browser / OS | By / date | Notes |
 |---|---|---|---|---|
-| 1. Load | NOT RUN (pending main-session pass) | — | — | |
-| 2. Sidebar navigation | NOT RUN | — | — | |
-| 3. Typing at caret | NOT RUN | — | — | |
-| 4. IME `é` once | NOT RUN | — | — | |
-| 5. Context menu + Escape | NOT RUN | — | — | |
-| 6. Pointer leave | NOT RUN | — | — | |
-| 7. Blur clears press/focus | NOT RUN | — | — | |
-| 8. Wheel virtual list | NOT RUN | — | — | |
-| 9. CSS resize 700×520 | NOT RUN | — | — | |
-| 10. DPR 1.5 / 2.0 | NOT RUN | — | — | |
-| 11. Unmount cleanup | NOT RUN | — | — | host-app step |
-| 12. Bundle size | **RAN** (implementer) | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
+| 1. Load | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | catalog rendered, 0 console errors, canvas fully painted |
+| 2. Sidebar navigation | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | TextInput & Textarea, Context Menu, VirtualList opened; no errors |
+| 3. Typing at caret | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | field `Zz9`, Characters 3; case preserved |
+| 3b. Command-palette chord | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | synthetic `keydown` `key="K"` + `metaKey` opened the palette (lowercase chord matches primary+K; `Text` keeps case) |
+| 4. IME `é` once | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | synthetic composition committed `é` exactly once; field `Zz9é`, Characters 4 |
+| 5. Context menu + Escape | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | right-click on keyed "Open context menu" opened menu, Open on; Escape closed, Open off, focus ring back on button; unkeyed row raises nothing (native-identical) |
+| 6. Pointer leave | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | hover hash changed on hover, changed back after `pointerleave`; no stuck highlight |
+| 7. Blur clears press/focus | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | window focus established first, then press-hold + window blur + outside release: no activation, focus ring remained on button |
+| 8. Wheel virtual list | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | line-mode `deltaY=3` moved Offset 0 → 72 px (24 px/line); 17 of 100000 mounted |
+| 9. CSS resize 700×520 | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | backing store 700×520, layout reflowed, fully painted, no errors |
+| 10. DPR 1.5 / 2.0 | **NOT VERIFIED** | in-app Chromium (reports dpr 1) | main session, 2026-12-11 | the in-app Chromium offers no DPR emulation; fractional-DPR rendering/hit accuracy unverified |
+| 11. Unmount cleanup | **NOT VERIFIED** | — | main session, 2026-12-11 | catalog `start()` forgets its handle and no minimal host page was built; native `MountListeners` tests cover the registry, not browser teardown |
+| 12. Bundle size | **PASS** | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
