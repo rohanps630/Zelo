@@ -5,7 +5,7 @@
 use zelo_core::{Node, SemanticRole, TextAlign};
 use zelo_kit::{
     InteractionState, PlannedNode, SortOrder, TableColumn, TableState, Theme, select, select_auto,
-    table, table_auto,
+    switch_auto, table, table_auto, toggle_auto,
 };
 
 fn walk(plan: &PlannedNode, out: &mut Vec<Node>) {
@@ -139,6 +139,39 @@ fn styled_table_emits_table_cell_and_columnheader_roles() {
         Some("Sorted descending"),
         "descending sort must be announced on the header"
     );
+}
+
+#[test]
+fn disabled_toggle_and_switch_paint_no_interaction_fills() {
+    // G10: hover/active fills used to follow `on` only, pairing the
+    // muted disabled label with accent fills (contrast ratio ~1.1,
+    // caught by the harness invariants in the reference app).
+    let theme = Theme::dark();
+    for on in [true, false] {
+        let all = nodes(toggle_auto(&theme, "Mode", on, false));
+        let pill = find_node!(
+            all,
+            |node: &&Node| node.label.as_deref() == Some("Mode"),
+            "toggle pill"
+        );
+        let styles = pill.interaction_styles.as_deref();
+        assert!(
+            styles.is_some_and(|s| s.hover_bg == pill.bg_color && s.active_bg == pill.bg_color),
+            "disabled toggle (on={on}) must not change fill on hover/press"
+        );
+
+        let all = nodes(switch_auto(&theme, "Mode", on, 1.0, false));
+        let track = find_node!(
+            all,
+            |node: &&Node| node.label.as_deref() == Some("Mode"),
+            "switch track"
+        );
+        let styles = track.interaction_styles.as_deref();
+        assert!(
+            styles.is_some_and(|s| s.hover_bg == track.bg_color && s.active_bg == track.bg_color),
+            "disabled switch (on={on}) must not change fill on hover/press"
+        );
+    }
 }
 
 #[test]
