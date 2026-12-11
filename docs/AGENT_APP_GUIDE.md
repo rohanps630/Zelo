@@ -25,6 +25,17 @@ zelo = { path = "../zelo/crates/zelo", default-features = false, features = ["ha
 # zelo = { version = "0.10.0", default-features = false, features = ["harness"] }
 ```
 
+Both shapes are valid; pick by what the crate is. The two-line form
+above keeps the harness bridge (and its PNG/arboard-adjacent stack)
+out of release binaries — use it for a shipped app whose tests drive
+the runtime headlessly. A single dependency with the feature on,
+`zelo = { path = "../zelo/crates/zelo", features = ["harness"] }`, is
+the simpler skeleton for a binary or test-harness crate that *is* the
+verification driver (it is what the Phase 10 build-off scratch app
+used): one line, `zelo::harness` always available, at the cost of
+linking the harness into that binary. Do not enable `catalog` the
+same way unless you actually want the 32-page demo app linked.
+
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce
 
 State lives in plain fields; `view()` builds the tree from state + `Theme`.
@@ -132,6 +143,15 @@ topmost dialog/menu scope — no per-widget key code. Held keys repeat as
 `AppEvent::KeyRepeat` (activation never fires on repeats; editing and
 traversal treat repeats like presses via `Cx::edit_text`).
 
+Combobox precision (Phase 10 build-off): opening the panel is not
+enough for arrow navigation — arrows act on the roving `MenuItem`
+rows **once focus is inside the panel** (a row holds the roving stop),
+not while focus sits on the trigger alone. Journey scripts must
+therefore open the panel *and* move focus into it (click/Tab into a
+row, per the runtime's roving stop) before pressing arrows;
+`docs/COMPONENT_CONTRACTS.md` §Select/combobox states the same
+contract.
+
 ## 3. The visual self-review loop (5 lines)
 
 After any layout/paint/widget change, audit every viewport, assert clean,
@@ -153,6 +173,13 @@ for report in &reports {
 }
 ```
 
+Rustdoc note: `zelo::harness` is a re-export of the separate
+`zelo-harness` crate, so the `Agent` page does **not** appear in a
+`cargo doc -p zelo` tree alone. Build the harness docs explicitly —
+`cargo doc -p zelo-harness` (or `cargo doc --workspace`) — and read
+`Agent`/`ViewportSpec`/`check_invariants` there; the facade docs
+cover `App`/`Cx`/widgets/prelude.
+
 That writes `notes-home-desktop.png/.json` and `notes-home-compact.png/.json`
 (1100×740 and 360×640, both @2.0). Each JSON sidecar carries the violations
 plus the full semantic tree (roles, labels, bounds) — read it when a
@@ -162,10 +189,25 @@ width. Fix, re-run, re-view until clean *and* boring.
 
 Loop notes:
 
+- **Pump frames first.** `Agent::new` mounts the runtime but the
+  arena is not laid out until frames run, so `check_invariants()`
+  (and label lookups) are meaningless on a fresh agent. Step 0 of
+  every journey is `agent.frame()` — or `agent.wait_until_quiescent(n)`
+  / `agent.settle(...)` where available — then assert/audit, then
+  interact and re-pump after each state-changing step.
 - Looping animation never goes quiescent: `agent.set_paused(true)` first.
 - Script interactions on the same agent (`click_label`, `type_text`, ...)
   and audit the *resulting* state — error/empty states break layout first.
   `agent.check_invariants()` gives the same violations without files.
+- **`click_label` needs an unambiguous label.** When a label row and
+  its control (or two same-label controls) share a name,
+  `click_label` fails as ambiguous by design. In verification
+  scripts, target by identity instead: give the control `.key(..)`
+  and drive it through key-based routing/focus
+  (`cx.focused_key()` patterns in the app under test), or use
+  `click_label_nth(label, n)` / role-aware targeting when exactly
+  one visible row carries the label you mean. Do not script
+  journeys that depend on label-clicking an ambiguous label.
 - Custom sweeps: pass your own `&[ViewportSpec::new("tablet", Size::new(768.0, 1024.0), 2.0)]`.
 
 ## 4. Background work with ownership: slots, tokens, cancellation
@@ -265,13 +307,36 @@ Per-pattern pointers (full contracts: `docs/COMPONENT_CONTRACTS.md`):
   in the reducer) when focus walks rows. Column set follows
   `cx.viewport` (Kind drops below 560px). Arena size stays
   viewport-bound: the journey asserts it.
+- **VirtualList minimal shape**: `VirtualList` owns the range and
+  the clamping; the app mounts only the visible rows inside a
+  clipped viewport and offsets them by the lead:
+
+  ```rust
+  let mut list = VirtualList::new(total_rows, ROW_H);
+  list.set_viewport_height(viewport_h);
+  let range = list.visible_range();
+  let lead = list.lead_offset();
+  let rows: Vec<El> = range.map(|i| row_for(&records[i]).key(i)).collect();
+  col().h(viewport_h).overflow(Overflow::Hidden)
+      .child(col().scroll_offset(lead).children(rows))
+  ```
+
+  Wheel/keys update state with `list.scroll_by(..)` /
+  `scroll_to_offset(..)` / `scroll_to_index(..)`; the trailing
+  extent is `list.total_height()` — no trailing spacer element is
+  mounted (the catalog's 100k-row page uses exactly this shape).
 - **Confirm dialog with focus return**: dialog content in the view
   plan (`dialog(...)`, Dialog role traps Tab, Escape arrives as
-  `AppEvent::Dismiss`). Record nothing — restore by label/key on
-  every close path (Escape, Cancel, Confirm all call the same
-  `close_confirm` that refocuses the trigger). Keep the trigger
-  enabled after confirm (selection moves to the successor record)
-  or focus has nowhere allowed to land.
+  `AppEvent::Dismiss`). On every close path (Escape, Cancel,
+  Confirm — one shared `close_confirm`) restore focus to the
+  trigger it was opened from: locate the trigger's `NodeId` by
+  scanning the public `cx.arena` for the visible, focusable,
+  enabled node carrying the key you recorded at open time, then
+  call `cx.focus_node(Some(id))` — the exact recipe the reference
+  app's `focus_label` helper (`state.rs`) uses. (`focus_node` also
+  dirties the previous holder `PAINT`, so the old ring clears.)
+  Keep the trigger enabled after confirm (selection moves to the
+  successor record) or focus has nowhere allowed to land.
 - **Command palette** (`screens.rs::palette_view`): `init` binds
   `KeyChord::primary(Key::Character('k'))`; opening sets a
   pending-focus flag retried at the top of `on_event`/`on_tick`

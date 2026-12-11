@@ -286,7 +286,8 @@ and [docs/1.0-READINESS.md](docs/1.0-READINESS.md) for the frozen
 surface, structured error codes ([docs/ERRORS.md](docs/ERRORS.md)),
 component manifest ([docs/MANIFEST.md](docs/MANIFEST.md)), and the
 cells that remain NOT VERIFIED (human AT, native IME, real device
-loss, native Windows/Linux, agent build-off).
+loss, native Windows/Linux). The zero-source agent build-off
+passed — see [docs/BUILD-OFF.md](docs/BUILD-OFF.md).
 
 ## License
 

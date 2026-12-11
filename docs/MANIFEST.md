@@ -78,16 +78,20 @@ uniqueness (36 families, 79 constructor names) and page coverage.
 ## Harness / runtime side
 
 The manifest describes the static surface. The live runtime
-counterpart is the harness semantic dump (`dump_semantic_json` via
-`Agent`), which states what a mounted app actually emits right now;
-`zelo inspect a11y` prints that summary (Phase 10). Agents verify
-with the pair: manifest for the contract, semantic dump for the
-instance.
+counterpart is the harness semantic dump: the free function
+`zelo_harness::dump_semantic_json(&arena)` (it is **not** an `Agent`
+method — reach it from an agent via `agent.arena()`, or with the
+facade's re-export `zelo::harness::dump_semantic_json(agent.arena())`
+when the `harness` feature is on). It states what a mounted app
+actually emits right now; `zelo inspect a11y` prints that summary
+from the CLI (Phase 10). Agents verify with the pair: manifest for
+the contract, semantic dump for the instance.
 
 ## Agent build-off
 
 Acceptance for Phase 10 includes a fresh agent building a small app
-from README/GUIDE/manifest/rustdoc with zero source reads. The exact
-prompt and checklist live in `docs/1.0-READINESS.md`; the run itself
-is **NOT VERIFIED** in this worktree (no separate agent was spawned)
-and is left for the main session — it is not claimed here.
+from README/GUIDE/manifest/rustdoc with zero source reads. The
+prompt and checklist live in `docs/1.0-READINESS.md`; the run
+**PASSED** (fresh agent, zero source reads, app compiled and its
+headless journey passed) — evidence and the doc gaps it found (and
+this close-out fixed) are recorded in `docs/BUILD-OFF.md`.
