@@ -363,7 +363,16 @@ mod tests {
         assert_eq!(map_key("Escape"), Some(Key::Escape));
         assert_eq!(map_key("ArrowDown"), Some(Key::ArrowDown));
         assert_eq!(map_key("a"), Some(Key::Character('a')));
-        assert_eq!(map_key("Z"), Some(Key::Character('Z')));
+        assert_eq!(
+            map_key("Z"),
+            Some(Key::Character('z')),
+            "ASCII chords lowercase like native (text keeps the original key)"
+        );
+        assert_eq!(
+            map_key("É"),
+            Some(Key::Character('É')),
+            "non-ASCII characters keep their case"
+        );
         assert_eq!(map_key("F1"), Some(Key::Function(1)));
         assert_eq!(map_key("F24"), Some(Key::Function(24)));
         assert_eq!(

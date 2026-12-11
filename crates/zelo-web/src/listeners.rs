@@ -132,7 +132,12 @@ pub(crate) fn map_key(key: &str) -> Option<Key> {
             if chars.next().is_some() {
                 return None;
             }
-            Key::Character(first)
+            // ASCII letters normalize to lowercase, matching the native
+            // adapter: Shift+'s' arrives as "S" and must equal
+            // Character('s') + SHIFT for chords to match. Non-ASCII
+            // characters keep their case. Text input is unaffected —
+            // the keydown handler sends the original key as `Text`.
+            Key::Character(first.to_ascii_lowercase())
         }
     })
 }
