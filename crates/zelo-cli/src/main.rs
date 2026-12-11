@@ -2,12 +2,10 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
-use zelo::kit::{El, Theme, VirtualList, col, text};
 use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, check_invariants};
 
