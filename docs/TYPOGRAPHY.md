@@ -114,6 +114,73 @@ honestly (it would show `.notdef` boxes), the catalog Text page
 gains no non-Latin row in this phase; the script tests above are
 the specimen. A future bundled script face would revisit that.
 
+## Real bold/italic faces (Phase 5b)
+
+Bundled builds now register three Inter sans faces together
+(`register_sans_font_datas` in `zelo-cpu`): the full Regular already
+shipped, plus subset Bold and Italic faces, so parley resolves real
+faces per weight/style and synthesis (`embolden`/skew) is only the
+fallback for static or out-of-subset glyphs. The monospace generic
+(Plex Mono) stays Regular-only; synthetic bold still applies there.
+
+**Provenance and license.** Source faces are from the official
+Inter 3.19 release zip
+(`https://github.com/rsms/inter/releases/download/v3.19/Inter-3.19.zip`,
+SHA-256 `150ab6230d1762a57bebf35dfc04d606ff91598a31d785f7f100356ecdcc0032`):
+`Inter Desktop/Inter-Bold.otf` (271,436 B,
+`1e9dfd6a…943fc1`) and `Inter Desktop/Inter-Italic.otf` (271,400 B,
+`45ecfe6c…174ecaf7`), the same release generation as the bundled
+Regular (v3.019). SIL OFL 1.1 — the existing
+`crates/zelo-cpu/assets/Inter-OFL.txt` covers all three faces.
+
+**Subset.** Full faces would not fit the web budget (standalone gz
+151,704 + 151,800 = 303,504 B against 208,528 B of headroom), so
+they are subset with fontTools 4.69.1 (`pyftsubset`,
+`--layout-features='kern,liga,onum,pnum,tnum,frac,supers,subs'`,
+`--name-IDs='*' --notdef-glyph --desubroutinize`) to:
+
+`U+0000-00FF, U+0100-017F, U+0180-024F, U+1E00-1E9F, U+2000-206F,
+U+2070-209F, U+20A0-20BF, U+2100-214F, U+2190-21FF, U+2200-22FF,
+U+2300-23FF, U+2460-24FF, U+2500-257F, U+25A0-25FF, U+2600-266F,
+U+2713, U+2714` (1,033 glyphs each).
+
+| face | raw B | standalone gz B | SHA-256 |
+| --- | ---: | ---: | --- |
+| `Inter-Bold.otf` (subset) | 144,328 | 57,557 | `ed392e34…ca85a` |
+| `Inter-Italic.otf` (subset) | 154,416 | 58,921 | `b88703fe…48600f` |
+
+Glyphs outside those ranges (Greek, Cyrillic, CJK, …) in a bold or
+italic run fall back to the Regular face with synthesis in bundled
+builds — the subset boundary is the documented coverage limit, and
+the Regular face still covers its full range upright. There is no
+BoldItalic face: a bold+italic run gets one real axis and
+synthesizes the other (measured/painted by
+`bold_italic_combination_measures_and_paints`).
+
+**Web bundle.** Before: raw 3,428,160 B / gz 1,364,336 B. After:
+raw 3,714,737 B / gz **1,482,730 B** (budget 1,572,864 B; headroom
+90,134 B) via `./scripts/build_web.sh`.
+
+**Goldens (deliberate, named cause: real bold/italic faces).** The
+golden suite was run without `ZELO_UPDATE_GOLDEN` first (failed on
+text-localized block diffs, worst 9 vs tolerance 2), then updated
+once, then passed without the env var. Catalog checksums:
+
+| file | before | after |
+| --- | --- | --- |
+| `catalog-1.0x.txt` | `6cf167ae0f8a5532` | `377b34fa16065d94` |
+| `catalog-1.5x.txt` | `718ee79c8efc4d9c` | `f17629e19c4e42fa` |
+| `catalog-2.0x.txt` | `2f79b074caefaa43` | `05410b58d7101331` |
+
+All 66 lines of `catalog-pages.txt` changed (every page carries
+bold text); no surface dimensions changed. Regular-weight text is
+pixel-identical to before — only bold/italic runs re-rendered.
+
+**Proof.** `tests_faces.rs`: bold advances strictly wider than
+regular with `synthesis.embolden() == false`; italic runs report
+zero synthetic skew and paint slanted ink; a Regular-only engine
+still reports embolden+skew synthesis with unchanged advances.
+
 ## Shaping cache bounds (measured)
 
 - Layout cache (`text/cache.rs`): 4,096 entries and 8 MiB of key

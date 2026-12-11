@@ -19,11 +19,13 @@ updated in the same change.
 
 ## Capability limits
 
-- **Text:** bundled-font builds ship Regular-only faces (Inter + Plex Mono), so
-  weights beyond Regular use a real bold face when the platform provides
-  one and synthetic embolden (integer mask dilation, T33e) on static
-  faces otherwise; synthesized weight never changes advances or line
-  breaks.
+- **Text:** bundled-font builds ship Inter Regular (full) plus
+  Latin-subset real Bold/Italic faces (Phase 5b; subset ranges and
+  fallback in [TYPOGRAPHY.md](TYPOGRAPHY.md)) and Plex Mono Regular.
+  Bold/italic glyphs outside the subset ranges, and monospace bold,
+  use synthetic embolden (integer mask dilation, T33e) on static
+  faces; synthesized weight never changes advances or line breaks.
+  There is no bundled BoldItalic face (one axis synthesizes).
   No colour emoji or bitmap glyphs (`sbix`/`CBDT`/`COLR`
   draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic/Thai or emoji
   fonts are bundled — in bundled-font (harness/catalog/web) builds those
@@ -39,9 +41,8 @@ updated in the same change.
   settings. Per-node line height, letter spacing, single-line ellipsis
   (`text_overflow`), and italic (`font_style`, T33d) are supported in
   measure and paint: italic uses a real italic face when the font
-  database has one (native builds) and a synthetic oblique skew
-  otherwise (bundled-font builds ship Regular-only faces — synthesizing
-  was chosen over bundling italic binary assets).
+  database has one (native builds, and bundled builds for glyphs in
+  the subset ranges) and a synthetic oblique skew otherwise.
 - **Sub-pixel text:** glyph advances are placed at quarter-pixel
   phases at 1.0 DPR (integer redistributed coverage, deterministic
   across OSes). At fractional DPRs glyphs are integer-placed, because

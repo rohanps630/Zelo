@@ -7,6 +7,19 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Typography & international text (Phase 5): fractional-DPR text
+  placement decided with measurements (quarter-pixel remains 1.0-DPR
+  only; integer placement at fractional DPR is pinned by test — see
+  `docs/TYPOGRAPHY.md`). Bundled builds now shape real Inter Bold
+  and Italic faces (Latin-subset OTFs from the Inter 3.19 release,
+  SIL OFL; monospace stays Regular-only) instead of synthesizing
+  bold/italic for in-subset glyphs; pixel goldens regenerated for
+  that named cause. RTL hit-testing now maps cluster sides by
+  direction (clicks on the left half of an RTL glyph land after it,
+  not before). Script/bidi/emoji shaping, selection geometry,
+  1 MiB/undo/IME-preedit stress, and shaping-cache bound tests
+  added; `docs/TYPOGRAPHY_CHECKLIST.md` marks every native
+  IME/dead-key row NOT VERIFIED.
 - Accessibility contract (Phase 4): the semantic JSON
   (`dump_semantic_json`) now carries checked, numeric
   value/min/max, expanded, disabled, invalid, required,
