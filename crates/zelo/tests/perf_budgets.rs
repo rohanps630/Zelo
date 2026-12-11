@@ -99,11 +99,11 @@ fn idle_frames_skip_rendering_and_dirty_nothing() -> Result<(), Box<dyn std::err
         "an idle frame leaves every node clean"
     );
     println!("idle_frame_us={:.3}", per_frame.as_secs_f64() * 1.0e6);
-    // Debug runners get 20x headroom (same split as neighboring budgets).
+    // Release limit is ~4x the measured 0.75 µs idle frame.
     let idle_limit = if cfg!(debug_assertions) {
         Duration::from_micros(8_000)
     } else {
-        Duration::from_micros(400)
+        Duration::from_micros(3)
     };
     assert!(per_frame <= idle_limit, "an idle frame took {per_frame:?}");
     Ok(())
@@ -151,8 +151,7 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
         "a hover repaints {:.1}% of the viewport",
         fraction * 100.0
     );
-    // The CPU clips to the dirty bounding box, so the bounding area (not just
-    // the coalesced sum) must stay hover-sized too.
+    // The dirty bounding area (not just the coalesced sum) must stay hover-sized.
     let viewport = runtime.viewport();
     let bounds = runtime.last_dirty().bounding_rect();
     let bounding_fraction = (bounds.width * bounds.height) / (viewport.width * viewport.height);
@@ -168,10 +167,7 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
     assert_eq!(stats.reused, settle.reused, "a hover reconciles nothing");
     assert_eq!(stats.removed, 0, "a hover unmounts no node");
     assert!(stats.reused > 50, "the whole tree is reused: {stats:?}");
-    // The Primary chip is declarative (`button_auto`): its plan does not
-    // change on hover, so reconcile dirties nothing and the runtime's
-    // interaction-paint mark produces the single repaint region below.
-    // (A stateful chip would dirty exactly its own node here.)
+    // The Primary chip is declarative (`button_auto`): no plan change on hover.
     assert!(stats.dirty <= 1, "at most the hovered node changed");
     assert_eq!(regions, 1, "a hover repaints one region");
 
@@ -222,7 +218,7 @@ fn a_hover_frame_meets_the_interactive_budget() -> Result<(), Box<dyn std::error
     let limit = if cfg!(debug_assertions) {
         Duration::from_millis(60)
     } else {
-        Duration::from_millis(3)
+        Duration::from_micros(100)
     };
     assert!(
         per_frame <= limit,
@@ -267,7 +263,7 @@ fn a_four_thousand_node_rebuild_reuses_every_node() {
     let limit = if cfg!(debug_assertions) {
         Duration::from_millis(250)
     } else {
-        Duration::from_millis(30)
+        Duration::from_millis(12)
     };
     assert!(
         rebuild <= limit,
@@ -315,7 +311,7 @@ fn scrolling_a_hundred_thousand_rows_stays_viewport_bounded()
     let limit = if cfg!(debug_assertions) {
         Duration::from_millis(250)
     } else {
-        Duration::from_millis(6)
+        Duration::from_millis(5)
     };
     assert!(
         mean <= limit,
@@ -498,8 +494,12 @@ fn hover_transitions_skip_rebuilds_at_every_scale() -> Result<(), Box<dyn std::e
         );
         let budget = if cfg!(debug_assertions) {
             Duration::from_millis(50)
+        } else if count <= 1_000 {
+            Duration::from_millis(1)
+        } else if count <= 4_000 {
+            Duration::from_millis(2)
         } else {
-            Duration::from_micros(16_600)
+            Duration::from_millis(3)
         };
         assert!(
             per_frame <= budget,
