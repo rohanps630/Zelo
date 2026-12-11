@@ -7,6 +7,19 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Web platform parity (Phase 3): `zelo-web` now dispatches
+  `AppEvent::ContextMenu` on right-click (keyed interactive target
+  under the pointer, as on native), clears hover/press on
+  `pointerleave` and on canvas/window focus loss
+  (`AppEvent::FocusChanged`, deduped across the two sources so the
+  window handlers act only as a backstop), lowercases ASCII
+  character chords like native (text events keep the original
+  key's case), and matches the native fixed 24px wheel line plus
+  page-mode wheel deltas. `scripts/build_web.sh` enforces a
+  1.5 MiB gzipped-bundle budget (measured 1.29 MiB gz on
+  2026-12-11), and `docs/WEB_CHECKLIST.md` records the browser
+  checklist with an honest run record. Web remains experimental
+  and has no DOM/AccessKit mirror.
 - `AppEvent::AccessClick` is deprecated: it is never emitted (AccessKit
   clicks arrive as `AppEvent::Activate`, or route to `on_action` via a
   node's `.action(..)`). The variant is kept for source compatibility.
