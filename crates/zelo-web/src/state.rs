@@ -39,13 +39,9 @@ pub(crate) struct WebState<A: App> {
     pub(super) access_mirror: Option<crate::access::AccessMirror>,
 }
 
-/// Tracks the canvas element's focus and the window's focus as two
-/// independent DOM facts. The runtime hears `FocusChanged` only when
-/// their conjunction changes, so the window handlers work as an
-/// idempotent backstop for the canvas handlers: a window blur/focus
-/// cycle while the canvas is unfocused reports nothing (no spurious
-/// re-activation), and duplicate edges from both sources collapse to
-/// one event.
+/// Canvas + window focus as two DOM facts; the runtime hears
+/// `FocusChanged` only on conjunction changes (window handlers are an
+/// idempotent backstop; duplicate edges collapse to one event).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FocusTracker {
     canvas_focused: bool,
@@ -53,12 +49,8 @@ pub(super) struct FocusTracker {
 }
 
 impl FocusTracker {
-    /// At mount the canvas is unfocused. The window counts as focused:
-    /// its initial `focus` event may already have fired before the
-    /// listener attached (and will not fire again), while a
-    /// background-tab load still behaves — the first real window
-    /// `focus` changes nothing (canvas unfocused), and a later canvas
-    /// focus reports `true` as usual.
+    /// At mount the canvas is unfocused; the window counts as focused
+    /// (its initial `focus` may have fired before listeners attached).
     pub(super) fn new() -> Self {
         Self {
             canvas_focused: false,
@@ -98,9 +90,7 @@ fn settle(before: bool, after: bool) -> Option<bool> {
     (after != before).then_some(after)
 }
 
-/// One focus-edge listener: folds the edge into the mount's
-/// [`FocusTracker`] and dispatches `FocusChanged` only on a real
-/// transition (which clears hover/press state in the runtime).
+/// One focus-edge listener into the mount's [`FocusTracker`].
 fn focus_listener<A: App>(
     state: Rc<RefCell<WebState<A>>>,
     window_side: bool,
@@ -124,9 +114,7 @@ fn focus_listener<A: App>(
     }) as Box<dyn FnMut(Event)>)
 }
 
-/// Registers the canvas `focus`/`blur` handlers plus the window
-/// `blur`/`focus` backstop (all through the mount's listener registry,
-/// so unmount removes them).
+/// Registers canvas `focus`/`blur` plus the window backstop.
 pub(super) fn register_focus_bridge<A: App>(
     state: &Rc<RefCell<WebState<A>>>,
     canvas: &HtmlCanvasElement,
@@ -149,14 +137,36 @@ pub(super) fn register_focus_bridge<A: App>(
     }
 }
 
-/// Forwards one mirror activation into the runtime (Phase 4b).
-/// Click synthesises a primary press/release at the node's centre
-/// through the pointer path; Focus tabs the runtime ring to the
-/// node (bounded by `focus_budget`). AccessKit action types are not
-/// reachable from `zelo-web` without a new dependency, so these two
-/// synthesised paths are the exact forwarded scope; every other
-/// advertised action (Increment/Decrement/Expand/Collapse/
-/// SetTextSelection) is not forwarded on web in this phase.
+/// Click activation events: move/press/release at the node's centre.
+#[must_use]
+pub(crate) fn click_events(node: &crate::access::MirrorNode) -> Vec<AppEvent> {
+    vec![
+        AppEvent::PointerMoved(node.center),
+        AppEvent::PointerDown {
+            button: zelo_core::PointerButton::Primary,
+            position: node.center,
+        },
+        AppEvent::PointerUp {
+            button: zelo_core::PointerButton::Primary,
+            position: node.center,
+        },
+    ]
+}
+
+/// Focus-forwarding tab budget: one ring cycle plus slack.
+#[must_use]
+pub(crate) fn focus_budget(arena: &Arena) -> usize {
+    arena
+        .iter()
+        .filter(|(_, node)| node.visible && node.focusable && !node.disabled)
+        .count()
+        .saturating_add(2)
+}
+
+/// Forwards one mirror activation (Phase 4b): Click synthesises a
+/// press/release at the centre; Focus tabs the ring to the node.
+/// AccessKit types are unreachable here without a new dependency,
+/// so these are the exact forwarded scope (see ACCESSIBILITY.md).
 fn activate_mirror<A: App>(state: &mut WebState<A>, raw: u64, click: bool) {
     let Some(node) = state
         .access_mirror
@@ -169,14 +179,14 @@ fn activate_mirror<A: App>(state: &mut WebState<A>, raw: u64, click: bool) {
         if !node.supports_click {
             return;
         }
-        for event in crate::access::click_events(&node) {
+        for event in click_events(&node) {
             state.runtime.handle_app_event(event);
         }
     } else {
         if !node.supports_focus {
             return;
         }
-        let budget = crate::access::focus_budget(state.runtime.arena());
+        let budget = focus_budget(state.runtime.arena());
         for _ in 0..budget {
             if state
                 .runtime
@@ -193,11 +203,8 @@ fn activate_mirror<A: App>(state: &mut WebState<A>, raw: u64, click: bool) {
     }
 }
 
-/// Registers the mirror's delegated `click`/`focusin` listeners on
-/// the container (through the mount registry, so unmount removes
-/// them). Both edges first refocus the canvas — before borrowing
-/// the shared state, since `focus()` may dispatch synchronously —
-/// so keyboard/IME stay on the canvas after AT activation.
+/// Delegated mirror `click`/`focusin` listeners; both edges first
+/// refocus the canvas (before borrowing state) for keyboard/IME.
 pub(super) fn register_mirror_bridge<A: App>(
     state: &Rc<RefCell<WebState<A>>>,
     container: &web_sys::Element,
@@ -450,6 +457,84 @@ mod tests {
         assert_eq!(focus.window_focus(false), None);
         assert_eq!(focus.window_focus(true), None);
         assert!(!focus.reported());
+    }
+
+    #[test]
+    fn mirror_prunes_bare_wrappers_and_keeps_semantics() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::access::mirror_nodes;
+        use zelo_core::Node;
+
+        fn ins(arena: &mut Arena, node: Node) -> Result<NodeId, Box<dyn std::error::Error>> {
+            Ok(arena.insert(node)?)
+        }
+        let labelled = |role: SemanticRole, label: &str| Node {
+            role,
+            label: Some(label.to_owned()),
+            ..Node::default()
+        };
+        let mut arena = Arena::new();
+        let root = ins(&mut arena, Node::default())?;
+        let group = ins(&mut arena, labelled(SemanticRole::Group, "Controls"))?;
+        let wrapper = ins(&mut arena, Node::default())?;
+        let button = ins(
+            &mut arena,
+            Node {
+                role: SemanticRole::Button,
+                focusable: true,
+                label: Some("Save".to_owned()),
+                ..Node::default()
+            },
+        )?;
+        arena.append_child(wrapper, button)?;
+        arena.append_child(group, wrapper)?;
+        let panel = ins(&mut arena, labelled(SemanticRole::Container, "Panel"))?;
+        let inside = ins(
+            &mut arena,
+            Node {
+                role: SemanticRole::Text,
+                text: Some("Inside".to_owned()),
+                ..Node::default()
+            },
+        )?;
+        arena.append_child(panel, inside)?;
+        let table = ins(&mut arena, labelled(SemanticRole::Table, "Data"))?;
+        let row = ins(&mut arena, labelled(SemanticRole::TableRow, "alpha.rs"))?;
+        let cell = ins(&mut arena, labelled(SemanticRole::Cell, "a.txt"))?;
+        arena.append_child(row, cell)?;
+        arena.append_child(table, row)?;
+        for child in [group, panel, table] {
+            arena.append_child(root, child)?;
+        }
+
+        let nodes = mirror_nodes(&arena, root);
+        let by_id = |id: NodeId| nodes.iter().find(|node| node.id == id.raw());
+        assert!(by_id(wrapper).is_none(), "bare col wrapper pruned");
+        assert!(by_id(root).is_none(), "bare root container pruned");
+        assert_eq!(
+            by_id(group).map(|node| node.parent),
+            Some(None),
+            "group kept, root pruned"
+        );
+        assert_eq!(
+            by_id(button).map(|node| node.parent),
+            Some(Some(group.raw())),
+            "button reparents to the kept group and stays reachable"
+        );
+        assert!(by_id(panel).is_some(), "named container kept");
+        let inside_node = by_id(inside).ok_or("inside text node missing")?;
+        assert_eq!(
+            inside_node.aria_role, None,
+            "plain text has no role attribute"
+        );
+        assert_eq!(inside_node.text.as_deref(), Some("Inside"));
+        assert_eq!(
+            by_id(table).map(|node| node.parent),
+            Some(None),
+            "table kept"
+        );
+        assert_eq!(by_id(row).map(|node| node.parent), Some(Some(table.raw())));
+        assert_eq!(by_id(cell).map(|node| node.parent), Some(Some(row.raw())));
+        Ok(())
     }
 
     #[test]

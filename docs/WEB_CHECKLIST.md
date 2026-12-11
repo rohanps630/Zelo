@@ -204,17 +204,22 @@ the returned `WebHandle`:
   Open the Checkbox & Radio page and repeat for `aria-label="Checkbox"`.
   On the Button page, inspect the "Disabled" mirror element.
   (Chrome: also open DevTools → Accessibility for the AX snapshot.)
-- **Expect:** `#zelo-a11y` exists as a sibling of the canvas; the
-  Volume element has `role="slider"`, `aria-valuenow`/`valuemin`/
-  `valuemax` matching the page's percent readout; the Checkbox
-  element has `role="checkbox"` and `aria-checked` matching its
-  painted state, and exactly one mirror element is named "Checkbox"
-  (no duplicate text node); the Disabled element has
-  `aria-disabled="true"`. The canvas keeps `aria-label="Zelo
-  application"`, has no `role="img"`, and remains the focused
-  element for keyboard input.
+- **Expect:** `#zelo-a11y` exists as a sibling of the canvas with
+  `role="group"` and `aria-label="Application controls"` (a named
+  root); the Volume element has `role="slider"`,
+  `aria-valuenow`/`valuemin`/`valuemax` matching the page's percent
+  readout; the Checkbox element has `role="checkbox"` and
+  `aria-checked` matching its painted state, and exactly one mirror
+  element is named "Checkbox" (no duplicate text node); the
+  Disabled element has `aria-disabled="true"`. Semantically empty
+  layout wrappers are pruned (no unnamed `generic` elements), and
+  label text is a plain element with **no** `role` attribute (there
+  is no ARIA `text` role) carrying its text content. The canvas
+  keeps `aria-label="Zelo application"`, has no `role="img"`, and
+  remains the focused element for keyboard input.
   (Native equivalents: `mirror_carries_roles_names_states_and_skips_hidden_and_duplicates`
-  in `zelo-web`; `a11y_components` one-name tests.)
+  and `mirror_prunes_bare_wrappers_and_keeps_semantics` in
+  `zelo-web`; `a11y_components` one-name tests.)
 
 ### 14. Focusing a control updates the mirror (Phase 4b)
 
@@ -225,7 +230,12 @@ the returned `WebHandle`:
 - **Expect:** exactly one mirror element carries
   `data-zelo-focused="true"` and it is the focused control; DOM
   focus stayed on the canvas (`activeElement` is the canvas), so
-  typed keys and arrows still drive the app.
+  typed keys and arrows still drive the app. **Focus limitation:**
+  runtime focus is only *marked* in the mirror — DOM focus never
+  moves to a mirror element, so whether a screen reader announces
+  the moved focus is **NOT VERIFIED**; the only focus *sync* beyond
+  the marking is the `focusin` forwarding in step 15's path. Do not
+  record this step as a screen-reader focus pass.
 
 ### 15. Clicking a mirror node activates the app (Phase 4b)
 
@@ -272,7 +282,7 @@ Filled by whoever actually runs the steps. "—" = not run.
 | 10. DPR 1.5 / 2.0 | **NOT VERIFIED** | in-app Chromium (reports dpr 1) | main session, 2026-12-11 | the in-app Chromium offers no DPR emulation; fractional-DPR rendering/hit accuracy unverified |
 | 11. Unmount cleanup | **NOT VERIFIED** | — | main session, 2026-12-11 | catalog `start()` forgets its handle and no minimal host page was built; native `MountListeners` tests cover the registry, not browser teardown |
 | 12. Bundle size | **PASS** | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
-| 13. Mirror snapshot | **NOT VERIFIED** | — | — | mirror implemented in Phase 4b (native pure tests green); browser snapshot pending main-session run |
+| 13. Mirror snapshot | **NOT VERIFIED** | — | — | mirror implemented in Phase 4b + pruning/plain-text/named-group fix (native pure tests green; host probe on Overview @1100×800: 142 mirrored nodes — generic 4 (all named), role-less text 62, button 53 — vs the first browser snapshot's 247); browser re-snapshot pending main-session run |
 | 14. Mirror focus sync | **NOT VERIFIED** | — | — | pending main-session run |
 | 15. Mirror click activates | **NOT VERIFIED** | — | — | pending main-session run |
 | 16. Unmount removes mirror | **NOT VERIFIED** | — | — | pending main-session run (shares step 11 host-app limitation) |

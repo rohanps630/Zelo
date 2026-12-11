@@ -72,13 +72,18 @@ screen-reader announcements).
 
 ## Web semantic mirror (Phase 4b)
 
-`zelo-web` mounts a hidden `#zelo-a11y` container beside the canvas
-whose elements mirror the visible semantic tree (reconciled by
-arena id on every frame; removed on unmount). It is a mirror, not a
-DOM renderer: layout and paint stay on the canvas, which keeps
-`tabindex` and keyboard/IME listeners (it carries only a generic
-`aria-label` — deliberately not `aria-hidden`, which would make a
-focusable element hidden, and no longer `role="img"`).
+`zelo-web` mounts a hidden `#zelo-a11y` container (`role="group"`,
+`aria-label="Application controls"` — a named root) beside the
+canvas whose elements mirror the visible semantic tree
+(reconciled by arena id on every frame; removed on unmount;
+semantically empty `Container`/`Group`/`ScrollView` wrappers are
+pruned and their descendants reparented, and label text is a plain
+element with no `role` attribute — there is no ARIA `text` role).
+It is a mirror, not a DOM renderer: layout and paint stay on the
+canvas, which keeps `tabindex` and keyboard/IME listeners (it
+carries only a generic `aria-label` — deliberately not
+`aria-hidden`, which would make a focusable element hidden, and
+no longer `role="img"`).
 
 Scope, exactly:
 
@@ -88,7 +93,10 @@ Scope, exactly:
   values, checked/selected, expanded, disabled, invalid, required,
   live politeness, and level (arena 0-based converted to ARIA
   1-based) are mirrored. The runtime-focused node is marked with
-  `data-zelo-focused="true"`; DOM focus itself stays on the canvas.
+  `data-zelo-focused="true"`; DOM focus itself stays on the canvas,
+  so screen-reader focus announcement is **NOT VERIFIED** — the
+  marking plus the `focusin` forwarding below are the only focus
+  sync, and no screen-reader focus pass is claimed.
 - **Forwarded actions:** Click (synthesised primary
   press/release at the node's centre through the runtime pointer
   path) and Focus (tabbing the runtime ring to the node), because

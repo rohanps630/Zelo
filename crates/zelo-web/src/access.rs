@@ -1,10 +1,10 @@
 //! Semantic accessibility mirror for the web target (Phase 4b, V6-1).
 //!
 //! A hidden `#zelo-a11y` container mirroring the visible semantic
-//! tree (one element per visible arena node, ARIA role/name/state,
-//! runtime focus marked). The canvas keeps keyboard/IME/pointer
-//! input; the mirror is the tree assistive technology reads. This
-//! is a mirror, not a DOM renderer — layout/paint stay on canvas.
+//! tree (kept arena nodes, ARIA role/name/state, focus marked;
+//! semantically empty wrappers pruned, plain text has no role).
+//! The canvas keeps keyboard/IME/pointer input; the mirror is the
+//! tree assistive technology reads. A mirror, not a DOM renderer.
 //!
 //! The mirror is built from the same arena with the same rules as
 //! `zelo-paint::access::build_tree_update` (visible nodes only,
@@ -19,15 +19,12 @@
 //! the node's centre through the runtime pointer path, and Focus
 //! by tabbing the runtime to the node — there is no second action
 //! model, and Increment/Decrement/Expand/Collapse/SetTextSelection
-//! are not forwarded on web in this phase. The two shared pure
-//! helpers (duplicate-name rule, descendant-text synthesis) live in
-//! `state.rs` next to the focus bridge they share a file-size
-//! budget with (pure-move extraction, per-file LOC ratchet).
+//! are not forwarded on web in this phase. Shared pure helpers
+//! live in `state.rs` (pure-move extraction, per-file LOC ratchet).
 
 use std::collections::{HashMap, HashSet};
 
 use web_sys::{Document, Element, HtmlCanvasElement};
-use zelo::app::AppEvent;
 use zelo_core::{Arena, Live, NodeId, Point, Rect, SemanticRole};
 
 /// One mirrored node: the pure (DOM-free) form of a visible arena
@@ -39,15 +36,13 @@ pub(crate) struct MirrorNode {
     /// Included parent's id, or `None` for the root.
     pub parent: Option<u64>,
     pub role: SemanticRole,
-    pub aria_role: &'static str,
+    /// `None` means no `role` attribute (plain text elements).
+    pub aria_role: Option<&'static str>,
     pub name: Option<String>,
     pub description: Option<String>,
-    /// String value for TextInput/Slider nodes (the node's text).
     pub value: Option<String>,
-    /// Raw checked state (checkbox/radio/switch/tab/row/item).
     pub checked: Option<bool>,
-    /// Selected state derived like the AccessKit sync: only
-    /// Tab/MenuItem/TableRow/TreeItem announce selection.
+    /// Selection (Tab/MenuItem/TableRow/TreeItem only, as in AccessKit).
     pub selected: Option<bool>,
     pub expanded: Option<bool>,
     pub disabled: bool,
@@ -56,23 +51,20 @@ pub(crate) struct MirrorNode {
     pub level: Option<u32>,
     pub live: Option<Live>,
     pub numeric: Option<(f64, Option<f64>, Option<f64>)>,
-    /// Text content for leaf text-bearing nodes (Text/TextInput).
     pub text: Option<String>,
     pub supports_click: bool,
     pub supports_focus: bool,
-    /// Effective (painted) bounds and their centre, for synthesis.
     pub bounds: Rect,
     pub center: Point,
 }
 
-/// ARIA role for a semantic role (AccessKit mapping, ARIA edition;
-/// `text` is the de-facto role screen readers expose for label
-/// nodes, and ScrollView has no ARIA role so it maps to `region`).
+/// ARIA role per semantic role. `Text` maps to `None` (no ARIA
+/// `text` role exists); ScrollView maps to `region`.
 #[must_use]
-pub(crate) const fn aria_role(role: SemanticRole) -> &'static str {
-    match role {
+pub(crate) const fn aria_role(role: SemanticRole) -> Option<&'static str> {
+    Some(match role {
         SemanticRole::Container => "generic",
-        SemanticRole::Text => "text",
+        SemanticRole::Text => return None,
         SemanticRole::Button => "button",
         SemanticRole::Checkbox => "checkbox",
         SemanticRole::Radio => "radio",
@@ -96,13 +88,34 @@ pub(crate) const fn aria_role(role: SemanticRole) -> &'static str {
         SemanticRole::Cell => "cell",
         SemanticRole::ColumnHeader => "columnheader",
         SemanticRole::Group => "group",
-    }
+    })
 }
 
-/// Builds the mirror node list for the visible tree under `root`,
-/// in pre-order (parents before children). Invisible subtrees are
-/// skipped entirely, matching the AccessKit sync; virtualized
-/// content is simply whatever rows are mounted (visible).
+/// True when a Container/Group/ScrollView carries no semantics
+/// worth an element (no name/description/text/value/state, not
+/// interactive): pure layout noise for a virtual cursor. Its
+/// descendants reparent to the nearest kept ancestor.
+fn is_empty_wrapper(node: &zelo_core::Node, name: &Option<String>) -> bool {
+    matches!(
+        node.role,
+        SemanticRole::Container | SemanticRole::Group | SemanticRole::ScrollView
+    ) && name.is_none()
+        && node.description.is_none()
+        && node.text.is_none()
+        && node.checked.is_none()
+        && node.numeric.is_none()
+        && node.expanded.is_none()
+        && node.level.is_none()
+        && node.live.is_none()
+        && !node.invalid
+        && !node.required
+        && !node.disabled
+        && !node.focusable
+        && !node.role.is_control()
+}
+
+/// Mirror nodes for the visible tree under `root`, pre-order.
+/// Invisible subtrees are skipped; empty wrappers are pruned.
 #[must_use]
 pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
     let mut out = Vec::new();
@@ -143,37 +156,41 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
             | SemanticRole::TreeItem => None,
             _ => node.checked,
         };
-        out.push(MirrorNode {
-            id: id.raw(),
-            parent,
-            role: node.role,
-            aria_role: aria_role(node.role),
-            name,
-            description: node.description.clone(),
-            value: matches!(node.role, SemanticRole::TextInput | SemanticRole::Slider)
-                .then(|| node.text.clone())
-                .flatten(),
-            checked,
-            selected,
-            expanded: node.expanded,
-            disabled: node.disabled,
-            invalid: node.invalid,
-            required: node.required,
-            level: node.level,
-            live: node.live,
-            numeric: node
-                .numeric
-                .map(|value| (value.value, value.min, value.max)),
-            text: matches!(node.role, SemanticRole::Text | SemanticRole::TextInput)
-                .then(|| node.text.clone().or_else(|| node.label.clone()))
-                .flatten(),
-            supports_click: node.role.is_control()
-                && node.role != SemanticRole::TextInput
-                && !node.disabled,
-            supports_focus: node.focusable && !node.disabled,
-            bounds,
-            center,
-        });
+        let prune = is_empty_wrapper(node, &name);
+        let kept_parent = if prune { parent } else { Some(id.raw()) };
+        if !prune {
+            out.push(MirrorNode {
+                id: id.raw(),
+                parent,
+                role: node.role,
+                aria_role: aria_role(node.role),
+                name,
+                description: node.description.clone(),
+                value: matches!(node.role, SemanticRole::TextInput | SemanticRole::Slider)
+                    .then(|| node.text.clone())
+                    .flatten(),
+                checked,
+                selected,
+                expanded: node.expanded,
+                disabled: node.disabled,
+                invalid: node.invalid,
+                required: node.required,
+                level: node.level,
+                live: node.live,
+                numeric: node
+                    .numeric
+                    .map(|value| (value.value, value.min, value.max)),
+                text: matches!(node.role, SemanticRole::Text | SemanticRole::TextInput)
+                    .then(|| node.text.clone().or_else(|| node.label.clone()))
+                    .flatten(),
+                supports_click: node.role.is_control()
+                    && node.role != SemanticRole::TextInput
+                    && !node.disabled,
+                supports_focus: node.focusable && !node.disabled,
+                bounds,
+                center,
+            });
+        }
         let mut effective: Vec<NodeId> = node
             .children
             .iter()
@@ -185,39 +202,10 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
             .collect();
         effective.reverse();
         for child in effective {
-            stack.push((child, Some(id.raw())));
+            stack.push((child, kept_parent));
         }
     }
     out
-}
-
-/// The runtime pointer events that activate a mirror node by Click:
-/// move to its centre, press, release — the same path a real
-/// pointer click takes (`handle_app_event` PointerDown/Up).
-#[must_use]
-pub(crate) fn click_events(node: &MirrorNode) -> Vec<AppEvent> {
-    vec![
-        AppEvent::PointerMoved(node.center),
-        AppEvent::PointerDown {
-            button: zelo_core::PointerButton::Primary,
-            position: node.center,
-        },
-        AppEvent::PointerUp {
-            button: zelo_core::PointerButton::Primary,
-            position: node.center,
-        },
-    ]
-}
-
-/// Upper bound for Focus forwarding by tabbing: one full cycle of
-/// the focus ring plus slack, counted from the arena.
-#[must_use]
-pub(crate) fn focus_budget(arena: &Arena) -> usize {
-    arena
-        .iter()
-        .filter(|(_, node)| node.visible && node.focusable && !node.disabled)
-        .count()
-        .saturating_add(2)
 }
 
 fn opt_bool_text(value: Option<bool>) -> Option<&'static str> {
@@ -248,8 +236,11 @@ fn set_attr(element: &Element, name: &str, value: Option<&str>) {
     }
 }
 
-/// The mounted mirror: the `#zelo-a11y` container plus one element
-/// per mirrored node, reconciled by arena id on each sync.
+/// Container role/name: a named group root (not `application`).
+pub(crate) const CONTAINER_ROLE: &str = "group";
+pub(crate) const CONTAINER_LABEL: &str = "Application controls";
+
+/// The mounted mirror, reconciled by arena id on each sync.
 pub(crate) struct AccessMirror {
     container: Element,
     elements: HashMap<u64, Element>,
@@ -258,12 +249,12 @@ pub(crate) struct AccessMirror {
 }
 
 impl AccessMirror {
-    /// Creates the hidden container next to `canvas` (its parent,
-    /// else the document body) and labels it for assistive tech.
+    /// Creates the hidden container next to `canvas` and labels it.
     pub(crate) fn mount(doc: &Document, canvas: &HtmlCanvasElement) -> Option<Self> {
         let container = doc.create_element("div").ok()?;
         let _ = container.set_attribute("id", "zelo-a11y");
-        let _ = container.set_attribute("aria-label", "Application controls");
+        let _ = container.set_attribute("role", CONTAINER_ROLE);
+        let _ = container.set_attribute("aria-label", CONTAINER_LABEL);
         // Visually hidden but present in the accessibility tree:
         // the standard clipped 1px pattern. `display:none` or
         // `visibility:hidden` would remove it from the tree.
@@ -305,10 +296,8 @@ impl AccessMirror {
         Some(element)
     }
 
-    /// Reconciles the DOM tree with `nodes`: creates/updates/
-    /// removes elements by id, nests by parent, and marks the
-    /// runtime-focused node with `data-zelo-focused="true"` (DOM
-    /// focus itself stays on the canvas, which owns keyboard/IME).
+    /// Reconciles DOM elements by id; marks the focused node (DOM
+    /// focus stays on the canvas, which owns keyboard/IME).
     pub(crate) fn sync(&mut self, doc: &Document, nodes: &[MirrorNode], focused: Option<u64>) {
         let live: HashSet<u64> = nodes.iter().map(|node| node.id).collect();
         let stale: Vec<u64> = self
@@ -328,8 +317,8 @@ impl AccessMirror {
             let Some(element) = self.element_for(doc, node) else {
                 continue;
             };
-            let _ = element.set_attribute("role", node.aria_role);
             let set = |name: &str, value: Option<&str>| set_attr(&element, name, value);
+            set("role", node.aria_role);
             set("aria-label", node.name.as_deref());
             set("aria-description", node.description.as_deref());
             set("aria-checked", opt_bool_text(node.checked));
@@ -388,6 +377,7 @@ impl Drop for AccessMirror {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zelo::app::AppEvent;
     use zelo_core::{
         FlexDirection, FramePhase, LayoutStyle, Node, NumericValue, Size, compute_layout,
     };
@@ -489,21 +479,24 @@ mod tests {
         );
         let agree = by_name("Agree").ok_or("checkbox missing")?;
         assert_eq!(agree.id, check.raw());
-        assert_eq!(agree.aria_role, "checkbox");
+        assert_eq!(agree.aria_role, Some("checkbox"));
         assert_eq!(agree.checked, Some(true));
         assert_eq!(
             agree.selected, None,
             "checkboxes announce checked, not selected"
         );
         assert!(agree.supports_click && agree.supports_focus);
-        assert_eq!(agree.parent, Some(root.raw()));
+        assert_eq!(agree.parent, None, "the bare root container is pruned");
+
+        assert_eq!(CONTAINER_ROLE, "group");
+        assert_eq!(CONTAINER_LABEL, "Application controls");
 
         let volume = by_name("Volume").ok_or("slider missing")?;
-        assert_eq!(volume.aria_role, "slider");
+        assert_eq!(volume.aria_role, Some("slider"));
         assert_eq!(volume.numeric, Some((0.25, Some(0.0), Some(1.0))));
 
         let email = by_name("Email").ok_or("field missing")?;
-        assert_eq!(email.aria_role, "textbox");
+        assert_eq!(email.aria_role, Some("textbox"));
         assert_eq!(email.value.as_deref(), Some("a@b.c"));
         assert!(email.invalid && email.required);
         assert_eq!(
@@ -518,16 +511,21 @@ mod tests {
             .find(|node| node.text.as_deref() == Some("Saved"))
             .ok_or("status missing")?;
         assert_eq!(saved.live, Some(Live::Assertive));
+        assert_eq!(
+            saved.aria_role, None,
+            "plain text carries no role attribute"
+        );
+        assert_eq!(saved.text.as_deref(), Some("Saved"), "text content remains");
 
         let src = by_name("src").ok_or("tree item missing")?;
-        assert_eq!(src.aria_role, "treeitem");
+        assert_eq!(src.aria_role, Some("treeitem"));
         assert_eq!(src.level, Some(1));
         assert_eq!(src.expanded, Some(false));
 
         // Click synthesis: move/press/release at the painted centre.
         let bounds = agree.bounds;
         assert!(!bounds.is_empty(), "laid-out checkbox has bounds");
-        let events = click_events(agree);
+        let events = crate::state::click_events(agree);
         assert_eq!(events.len(), 3);
         assert_eq!(events[0], AppEvent::PointerMoved(agree.center));
         assert_eq!(
@@ -544,7 +542,7 @@ mod tests {
                 position: agree.center,
             }
         );
-        assert_eq!(focus_budget(&arena), 6, "4 focusable + slack");
+        assert_eq!(crate::state::focus_budget(&arena), 6, "4 focusable + slack");
         Ok(())
     }
 }
