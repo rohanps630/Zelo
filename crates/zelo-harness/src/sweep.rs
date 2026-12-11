@@ -69,6 +69,15 @@ pub fn sweep_items<T: HarnessTarget, S>(
     for item in items {
         let spec = spec_of(item);
         let mut agent = make(item);
+        // Apply the spec instead of trusting the factory: a factory that
+        // ignores it must not pass a viewport it never rendered.
+        let rect = agent.viewport_rect();
+        if rect.width != spec.size.width
+            || rect.height != spec.size.height
+            || agent.scale_factor() != spec.scale_factor
+        {
+            agent.resize(spec.size, spec.scale_factor)?;
+        }
         for _ in 0..settle_frames {
             let _ = agent.frame();
         }
@@ -83,8 +92,8 @@ pub fn sweep_items<T: HarnessTarget, S>(
                 ));
             }
         }
-        // The factory builds each agent at its spec size (documented
-        // contract), so the spec rect is the sweep viewport.
+        // The sweep resized the agent to the spec above, so the spec rect
+        // is the sweep viewport.
         let viewport = zebra_rect(spec.size);
         let violations = crate::check_invariants(agent.arena(), viewport);
         violations_total += violations.len();
