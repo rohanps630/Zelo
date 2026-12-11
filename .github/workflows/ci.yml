@@ -97,6 +97,8 @@ jobs:
           ZELO_REQUIRE_GPU_TESTS: "1"
         run: cargo test -p zelo-gpu gpu_cpu_parity
 
+      # Includes the Phase 8 page/DPR/theme parity matrix (all 32 catalog
+      # pages, GPU vs CPU; PNGs land in gpu-parity/ on mismatch).
       - name: GPU integration regressions (adapter required)
         if: runner.os == 'macOS'
         env:
