@@ -308,6 +308,19 @@ pub fn table(
                     .role(SemanticRole::Button)
                     .focusable(true)
                     .label(column.title);
+                // The painted arrow is visual-only; announce the active
+                // sort on the header itself (Phase 7a contract gap).
+                cell = match state.sort {
+                    Some((col, SortOrder::Ascending)) if col == index => {
+                        cell.description("Sorted ascending")
+                    }
+                    Some((col, SortOrder::Descending)) if col == index => {
+                        cell.description("Sorted descending")
+                    }
+                    _ => cell,
+                };
+            } else {
+                cell = cell.role(SemanticRole::ColumnHeader);
             }
             cell
         })
@@ -346,6 +359,7 @@ pub fn table(
                 .map(|(col_index, column)| {
                     let value = cells.get(col_index).map_or("", String::as_str);
                     crate::text(value)
+                        .role(SemanticRole::Cell)
                         .w(column.width)
                         .h(TABLE_ROW_HEIGHT)
                         .px(theme.space_sm, 0.0)
@@ -387,6 +401,7 @@ pub fn table(
     );
 
     crate::col()
+        .role(SemanticRole::Table)
         .gap(0.0)
         .bg(theme.surface)
         .border(theme.border_hairline, theme.border)

@@ -49,6 +49,9 @@ pub fn select(
 
     crate::row()
         .role(SemanticRole::ComboBox)
+        // Collapsed by default; an app that opens a panel overrides
+        // with `.expanded(true)` (Phase 7a contract gap).
+        .expanded(false)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
         .h(FIELD_HEIGHT)
@@ -177,6 +180,9 @@ pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, ena
 
     crate::row()
         .role(SemanticRole::ComboBox)
+        // Collapsed by default; an app that opens a panel overrides
+        // with `.expanded(true)` (Phase 7a contract gap).
+        .expanded(false)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
         .h(FIELD_HEIGHT)
