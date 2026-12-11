@@ -25,9 +25,17 @@ updated in the same change.
   faces otherwise; synthesized weight never changes advances or line
   breaks.
   No colour emoji or bitmap glyphs (`sbix`/`CBDT`/`COLR`
-  draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic fonts are bundled —
-  non-Latin text falls back to platform fonts in default native builds and is
-  missing in bundled-font (harness/catalog/web) builds. No OpenType feature
+  draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic/Thai or emoji
+  fonts are bundled — in bundled-font (harness/catalog/web) builds those
+  scripts shape to `.notdef` box advances (emoji/ZWJ/flag runs advance as
+  a single blank cluster in system builds), so geometry, carets and hit
+  testing stay correct but the glyphs are boxes, not letterforms; default
+  native builds fall back to platform fonts and paint real glyphs
+  (colour emoji still blank). Thai/CJK line segmentation falls back with
+  parley-data `ICU4X` model errors printed. Script/IME coverage details
+  and the manual session steps are in [TYPOGRAPHY.md](TYPOGRAPHY.md) and
+  [TYPOGRAPHY_CHECKLIST.md](TYPOGRAPHY_CHECKLIST.md) (native IME/dead-key
+  rows NOT VERIFIED). No OpenType feature
   settings. Per-node line height, letter spacing, single-line ellipsis
   (`text_overflow`), and italic (`font_style`, T33d) are supported in
   measure and paint: italic uses a real italic face when the font
@@ -40,6 +48,12 @@ updated in the same change.
   shaped advances differ by tiny amounts across compilers there and
   flipped quarter phases, breaking the cross-OS pixel goldens. Only
   the bundled deterministic fonts are covered by this guarantee.
+  Phase 5a re-measured this (V6-16): aarch64/x86_64 macOS advances
+  are bit-identical at 1.5/2.0, but ~4–9% of glyph positions sit
+  within 0.01 px of a quarter boundary, so the integer decision
+  stands until Linux/Windows CI proves phase stability — see the
+  ADR in [TYPOGRAPHY.md](TYPOGRAPHY.md), pinned by
+  `fractional_dpr_paints_integer_phases_only`.
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
   border width never affects layout (focus rings swap inside the box; use
