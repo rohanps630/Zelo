@@ -40,6 +40,11 @@ pub struct WgpuPresenter {
     device_error: DeviceErrorSink,
     /// Deferred-reconfigure ordering for suboptimal surfaces (V6-13).
     planner: crate::present_policy::PresentPlanner,
+    /// Retained so a lost device/surface can be rebuilt once (V6-14);
+    /// the presenter is the only side that owns the window handle.
+    window: Option<Arc<Window>>,
+    /// One-rebuild-then-clear-error state for device loss (V6-14).
+    loss: crate::present_policy::LossRecovery,
 }
 
 impl std::fmt::Debug for WgpuPresenter {
@@ -53,6 +58,41 @@ impl std::fmt::Debug for WgpuPresenter {
 impl WgpuPresenter {
     /// Creates the instance/device/surface for `window` at the given extent.
     pub fn new(window: Arc<Window>, width: u32, height: u32) -> Result<Self, PlatformError> {
+        let device_error: DeviceErrorSink = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (surface, config, device, queue) =
+            Self::create_standalone(window.clone(), width, height, device_error.clone())?;
+        Ok(Self {
+            device,
+            queue,
+            surface,
+            config,
+            extent: (width.max(1), height.max(1)),
+            staging: None,
+            staging_data: Vec::new(),
+            shared: None,
+            device_error,
+            planner: crate::present_policy::PresentPlanner::new(),
+            window: Some(window),
+            loss: crate::present_policy::LossRecovery::new(),
+        })
+    }
+
+    /// Standalone surface+device creation, shared by `new` and the
+    /// device-loss rebuild (`rebuild_surface_device`).
+    fn create_standalone(
+        window: Arc<Window>,
+        width: u32,
+        height: u32,
+        device_error: DeviceErrorSink,
+    ) -> Result<
+        (
+            wgpu::Surface<'static>,
+            wgpu::SurfaceConfiguration,
+            wgpu::Device,
+            wgpu::Queue,
+        ),
+        PlatformError,
+    > {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(window)
@@ -80,21 +120,9 @@ impl WgpuPresenter {
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
-        let device_error: DeviceErrorSink = std::sync::Arc::new(std::sync::Mutex::new(None));
-        install_device_handlers(&device, device_error.clone());
+        install_device_handlers(&device, device_error);
         surface.configure(&device, &config);
-        Ok(Self {
-            device,
-            queue,
-            surface,
-            config,
-            extent: (width.max(1), height.max(1)),
-            staging: None,
-            staging_data: Vec::new(),
-            shared: None,
-            device_error,
-            planner: crate::present_policy::PresentPlanner::new(),
-        })
+        Ok((surface, config, device, queue))
     }
 
     /// Creates a presenter sharing `shared` with the `GpuRenderer` in
@@ -106,8 +134,8 @@ impl WgpuPresenter {
         width: u32,
         height: u32,
     ) -> Result<Self, PlatformError> {
-        let (surface, config) = shared.populate(window, width, height)?;
-        let (device, queue, _) = shared.device_pair().ok_or_else(|| {
+        let (surface, config) = shared.populate(window.clone(), width, height)?;
+        let (device, queue, _, _) = shared.device_pair().ok_or_else(|| {
             PlatformError::PresentFailed("shared device missing after populate".to_owned())
         })?;
         Ok(Self {
@@ -121,6 +149,8 @@ impl WgpuPresenter {
             device_error: shared.device_error_sink(),
             shared: Some(shared),
             planner: crate::present_policy::PresentPlanner::new(),
+            window: Some(window),
+            loss: crate::present_policy::LossRecovery::new(),
         })
     }
 
@@ -175,15 +205,67 @@ impl WgpuPresenter {
             .take()
     }
 
+    /// Device-loss recovery for one present (V6-14): the policy allows
+    /// exactly one surface/device rebuild; a failed rebuild or a second
+    /// loss surfaces a clear present error (the platform runner's fatal
+    /// path), never a retry loop. Returns `true` when this call rebuilt.
+    fn recover_presenter_loss(&mut self, message: String) -> Result<bool, PlatformError> {
+        use crate::present_policy::LossAction;
+        match self.loss.on_loss() {
+            LossAction::RebuildOnce => {
+                self.rebuild_surface_device().map(|()| true).map_err(|err| {
+                    self.loss.latch_fallback();
+                    PlatformError::PresentFailed(format!(
+                        "{message}; GPU device/surface rebuild failed: {err}"
+                    ))
+                })
+            }
+            LossAction::FallBackToCpu => Err(PlatformError::PresentFailed(format!(
+                "{message}; GPU device lost and recovery exhausted"
+            ))),
+        }
+    }
+
+    /// Rebuilds the surface/device once at the current extent. In shared
+    /// mode the rebuild goes through `SharedGpu::populate`, whose
+    /// generation bump makes the renderer drop its stale device and
+    /// re-adopt on the next frame; standalone mode recreates its own.
+    fn rebuild_surface_device(&mut self) -> Result<(), PlatformError> {
+        let Some(window) = self.window.clone() else {
+            return Err(PlatformError::PresentFailed(
+                "no window retained for GPU rebuild".to_owned(),
+            ));
+        };
+        let (width, height) = self.extent;
+        if let Some(shared) = self.shared.clone() {
+            let (surface, config) = shared.populate(window, width, height)?;
+            let (device, queue, _, _) = shared.device_pair().ok_or_else(|| {
+                PlatformError::PresentFailed("shared device missing after rebuild".to_owned())
+            })?;
+            self.device = device;
+            self.queue = queue;
+            self.surface = surface;
+            self.config = config;
+        } else {
+            let (surface, config, device, queue) =
+                Self::create_standalone(window, width, height, self.device_error.clone())?;
+            self.device = device;
+            self.queue = queue;
+            self.surface = surface;
+            self.config = config;
+        }
+        self.planner.note_configured();
+        Ok(())
+    }
+
     /// GPU-side blit of the renderer's finished target texture into the
     /// acquired swapchain frame. A size mismatch reconfigures the
     /// surface to the source size first (T17) — a mismatched source is
-    /// never presented.
-    fn present_gpu_source(&mut self, source: &wgpu::Texture) -> Result<(), PlatformError> {
+    /// never presented. Returns `true` when a frame was presented.
+    /// Device errors are handled by the caller (`present`) before this
+    /// runs, so a rebuilt device never sees a stale-device texture.
+    fn present_gpu_source(&mut self, source: &wgpu::Texture) -> Result<bool, PlatformError> {
         use crate::present_policy::{SizeAction, plan_present};
-        if let Some(message) = self.take_device_error() {
-            return Err(PlatformError::PresentFailed(message));
-        }
         let size = source.size();
         if plan_present(
             (size.width, size.height),
@@ -197,7 +279,7 @@ impl WgpuPresenter {
             self.planner.note_configured();
         }
         let Some(frame) = self.acquire_frame()? else {
-            return Ok(());
+            return Ok(false);
         };
         if size.width == self.config.width && size.height == self.config.height {
             let mut encoder = self
@@ -227,7 +309,7 @@ impl WgpuPresenter {
             self.queue.submit(Some(encoder.finish()));
         }
         frame.present();
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -246,8 +328,21 @@ impl Presenter for WgpuPresenter {
     }
 
     fn present(&mut self, rgba: &[u8]) -> Result<(), PlatformError> {
-        if let Some(message) = self.take_device_error() {
-            return Err(PlatformError::PresentFailed(message));
+        // Device-loss recovery runs before anything touches the device
+        // (V6-14): a renderer-flagged shared loss, or a sink error since
+        // the last frame, gets exactly one rebuild attempt. The staging
+        // path below then uploads this frame's CPU bytes on the rebuilt
+        // device; the direct path skips its stale-device texture.
+        let mut rebuilt = false;
+        let shared_pending = self
+            .shared
+            .as_ref()
+            .is_some_and(|shared| shared.take_loss_pending_rebuild());
+        if shared_pending {
+            rebuilt =
+                self.recover_presenter_loss("shared GPU device lost (renderer)".to_owned())?;
+        } else if let Some(message) = self.take_device_error() {
+            rebuilt = self.recover_presenter_loss(message)?;
         }
         // Direct-present mode: the renderer hands over its finished GPU
         // texture; the CPU bytes are ignored entirely (zero readback and
@@ -256,7 +351,16 @@ impl Presenter for WgpuPresenter {
         if let Some(shared) = &self.shared
             && let Some(source) = shared.take_source()
         {
-            return self.present_gpu_source(&source);
+            if rebuilt {
+                // `source` belongs to the dead device and cannot blit
+                // onto the rebuilt surface: skip this frame (the previous
+                // frame stays up); the renderer re-adopts next frame.
+                return Ok(());
+            }
+            if self.present_gpu_source(&source)? {
+                self.loss.on_success();
+            }
+            return Ok(());
         }
         let (width, height) = self.extent;
         let padded_row = validate_frame(rgba.len(), width, height)?;
@@ -321,6 +425,7 @@ impl Presenter for WgpuPresenter {
         );
         self.queue.submit(Some(encoder.finish()));
         frame.present();
+        self.loss.on_success();
         self.staging = Some(buffer);
         Ok(())
     }

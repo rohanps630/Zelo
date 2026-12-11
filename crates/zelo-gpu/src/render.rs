@@ -2,20 +2,7 @@
 
 use super::masks::{path_bounds, shifted_path};
 use super::*;
-
-/// Stable cache key for one fallback command's rasterized mask.
-fn command_key(
-    tag: u8,
-    scale: f32,
-    fill: impl FnOnce(&mut std::collections::hash_map::DefaultHasher),
-) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    tag.hash(&mut hasher);
-    scale.to_bits().hash(&mut hasher);
-    fill(&mut hasher);
-    hasher.finish()
-}
+use crate::helpers::command_key;
 
 impl GpuRenderer {
     pub(crate) fn render_inner(
@@ -27,14 +14,14 @@ impl GpuRenderer {
         // Direct-present mode: adopt the presenter's device on first use
         // (populated at window creation, before the first frame).
         self.adopt_shared();
-        // Surface the first recorded device error as this frame's Err
-        // (instead of wgpu's default panic) so the frame transaction
-        // reports and retries it (T17).
-        if let Some(gpu) = &self.device
-            && let Ok(mut slot) = gpu.device_error.lock()
-            && let Some(message) = slot.take()
+        // Device loss (T17, V6-14): drain the first recorded error into
+        // the one-rebuild-then-CPU-fallback policy. A successful rebuild
+        // retries this frame; exhaustion latches the CPU fallback (with
+        // one surfaced Err in headless mode) instead of looping forever.
+        if let Some(message) = self.take_pending_device_error()
+            && let Err(error) = self.recover_from_loss(message)
         {
-            return Err(message);
+            return Err(error);
         }
         if self.device.is_none() {
             // Lazily create the CPU fallback on first use (T20).
@@ -516,33 +503,11 @@ impl GpuRenderer {
             Ok(mut draws) => {
                 draws.clear();
                 self.draws_pool = draws;
+                // A successful GPU frame re-arms the one loss-retry (V6-14).
+                self.loss.on_success();
                 Ok(())
             }
             Err(error) => Err(error),
         }
-    }
-}
-
-impl GpuRenderer {
-    fn rasterize_path_mask(
-        &mut self,
-        data: &PathData,
-        width_logical: f32,
-        height_logical: f32,
-        scale: f32,
-    ) -> SurfaceBuffer {
-        // Park the shifted path in the shared store for one rasterization,
-        // then remove it again so the store never grows from rendering.
-        let Some(id) = self.resources.paths_mut().insert(data.clone()) else {
-            return SurfaceBuffer::new(1, 1);
-        };
-        let surface = self.rasterize_fallback(
-            (width_logical * scale).ceil() as u32,
-            (height_logical * scale).ceil() as u32,
-            |list| list.push_path(Point::ZERO, id),
-            scale,
-        );
-        self.resources.paths_mut().remove(id);
-        surface
     }
 }

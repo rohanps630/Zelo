@@ -16,18 +16,122 @@ impl GpuRenderer {
     }
 
     /// Adopts the shared present device once the presenter has populated it
-    /// (direct-present mode). Returns `true` when a device is available.
+    /// (direct-present mode), and re-adopts after a presenter rebuild
+    /// bumps the shared generation: the stale device and every texture /
+    /// bind group tied to it are dropped first (V6-14). Returns `true`
+    /// when a device is available.
     pub(crate) fn adopt_shared(&mut self) -> bool {
-        if self.device.is_some() {
-            return true;
+        if let Some(gpu) = &self.device {
+            let stale = self
+                .shared
+                .as_ref()
+                .is_some_and(|shared| shared.generation() != gpu.shared_generation);
+            if !stale {
+                return true;
+            }
+            self.drop_gpu_device();
         }
-        let Some((device, queue, format)) =
-            self.shared.as_ref().and_then(|shared| shared.device_pair())
-        else {
+        let Some(shared) = self.shared.clone() else {
+            return false;
+        };
+        let Some((device, queue, format, generation)) = shared.device_pair() else {
             return false;
         };
         let (width, height) = (self.physical_size.0.max(1), self.physical_size.1.max(1));
-        self.device = Some(build_gpu_device(device, queue, format, width, height));
+        self.device = Some(build_gpu_device(
+            device,
+            queue,
+            format,
+            width,
+            height,
+            shared.device_error_sink(),
+            generation,
+        ));
+        true
+    }
+
+    /// Drops the current GPU device and every cache tied to it (textures,
+    /// pooled draws holding old-device views). CPU-side pools stay.
+    pub(crate) fn drop_gpu_device(&mut self) {
+        self.device = None;
+        self.textures = crate::cache::TextureCache::new(crate::cache::TEXTURE_CACHE_BUDGET_BYTES);
+        self.draws_pool.clear();
+    }
+
+    /// Drains the first device error recorded since the last frame.
+    pub(crate) fn take_pending_device_error(&mut self) -> Option<String> {
+        let gpu = self.device.as_ref()?;
+        let mut slot = gpu
+            .device_error
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        slot.take()
+    }
+
+    /// Device-loss recovery for one drained error (V6-14): one rebuild
+    /// attempt, then a latched CPU fallback for this renderer's lifetime.
+    /// Headless mode rebuilds its own device and retries the frame;
+    /// direct-present mode cannot (the presenter owns the window), so it
+    /// drops the device, flags the shared cell for the presenter to
+    /// rebuild during `present`, and renders this frame on the CPU
+    /// fallback. The policy (`LossRecovery`) bounds every path: a second
+    /// loss without an intervening successful GPU frame latches the CPU
+    /// fallback and clears `shared`, so adoption never loops.
+    pub(crate) fn recover_from_loss(&mut self, message: String) -> Result<(), String> {
+        use crate::present_policy::LossAction;
+        match self.loss.on_loss() {
+            LossAction::RebuildOnce => {
+                #[cfg(test)]
+                {
+                    self.rebuild_attempts += 1;
+                }
+                if self.shared.is_some() {
+                    self.drop_gpu_device();
+                    if let Some(shared) = &self.shared {
+                        shared.mark_loss_pending_rebuild();
+                    }
+                    return Ok(());
+                }
+                if self.rebuild_headless_device() {
+                    Ok(())
+                } else {
+                    self.loss.latch_fallback();
+                    self.shared = None;
+                    self.drop_gpu_device();
+                    Err(message)
+                }
+            }
+            LossAction::FallBackToCpu => {
+                self.shared = None;
+                self.drop_gpu_device();
+                Ok(())
+            }
+        }
+    }
+
+    /// Rebuilds a fresh headless device (new adapter/device, lazily built
+    /// pipelines/target). Returns `false` when no adapter is available or
+    /// the test seam forces failure; the caller then latches CPU fallback.
+    fn rebuild_headless_device(&mut self) -> bool {
+        #[cfg(test)]
+        if self.fail_next_rebuild {
+            self.fail_next_rebuild = false;
+            return false;
+        }
+        let Some((device, queue)) = create_device() else {
+            return false;
+        };
+        let (width, height) = (self.physical_size.0.max(1), self.physical_size.1.max(1));
+        self.drop_gpu_device();
+        self.device = Some(build_gpu_device(
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8Unorm,
+            width,
+            height,
+            std::sync::Arc::new(std::sync::Mutex::new(None)),
+            0,
+        ));
         true
     }
 
@@ -321,5 +425,43 @@ impl GpuRenderer {
             gpu.readback_buffer = Some(buffer);
         }
         Ok(())
+    }
+}
+
+/// Stable cache key for one fallback command's rasterized mask.
+pub(super) fn command_key(
+    tag: u8,
+    scale: f32,
+    fill: impl FnOnce(&mut std::collections::hash_map::DefaultHasher),
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    tag.hash(&mut hasher);
+    scale.to_bits().hash(&mut hasher);
+    fill(&mut hasher);
+    hasher.finish()
+}
+
+impl GpuRenderer {
+    pub(super) fn rasterize_path_mask(
+        &mut self,
+        data: &PathData,
+        width_logical: f32,
+        height_logical: f32,
+        scale: f32,
+    ) -> SurfaceBuffer {
+        // Park the shifted path in the shared store for one rasterization,
+        // then remove it again so the store never grows from rendering.
+        let Some(id) = self.resources.paths_mut().insert(data.clone()) else {
+            return SurfaceBuffer::new(1, 1);
+        };
+        let surface = self.rasterize_fallback(
+            (width_logical * scale).ceil() as u32,
+            (height_logical * scale).ceil() as u32,
+            |list| list.push_path(Point::ZERO, id),
+            scale,
+        );
+        self.resources.paths_mut().remove(id);
+        surface
     }
 }

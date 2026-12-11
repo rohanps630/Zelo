@@ -43,6 +43,13 @@ pub struct SharedGpu {
     inner: std::sync::Mutex<Option<SharedInner>>,
     source: std::sync::Mutex<Option<wgpu::Texture>>,
     device_error: DeviceErrorSink,
+    /// Bumped on every `install` (initial populate and each rebuild):
+    /// the renderer compares the generation its device was built from
+    /// and drops/re-adopts when the presenter has rebuilt (V6-14).
+    generation: std::sync::atomic::AtomicU64,
+    /// Set by the renderer when it drops a lost device in direct mode:
+    /// the presenter (window owner) rebuilds during `present`.
+    loss_pending_rebuild: std::sync::Mutex<bool>,
 }
 
 impl std::fmt::Debug for SharedGpu {
@@ -74,6 +81,8 @@ impl SharedGpu {
             inner: std::sync::Mutex::new(None),
             source: std::sync::Mutex::new(None),
             device_error: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            generation: std::sync::atomic::AtomicU64::new(0),
+            loss_pending_rebuild: std::sync::Mutex::new(false),
         }
     }
 
@@ -94,16 +103,56 @@ impl SharedGpu {
             queue,
             format,
         });
+        self.generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// The adopted device triple, once the presenter has populated it.
+    /// Current device generation (see the `generation` field).
     #[must_use]
-    pub(crate) fn device_pair(&self) -> Option<(wgpu::Device, wgpu::Queue, wgpu::TextureFormat)> {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Flags that the renderer lost the shared device and the presenter
+    /// should rebuild the surface/device at the next present (V6-14).
+    pub(super) fn mark_loss_pending_rebuild(&self) {
+        let mut slot = self
+            .loss_pending_rebuild
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *slot = true;
+    }
+
+    /// Takes (clears) the loss-pending flag.
+    #[must_use]
+    pub(super) fn take_loss_pending_rebuild(&self) -> bool {
+        let mut slot = self
+            .loss_pending_rebuild
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let pending = *slot;
+        *slot = false;
+        pending
+    }
+
+    /// The adopted device triple plus its generation, once populated.
+    #[must_use]
+    pub(crate) fn device_pair(
+        &self,
+    ) -> Option<(wgpu::Device, wgpu::Queue, wgpu::TextureFormat, u64)> {
+        let generation = self.generation();
         self.inner
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .as_ref()
-            .map(|inner| (inner.device.clone(), inner.queue.clone(), inner.format))
+            .map(|inner| {
+                (
+                    inner.device.clone(),
+                    inner.queue.clone(),
+                    inner.format,
+                    generation,
+                )
+            })
     }
 
     /// The negotiated swapchain format, once populated.
