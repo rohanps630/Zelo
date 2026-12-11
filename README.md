@@ -20,7 +20,7 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 30+ widget suite. |
 | `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
-| `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
+| `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, `zelo bench`, `zelo manifest` (machine-readable component/contract manifest, see [docs/MANIFEST.md](docs/MANIFEST.md)), and `zelo inspect` (read-only tree/layout/paint/focus/a11y/theme/frame/cache dumps). |
 | `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, context menu, pointer-leave/focus-loss clearing, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. **Experimental:** compile-checked and pure-logic tested; browser checklist steps 1–9, 3b (palette chord) and 12 are run and passing in Chromium (2026-12-11 — see [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md)), while step 10 (DPR 1.5/2.0 emulation) and step 11 (host-app unmount teardown) are not verified; the demo bundle is budget-gated in `scripts/build_web.sh` (≤1.5 MiB gz). Accessibility on web is a hidden semantic mirror (`#zelo-a11y`, synced from the arena per frame; Click/Focus forwarded by synthesised pointer/tab paths) with the pure mapping host-tested and its browser steps not yet verified — see [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) and [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md). |
 | `zelo-gpu` | Opt-in `wgpu` backend (feature `gpu`): WGSL SDF paint shaders with CPU-rasterized mask textures for text/paths/icons, mirrored readback, surface presenter, and `zelo::run_gpu` CPU fallback. |
 
@@ -68,7 +68,8 @@ public interface.
 
 `zelo` builds the framework alone by default; the component catalog and the headless bridge
 are opt-in, so a consumer never links demo or verification code. The crate is not
-published yet, so depend on a local checkout:
+published yet (explicit Phase 10 decision: **not published for 1.0** — see
+[docs/PUBLISH.md](docs/PUBLISH.md) for metadata and dry-run evidence), so depend on a local checkout:
 
 ```toml
 zelo = { path = "../zelo/crates/zelo", features = ["catalog", "harness"] }
