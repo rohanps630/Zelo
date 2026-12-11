@@ -88,6 +88,28 @@ pub(crate) fn pointer_button(button: i16) -> PointerButton {
     }
 }
 
+/// Logical pixels per wheel line/notch on web, matching the native
+/// adapter's fixed 24px line (`MouseScrollDelta::LineDelta` in
+/// `zelo-platform`'s winit bridge; see `docs/LIMITATIONS.md`).
+pub(crate) const WHEEL_LINE_PX: f64 = 24.0;
+
+/// Converts one DOM wheel-delta axis to logical pixels. Browsers report
+/// deltaY positive on scroll-down, which is already the runtime's sign
+/// convention (native negates winit's opposite-sign deltas before
+/// dispatching the same `AppEvent::Scroll`). `delta_mode` is the DOM
+/// `deltaMode`: 0 = pixels (CSS px are logical px here), 1 = lines,
+/// 2 = pages (one viewport extent, supplied as `page_extent`); unknown
+/// modes fall back to pixels.
+#[must_use]
+pub(crate) fn wheel_delta(delta: f64, delta_mode: u32, page_extent: f32) -> f32 {
+    let factor = match delta_mode {
+        1 => WHEEL_LINE_PX,
+        2 => f64::from(page_extent.max(0.0)),
+        _ => 1.0,
+    };
+    (delta * factor) as f32
+}
+
 /// The [`AppEvent::ContextMenu`] for a secondary press at `point`: the
 /// nearest keyed interactive target under the pointer, mirroring the
 /// native adapter's `hit_interactive_key` resolution. Empty space and
@@ -384,11 +406,11 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 return;
             };
             event.prevent_default();
-            let factor = if event.delta_mode() == 1 { 16.0 } else { 1.0 };
             let mut state = wheel.borrow_mut();
+            let viewport = state.runtime.viewport();
             state.runtime.handle_app_event(AppEvent::Scroll {
-                delta_x: (event.delta_x() * factor) as f32,
-                delta_y: (event.delta_y() * factor) as f32,
+                delta_x: wheel_delta(event.delta_x(), event.delta_mode(), viewport.width),
+                delta_y: wheel_delta(event.delta_y(), event.delta_mode(), viewport.height),
             });
             if state.runtime.wants_frame() {
                 state.frame();
@@ -471,6 +493,21 @@ mod tests {
             "outside the root raises nothing"
         );
         Ok(())
+    }
+
+    #[test]
+    fn wheel_deltas_match_native_line_and_pixel_semantics() {
+        // Pixel mode passes CSS pixels through (already logical px).
+        assert_eq!(wheel_delta(120.0, 0, 600.0), 120.0);
+        assert_eq!(wheel_delta(-120.0, 0, 600.0), -120.0);
+        // Line mode uses the native fixed 24px line (not 16).
+        assert_eq!(wheel_delta(3.0, 1, 600.0), 72.0);
+        assert_eq!(wheel_delta(-1.0, 1, 600.0), -24.0);
+        // Page mode is one viewport extent per page.
+        assert_eq!(wheel_delta(1.0, 2, 600.0), 600.0);
+        assert_eq!(wheel_delta(-0.5, 2, 600.0), -300.0);
+        // Unknown modes fall back to pixels.
+        assert_eq!(wheel_delta(10.0, 99, 600.0), 10.0);
     }
 
     #[test]
