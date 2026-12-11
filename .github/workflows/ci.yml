@@ -119,7 +119,9 @@ jobs:
       # runner bounds cost/flake while still enforcing the tight numbers.
       - name: Release perf budgets
         if: runner.os == 'macOS'
-        run: cargo test --release -p zelo --test perf_budgets
+        run: |
+          cargo test --release -p zelo --test perf_budgets
+          cargo test --release -p zelo --test perf_scaling
 
       - name: Docs
         env:
