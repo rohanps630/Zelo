@@ -7,6 +7,23 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Accessibility contract (Phase 4): the semantic JSON
+  (`dump_semantic_json`) now carries checked, numeric
+  value/min/max, expanded, disabled, invalid, required,
+  description, live politeness, level, string value, and the
+  advertised action names per node (additive). Labelled
+  checkbox/radio rows (and any control whose name synthesises from
+  a caption) expose exactly one accessible name — the duplicate
+  text child is no longer published in the AccessKit tree (it
+  stays in the arena and still paints). Every catalog page's key
+  control has role/name/state assertions in `catalog_coverage`,
+  and `docs/ACCESSIBILITY.md` carries the desktop AT checklist
+  (all rows NOT VERIFIED — no screen-reader session has been run)
+  plus the per-component contract table. On web, a hidden semantic
+  mirror (`#zelo-a11y`) now mirrors the visible tree per frame;
+  Click/Focus are forwarded by synthesised pointer/tab paths and
+  the other advertised actions are not forwarded yet. Browser
+  mirror steps are NOT VERIFIED (see `docs/WEB_CHECKLIST.md`).
 - Web platform parity (Phase 3): `zelo-web` now dispatches
   `AppEvent::ContextMenu` on right-click (keyed interactive target
   under the pointer, as on native), clears hover/press on
