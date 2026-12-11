@@ -155,7 +155,7 @@ fn ambiguous_label_is_an_error_and_nth_works() -> Result<(), HarnessError> {
 }
 
 #[test]
-fn invalid_scale_is_rejected_below_one_accepted() -> Result<(), HarnessError> {
+fn invalid_scale_is_rejected_and_sub_one_clamps() -> Result<(), HarnessError> {
     assert!(matches!(
         Agent::try_new(Runtime::new(seam_app(), Size::new(300.0, 200.0)), 0.0),
         Err(HarnessError::InvalidScale { .. })
@@ -170,8 +170,8 @@ fn invalid_scale_is_rejected_below_one_accepted() -> Result<(), HarnessError> {
     agent.resize(Size::new(300.0, 200.0), 0.5)?;
     assert_eq!(
         agent.scale_factor(),
-        0.5,
-        "sub-1.0 scales are accepted, not clamped"
+        1.0,
+        "sub-1.0 scales clamp to 1.0 (the renderer minimum, V6-29)"
     );
     assert_eq!(
         agent.viewport_rect().width,

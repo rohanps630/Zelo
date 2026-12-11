@@ -5,6 +5,7 @@
 
 use zelo::prelude::*;
 use zelo_core::DirtyFlags;
+use zelo_harness::{Agent, HarnessTarget};
 
 const FOCUS_BETA: ActionId = ActionId::new("focus_paint.beta");
 const CLEAR_FOCUS: ActionId = ActionId::new("focus_paint.clear");
@@ -139,4 +140,35 @@ fn action_focus_repaints_both_rings_and_clearing_repaints_the_old_one() {
         !rt.last_dirty().is_empty(),
         "the focus-clear frame must repaint the erased ring"
     );
+}
+
+/// The renderer requires a scale of at least 1.0, so the harness clamps
+/// sub-1.0 scales to 1.0 instead of accepting them (V6-29): both the
+/// reported scale and the presented surface use the clamped value.
+#[test]
+fn sub_1_dpr_is_clamped_to_1_by_agent_and_surface() -> Result<(), Box<dyn std::error::Error>> {
+    let mut agent = Agent::try_new(Runtime::new(TwoButtons, Size::new(300.0, 120.0)), 0.5)?;
+    assert_eq!(
+        agent.scale_factor(),
+        1.0,
+        "try_new must clamp a sub-1.0 scale to 1.0"
+    );
+    agent.frame();
+    assert_eq!(
+        agent.target().surface().width(),
+        300,
+        "the surface must use the clamped 1.0 scale"
+    );
+    agent.resize(Size::new(300.0, 120.0), 0.5)?;
+    assert_eq!(
+        agent.scale_factor(),
+        1.0,
+        "resize must clamp a sub-1.0 scale to 1.0"
+    );
+    assert_eq!(
+        agent.target().surface().width(),
+        300,
+        "the surface must stay at the clamped 1.0 scale after resize"
+    );
+    Ok(())
 }

@@ -128,8 +128,8 @@ impl<T: HarnessTarget> Agent<T> {
     }
 
     /// Validated constructor: rejects non-finite or non-positive scale
-    /// factors instead of silently clamping them (T31d). Values below
-    /// 1.0 are accepted.
+    /// factors (T31d). Values below 1.0 are clamped to 1.0 — the
+    /// renderer requires a scale of at least 1.0 (V6-29).
     pub fn try_new(target: T, scale_factor: f32) -> Result<Self, HarnessError> {
         if !scale_factor.is_finite() || scale_factor <= 0.0 {
             return Err(HarnessError::InvalidScale {
@@ -437,13 +437,15 @@ impl<T: HarnessTarget> Agent<T> {
     }
 
     /// Resizes the viewport at a new device-pixel ratio. Scale factors
-    /// below 1.0 are accepted; non-finite or non-positive scales error.
+    /// below 1.0 are clamped to 1.0 — the renderer requires a scale of
+    /// at least 1.0 (V6-29); non-finite or non-positive scales error.
     pub fn resize(&mut self, size: Size, scale_factor: f32) -> Result<(), HarnessError> {
         if !scale_factor.is_finite() || scale_factor <= 0.0 {
             return Err(HarnessError::InvalidScale {
                 scale: scale_factor,
             });
         }
+        let scale_factor = scale_factor.max(1.0);
         self.scale_factor = scale_factor;
         self.window_size = Some(size);
         self.target.resize(size, scale_factor);
