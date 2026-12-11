@@ -7,6 +7,9 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- `AppEvent::AccessClick` is deprecated: it is never emitted (AccessKit
+  clicks arrive as `AppEvent::Activate`, or route to `on_action` via a
+  node's `.action(..)`). The variant is kept for source compatibility.
 - Verification truth (Phase 1): CI now gates the `audit_gpu` integration
   suite on macOS (`ZELO_REQUIRE_GPU_TESTS=1`); the span-measurement oracle
   is falsifiable in `zelo-cpu` and the timer regression runs on the

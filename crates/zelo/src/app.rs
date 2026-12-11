@@ -68,6 +68,9 @@ pub enum AppEvent {
     },
     FocusChanged(bool),
     /// An assistive technology activated this node.
+    #[deprecated(
+        note = "never emitted; AccessKit clicks arrive as AppEvent::Activate (or on_action). Kept for source compatibility."
+    )]
     AccessClick {
         node: NodeId,
     },
