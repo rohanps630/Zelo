@@ -61,7 +61,11 @@ updated in the same change.
 - **Overlays:** `OverlayHost` is stack/focus bookkeeping. Content mounted with
   `mount_into` lives outside reconcile and is removed by the next rebuild —
   persistent overlays keep their content in the view plan (the catalog
-  pattern). Popovers use the non-trapping `Popover` role. View-placed
+  pattern). Popovers use the non-trapping `Popover` role: Escape dismisses
+  them (`AppEvent::Dismiss`) while Tab still leaves them. Invisible
+  subtrees own no focus or dismiss scope — a dialog under a
+  `visible(false)` wrapper neither traps Tab nor swallows Escape.
+  View-placed
   overlays come in anchor-only and viewport forms (T28g): context menus
   clamp inside the viewport by their exact panel size (`menu_size`), while
   popovers and tooltips take a caller-supplied size/width because view
@@ -126,3 +130,6 @@ updated in the same change.
 - **Sweep viewport:** `zelo_harness::sweep`/`sweep_items` resize the agent
   to each `ViewportSpec` (size and scale) before settling, so a factory
   that ignores the spec cannot pass a viewport it never rendered.
+- **Harness scale:** `Agent::try_new`/`Agent::resize` clamp device-pixel
+  ratios below 1.0 to 1.0 (the renderer requires scale ≥ 1.0);
+  non-finite or non-positive scales are rejected.

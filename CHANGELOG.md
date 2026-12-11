@@ -10,6 +10,14 @@ note and are removed by the next minor. MSRV is pinned in the root
 - `AppEvent::AccessClick` is deprecated: it is never emitted (AccessKit
   clicks arrive as `AppEvent::Activate`, or route to `on_action` via a
   node's `.action(..)`). The variant is kept for source compatibility.
+- Interaction & focus correctness (Phase 2): programmatic focus
+  (`Cx::focus_node`) repaints the old and new focus holders; invisible
+  subtrees own no focus/dismiss scope, so a dialog under a
+  `visible(false)` wrapper no longer traps Tab or swallows Escape;
+  popovers dismiss on Escape without trapping Tab;
+  `Arena::reorder_children` reports cycle-forming and duplicate orders
+  as `PhaseError::CycleOrDepthLimit`; caret/selection colour changes
+  mark paint dirty; the harness clamps sub-1.0 DPRs to 1.0.
 - Verification truth (Phase 1): CI now gates the `audit_gpu` integration
   suite on macOS (`ZELO_REQUIRE_GPU_TESTS=1`); the span-measurement oracle
   is falsifiable in `zelo-cpu` and the timer regression runs on the
