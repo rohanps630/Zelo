@@ -25,6 +25,11 @@ Conventions used below:
   the widget says so, never activates by pointer, keyboard, or AT
   action, and advertises no Click/Focus action. This is
   runtime-enforced, not per-widget (`interaction_matrix` tests).
+- A primary pointer press focuses the pressed focusable control
+  (runtime, Phase 7a gap G9); secondary presses, disabled controls,
+  and empty space never take focus. Caret placement inside a text
+  field on press remains app-side (`TextEdit::pointer_down` via
+  `Cx::hit_test_text`), as the catalog does.
 
 ## Summary
 
@@ -400,8 +405,11 @@ for the composition:
 - **Theme**: handle `border` rest, `border_strong` hover, `accent`
   active/dragging, `focus_ring` focused.
 - **Responsive**: orientation is app-chosen per viewport (reference
-  uses a horizontal split only at wide widths and stacks at 320px);
-  panes clamp to a minimum ratio so neither collapses.
+  uses a horizontal split only at wide widths; at 320px the summary
+  pane collapses away entirely rather than stacking past the
+  viewport height — stacking both panes overflowed 640px in the
+  reference journey and was caught by invariants); panes clamp to a
+  minimum ratio so neither collapses at wide widths.
 - **Errors**: non-finite/out-of-range ratios are clamped by
   `SplitState` setters.
 - **Lifecycle**: `SplitState` is app state; dragging flag clears on
@@ -465,6 +473,8 @@ for the composition:
 | G6 | Toast pill has no key/action seam (label-routed) | Documented as the single-toast contract above; not fixed in kit (a pill-addressing API is a design change for Phase 10's surface freeze). Reference journey proves dismiss works. |
 | G7 | View-plan dialog focus return is not automatic (only `OverlayHost` restore existed, for out-of-plan overlays) | Documented pattern (record trigger key, restore on close) in the Dialog row; reference journey proves it. No kit change needed — the pattern uses existing `Cx` seams. |
 | G8 | Suspend/resume seam missing on native (no `PlatformEvent` variants / winit forwarding) and web (no `visibilitychange`) | Stop-and-report per brief: exact seam recorded in `APP_LIFECYCLE.md`. Platform crates untouched. |
+| G9 | A pointer press never moved keyboard focus, contradicting ARCHITECTURE's interaction model ("A press focuses that control"); the catalog reimplemented click-focus app-side per control | Runtime fix in `app/interaction.rs` dispatch: primary press focuses the hit focusable control (old+new repaint-dirtied); secondary/disabled/empty presses do not. Tests: `crates/zelo/tests/press_focus.rs` (3 failed before, pass after; fault: reverting to secondary-only focus fails `primary_press_focuses_the_pressed_button`). |
+| G10 | `toggle_auto` (and `switch_auto` fills) computed hover/active fills from `on` only, ignoring `enabled`: a disabled-on toggle paired muted text with accent fills (contrast ≈1.1, caught by harness invariants in the reference Tasks journey) | Kit fix: disabled controls paint no interaction fills (styles stay on the rest fill). Test: `disabled_toggle_and_switch_paint_no_interaction_fills` in `contract_gaps.rs`; styled forms were already correct. |
 
 Pixel impact of G1–G3: none (roles/descriptions/expanded are not
 painted); the golden suite must stay byte-identical — verified in the

@@ -7,6 +7,30 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Application foundations (Phase 7): a small explicit task/lifecycle
+  model (`docs/APP_LIFECYCLE.md`) — `TaskSlot`/`TaskToken` ownership
+  with `Cx::after_tagged` / `WakeupSender::send_tagged` delivery,
+  cancel-on-drop (unmount), supersede, double-cancel safety, and a
+  terminal `Runtime::shutdown()` gate (platform `Shutdown` closes it
+  after the app's final event); no task runtime was added. A primary
+  pointer press now focuses the pressed control in the runtime
+  (ARCHITECTURE's documented model; previously app-side only).
+  `docs/COMPONENT_CONTRACTS.md` records one contract per component
+  family (states, input, keyboard, focus, a11y, theme, responsive,
+  errors, lifecycle, controlled state, owning tests); gap fixes from
+  it: `table`/`table_auto` now emit Table/Cell/ColumnHeader roles and
+  announce the active sort direction, select triggers default to
+  `expanded(false)`, and disabled `toggle_auto`/`switch_auto` paint
+  no interaction fills. The reference application
+  (`crates/zelo/examples/reference/`, public API only) exercises a
+  validated settings form, a 1,000-row keyed virtualized table with
+  sort/selection, a focus-restoring confirm dialog, a keyboard
+  command palette, toast, a cancellable background task, light/dark
+  themes, and 320/1280 responsive layouts, with scripted headless
+  journeys (`--headless <journey>`, `reference_journeys` tests) and
+  PNG evidence. Suspend/resume platform seams remain missing
+  (documented, not faked).
+
 - Scale & performance (Phase 6): the 10k-node rebuild ceiling is fixed
   at its root — `Arena::reorder_children` validated wide child orders
   with a quadratic linear scan on every rebuild (~15 ms at 10k children,

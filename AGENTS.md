@@ -93,6 +93,9 @@ agent.write_png(Path::new("app.png"))?;
 6. Respect the 550-line ratchet; extract before growing a near-limit file.
 
 ## Recipes
-- **Text field:** give the element `.key("name")`, route with `cx.focused_key()`, call `cx.edit_text(&mut self.name, &event)` for `Text`/`ImePreedit`/`KeyDown`/`KeyRepeat`. Never route by label string. (Catalog itself keeps label identification by construction — see `docs/LIMITATIONS.md`.)
+- **Reference app:** `crates/zelo/examples/reference/` is the multi-screen pattern library (settings form, keyed 1k table, dialog focus return, palette, toast, task slot, theme, responsive) with `--headless <journey>` scripted PNG journeys; contracts in `docs/COMPONENT_CONTRACTS.md`, task ownership in `docs/APP_LIFECYCLE.md`.
+- **Background work:** one `TaskSlot` per owner; `slot.begin()` → token → `cx.after_tagged` / `sender.send_tagged`; dropping the slot (unmount) or `cancel()` stales it and the runtime drops late results; `Runtime::shutdown()` is terminal for delivery.
+- **Clicks focus:** a primary press focuses the pressed control (runtime); caret placement on press stays app-side (`TextEdit::pointer_down`).
+- **Text field:** give the element `.key("name")`, route with `cx.focused_key()`, call `cx.edit_text(&mut self.name, &event)` for `Text`/`ImePreedit`/`KeyDown`/`KeyRepeat`. Never route by label string. Key every ancestor (incl. a `field_with` wrapper) or the `NodeKey::path` stops matching. (Catalog itself keeps label identification by construction — see `docs/LIMITATIONS.md`.)
 - **Dialog:** content in the view plan with `SemanticRole::Dialog` (traps Tab, Escape delivers `AppEvent::Dismiss`); `OverlayHost` is stack/focus bookkeeping — `mount_into` overlays live outside reconcile and are removed by the next rebuild (re-mount or close explicitly).
 - **List flow:** key every row by its data index (`VirtualList` does); never rely on positional identity for dynamic lists.

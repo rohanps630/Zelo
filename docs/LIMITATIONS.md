@@ -76,6 +76,11 @@ updated in the same change.
 - **Identity:** unkeyed children inherit positional identity (documented):
   inserting/removing unkeyed siblings shifts focus/state by slot. Key dynamic
   lists. Duplicate sibling keys are reported and deterministically re-keyed.
+  `table`/`table_auto` rows are positional by construction (rows carry no
+  ids): for data-keyed identity at scale use the `VirtualList` composition
+  (rows keyed by data id) shown by the reference app. Toast dismissal is
+  routed by the pill's fixed "Dismiss toast" label, so the supported
+  pattern is a single toast at a time.
 - **View purity:** `view()` must be pure; debug builds report arena mutation
   through `Cx` during `view`. `Cx::arena`/`Cx::keymap` remain mutable in
   event handlers (legitimate), but mutating during `view` corrupts the plan
@@ -129,10 +134,24 @@ updated in the same change.
   approximation behaviour for engine-less callers. Caret/selection
   *painting* is alignment- and bidi-correct via parley
   cursor/selection geometry (T35b).
-- **Timers/tasks:** there is no task-spawn runtime by design. `Cx::after`
-  returns a `TimerId` for cancellation; stale worker results are suppressed
-  with the documented token recipe (tag each request, compare in
-  `on_message`). Drops at the 1024 caps are reported via `last_error`.
+- **Timers/tasks:** there is no task-spawn runtime by design (no spawn
+  API, priorities, or persistence — `docs/APP_LIFECYCLE.md`). `Cx::after`
+  returns a `TimerId` for cancellation; owned work uses the Phase 7a
+  token seam (`TaskSlot`/`TaskToken`, `Cx::after_tagged`,
+  `WakeupSender::send_tagged`): cancelled, superseded, dropped-owner,
+  and post-shutdown results are dropped by the runtime at delivery.
+  Untagged timers/workers keep the older behaviour while running and
+  are dropped after shutdown. Drops at the 1024 caps are reported via
+  `last_error`.
+- **Lifecycle:** there are no suspend/resume events. `PlatformEvent`
+  has no `Suspended`/`Resumed` variants, the winit backend does not
+  forward them, and `zelo-web` has no `visibilitychange` listener, so
+  apps cannot pause work on OS suspend (timers keep their deadlines;
+  `FocusChanged(false)` is only a window-focus hint). The Phase 7
+  reference app is verified headlessly (journeys + PNGs); a windowed
+  smoke run and any browser run of it are **NOT VERIFIED** (manual
+  paths only — see `docs/APP_LIFECYCLE.md` for the exact missing
+  seams).
 - **Reduced motion** has no OS query (winit exposes none on desktop);
   `Cx::set_reduced_motion` is the documented switch. The initial OS
   theme, by contrast, is delivered once at startup (T34c).

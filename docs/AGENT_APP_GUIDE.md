@@ -231,3 +231,74 @@ wrapper. Key **every** ancestor — root, screen, the wrapper
 `cx.focused_key() == Some(NodeKey::path(&["app", "settings", "name-field", "name"]))`.
 An unkeyed ancestor inserts a positional segment and the path stops
 matching.
+
+## 5. The reference app: the patterns, assembled
+
+`crates/zelo/examples/reference/` is a complete multi-screen app on
+the public API only (no catalog imports): a validated settings form,
+a 1,000-row keyed table, a confirm dialog, a command palette, a task
+panel, and a toast — run it windowed, or script it headlessly:
+
+```bash
+cargo run -p zelo --example reference                              # windowed (manual smoke)
+cargo run -p zelo --example reference -- --headless all            # journeys + PNGs
+cargo run -p zelo --example reference -- --headless records --png-dir artifacts/reference
+```
+
+Per-pattern pointers (full contracts: `docs/COMPONENT_CONTRACTS.md`):
+
+- **Settings form** (`screens.rs::settings_view`): `field_with`
+  around `TextEdit::view_auto` controls keyed at every ancestor (the
+  §4 key note), pure validators (`required`/`email_basic` via
+  `first_error`) gated on a `save_attempted` flag so errors appear on
+  submit and then clear live. A success writes a summary line and
+  raises the toast. At ≥720px the form splits from a live summary
+  pane (`split_pane_auto`, handle stepped by keyboard or dragged);
+  below that the summary collapses away.
+- **Validation errors are semantics, not just paint**: `field_with`
+  marks the control `invalid`/`required` and links the error as its
+  description; the error line is a polite live region.
+- **1,000-row table** (`screens.rs::records_view`): don't feed
+  `table_auto` 1,000 rows — sort your own keyed records, mount only
+  `VirtualList::visible_range()` rows keyed by **data id**, keep
+  selection by id, and let roving dispatch `Step` (or handle arrows
+  in the reducer) when focus walks rows. Column set follows
+  `cx.viewport` (Kind drops below 560px). Arena size stays
+  viewport-bound: the journey asserts it.
+- **Confirm dialog with focus return**: dialog content in the view
+  plan (`dialog(...)`, Dialog role traps Tab, Escape arrives as
+  `AppEvent::Dismiss`). Record nothing — restore by label/key on
+  every close path (Escape, Cancel, Confirm all call the same
+  `close_confirm` that refocuses the trigger). Keep the trigger
+  enabled after confirm (selection moves to the successor record)
+  or focus has nowhere allowed to land.
+- **Command palette** (`screens.rs::palette_view`): `init` binds
+  `KeyChord::primary(Key::Character('k'))`; opening sets a
+  pending-focus flag retried at the top of `on_event`/`on_tick`
+  until the field mounts and takes focus (a sleeping frontend never
+  pumps the mounting frame otherwise). Arrows/Enter are the app's
+  (the field keeps focus; rows are non-focusable), Escape is the
+  runtime's `Dismiss` — both close paths restore the trigger.
+- **Toast**: `toast_auto` plus an untagged `Cx::after` expiry; the
+  pill dismisses by its fixed `"Dismiss toast"` label (single-toast
+  pattern — see the contract table's toast row). It never steals
+  focus.
+- **Theme switch**: one `dark: bool` in app state; `theme()` picks
+  `Theme::dark()/light()` per frame and `background()` returns the
+  same theme's `bg` (forgetting the override clears the canvas to
+  the dark colour under a light UI).
+- **Responsive shell**: breakpoints are pure functions of
+  `cx.viewport` in `view()` (resize already rebuilds): <560px stacks
+  the header, wraps its controls, drops table columns, and drops
+  the summary pane; ≥720px allows the split. Verify with the §3
+  loop at 320 and 1280 in both themes — the reference journeys do
+  exactly this and assert zero invariant violations at each stop.
+- **Clicks focus**: a primary press focuses the pressed control in
+  the runtime (Phase 7a), so click-then-type and click-then-arrow
+  journeys need no Tab preamble; caret placement inside a field on
+  press is still the app's `TextEdit::pointer_down` recipe.
+
+A windowed run of the reference app is a manual smoke check; the
+headless journeys are the automated evidence (state/focus/semantics
+assertions plus PNGs a human reviews). Screen-reader behaviour of
+all of the above is NOT VERIFIED — see `docs/ACCESSIBILITY.md`.
