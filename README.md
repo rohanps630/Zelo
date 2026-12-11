@@ -173,15 +173,16 @@ catalog style from those tokens instead of ad-hoc literals.
 
 ## Measured performance
 
-Measured on this machine (Apple silicon, `--release`) with
-`cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR:
+Measured on this machine (Apple silicon, `--release`, 2026-12-11) with
+`cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR
+(five runs; medians below, cold range across the five runs):
 
 | Frame | Result |
 |---|---|
-| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 109 ms |
-| Hover frame | 0.06 ms, 0.25% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 1.0 ms, 41 mounted nodes |
-| Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
+| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 8.8 ms median (range 8.5–10.1 ms) |
+| Hover frame | 0.023 ms, 0.26% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 0.83 ms median, 41 mounted nodes |
+| Idle frame | 0.77 µs median, 0 dirty regions, 0 paint commands |
 
 The hover row is the catalog's Button page (~30 nodes). Hover, press, and
 focus transitions are *repaints, not rebuilds*, for every control the
@@ -193,14 +194,15 @@ is skipped when nothing geometric changed. The fast path is per
 control: a control whose state the view *did* read via
 `Cx::state_of`/`hovered_*`/`focused_*` still rebuilds on its own
 transitions, and nothing else pays for it. Measured full hover frames (`--release`, 1.0 DPR,
-same machine, a column of N buttons):
+same machine, 2026-12-11, a column of N buttons;
+`cargo test --release -p zelo --test perf_scaling -- --nocapture`):
 
 | Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
 |---|---|---|
-| 100 | 0.03 ms | 0.07 ms |
-| 1,000 | 0.08 ms | 0.42 ms |
-| 4,000 | 0.25 ms | 1.6 ms |
-| 10,000 | 0.6 ms | 6.0 ms |
+| 100 | 0.02 ms | 0.06 ms |
+| 1,000 | 0.11 ms | 0.61 ms |
+| 4,000 | 0.39 ms | 4.19 ms |
+| 10,000 | 1.02 ms | 20.4 ms |
 
 The remaining growth on the declarative path is the tree walk and hit-test.
 
