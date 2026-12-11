@@ -10,8 +10,9 @@ note and are removed by the next minor. MSRV is pinned in the root
 - Verification truth (Phase 1): CI now gates the `audit_gpu` integration
   suite on macOS (`ZELO_REQUIRE_GPU_TESTS=1`); the span-measurement oracle
   is falsifiable in `zelo-cpu` and the timer regression runs on the
-  virtual clock; release perf budgets tightened to <= ~3x measured with a
-  new reproducible `perf_scaling` measurement; README numbers replaced
+  virtual clock; release perf budgets tightened (idle 5 µs, hover 100 µs,
+  4k 12 ms, scroll 5 ms, scaling 1/2/3 ms) with a new reproducible
+  `perf_scaling` measurement; README numbers replaced
   with measured medians (2026-12-11); MSRV 1.88 tests run in CI and the
   stable toolchain is pinned; pixel goldens cover all 32 catalog pages
   (light + dark) at 1.0 DPR; `sweep` applies the viewport spec; `zelo

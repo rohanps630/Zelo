@@ -1,5 +1,5 @@
 //! Perf budgets: the regression net for the dirty-rect and reconciliation
-//! model, asserted within ~3x of measured values on this machine.
+//! model, asserted near measured medians (idle 5 µs: median of 100 frames).
 
 use std::time::{Duration, Instant};
 
