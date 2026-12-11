@@ -160,6 +160,32 @@ impl TextEngine {
         self.register_as(data, [GenericFamily::Monospace]);
     }
 
+    /// Registers several faces as one sans generic stack (Phase 5b:
+    /// bundled Regular+Bold+Italic). Unlike repeated
+    /// [`Self::register_font_data`] calls — each of which re-points the
+    /// generic at only its own faces — the stack keeps every face, so
+    /// parley picks the real bold/italic face per run. Clears the
+    /// layout cache once, like `register_as`.
+    pub(crate) fn register_sans_font_datas(&mut self, datas: &[&[u8]]) {
+        self.layout_cache.clear();
+        let mut families = Vec::new();
+        for data in datas {
+            let ids: Vec<_> = self
+                .font_cx
+                .collection
+                .register_fonts(parley::fontique::Blob::from((*data).to_vec()), None)
+                .iter()
+                .map(|(id, _fonts)| *id)
+                .collect();
+            families.extend(ids);
+        }
+        for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
+            self.font_cx
+                .collection
+                .set_generic_families(generic, families.iter().copied());
+        }
+    }
+
     fn register_as(&mut self, data: Vec<u8>, generics: impl IntoIterator<Item = GenericFamily>) {
         // Font set changed: every cached layout may shape differently now.
         self.layout_cache.clear();

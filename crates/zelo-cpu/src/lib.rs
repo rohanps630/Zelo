@@ -37,6 +37,16 @@ pub use text::{DecorationRect, EngineMeasure, GlyphAtlas, MeasureStyle, TextDraw
 /// text shaping/rendering identical on every machine and OS.
 #[cfg(feature = "bundled-font")]
 pub const BUNDLED_SANS: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+/// Bundled Inter Bold (SIL OFL 1.1, same license file as Regular):
+/// a Latin-subset face built from the Inter 3.19 desktop OTF (see
+/// `docs/TYPOGRAPHY.md` for the subset ranges and command), so
+/// bundled builds shape real bold instead of synthesizing it.
+#[cfg(feature = "bundled-font")]
+pub const BUNDLED_SANS_BOLD: &[u8] = include_bytes!("../assets/Inter-Bold.otf");
+/// Bundled Inter Italic (SIL OFL 1.1): same subset provenance as
+/// [`BUNDLED_SANS_BOLD`]; bundled italic runs use the real face.
+#[cfg(feature = "bundled-font")]
+pub const BUNDLED_SANS_ITALIC: &[u8] = include_bytes!("../assets/Inter-Italic.otf");
 /// Embedded IBM Plex Mono (OFL, see `assets/IBMPlexMono-OFL.txt`), registered
 /// as the monospace generic so code renders identically on every OS.
 pub const BUNDLED_MONO: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
@@ -503,9 +513,11 @@ impl Renderer for CpuRenderer {
 }
 
 /// Registers the bundled sans + monospace faces on `engine` (idempotent:
-/// re-registering the same faces just re-points the generics).
+/// re-registering the same faces just re-points the generics). The sans
+/// generic carries Regular+Bold+Italic together so parley resolves real
+/// faces per weight/style; the monospace generic stays Regular-only.
 #[cfg(feature = "bundled-font")]
 pub(crate) fn register_bundled_fonts(engine: &mut TextEngine) {
-    engine.register_font_data(BUNDLED_SANS.to_vec());
+    engine.register_sans_font_datas(&[BUNDLED_SANS, BUNDLED_SANS_BOLD, BUNDLED_SANS_ITALIC]);
     engine.register_mono_font_data(BUNDLED_MONO.to_vec());
 }
