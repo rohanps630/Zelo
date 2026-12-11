@@ -6,8 +6,9 @@
 
 use zelo::catalog::manifest::{component_manifest_json, validate_manifest_json};
 
-/// Stable code for an invalid manifest document (`docs/ERRORS.md`).
-pub const INVALID_MANIFEST_CODE: &str = "ZELO-009";
+/// Stable code for an invalid manifest document (`docs/ERRORS.md`),
+/// derived from the facade table so the two cannot drift.
+pub const INVALID_MANIFEST_CODE: &str = zelo::app::ErrorCode::InvalidManifest.code();
 
 /// Pure validation step, split out so tests can pin the failure path
 /// without spawning the binary.

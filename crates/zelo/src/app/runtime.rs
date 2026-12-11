@@ -396,6 +396,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.last_error.as_deref()
     }
 
+    /// Stable `ZELO-NNN` code for [`Self::last_error`], when the
+    /// message is one of the classified framework mistakes
+    /// (`docs/ERRORS.md`). Additive: the message text is unchanged.
+    #[must_use]
+    pub fn last_error_code(&self) -> Option<crate::app::ErrorCode> {
+        self.last_error
+            .as_deref()
+            .and_then(crate::app::ErrorCode::from_runtime_message)
+    }
+
     /// Rebuilds the retained tree in place, reconciling the view by key.
     ///
     /// Matching the new view against the live nodes keeps every `NodeId` that

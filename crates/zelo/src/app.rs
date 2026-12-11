@@ -1,6 +1,7 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
 mod cx;
+pub mod errors;
 mod interaction;
 mod keyboard;
 mod platform;
@@ -14,6 +15,7 @@ mod wakeup;
 mod tests;
 
 pub use cx::Cx;
+pub use errors::ErrorCode;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
 pub use tasks::{TaskSlot, TaskToken};

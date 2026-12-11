@@ -1,0 +1,45 @@
+# Structured error codes
+
+Common framework mistakes map to stable `ZELO-NNN` codes
+(`zelo::app::ErrorCode`) so humans, CI, and agents match on the code
+instead of scraping prose. Codes are **additive**: existing error
+types and message strings are unchanged. `Runtime::last_error_code()`
+derives the code for the current frame's `last_error()`; the CLI
+prints `[ZELO-NNN]` prefixes on the errors it owns (e.g. an invalid
+manifest). Codes are never reused or renumbered; new mistakes get
+the next number.
+
+## Code table
+
+| Code | Variant | Raised from | Meaning & fix |
+|---|---|---|---|
+| ZELO-001 | `DuplicateSiblingKey` | reconcile/plan duplicate detection; `Runtime::last_error` | Two siblings share a `.key(..)`. Keys must be unique under one parent; later occurrences are re-keyed positionally (identity stays stable). Give dynamic rows distinct keys. |
+| ZELO-002 | `ViewMutation` | `PhaseError::MutationDuringPaint`; impure-`view()` guard | Arena mutated during paint, or `view()` mutated through `Cx`. Build/mutate in `view()` planning and input handlers only. |
+| ZELO-003 | `InvalidPhaseTransition` | `PhaseError::InvalidPhaseTransition` | Illegal `FramePhase` jump. Legal cycle: InputMutation → LayoutFlush → PaintReadOnly → InputMutation. |
+| ZELO-004 | `CycleOrDepthLimit` | `PhaseError::CycleOrDepthLimit` (append/reorder) | Attach would form a cycle or exceed the depth cap. Check parent/child wiring. |
+| ZELO-005 | `MissingFeature` | `PlatformError::Unsupported` / `DialogUnavailable` / `ClipboardUnavailable`; surface-clamp notice | Operation unavailable in this build/backend (feature off, web/headless stub, no desktop session). Enable the feature or use the documented fallback. |
+| ZELO-006 | `WrongFieldKey` | `ErrorCode::wrong_field_key(focused, expected)` routing check | Text routed to a field that does not own focus. Route by `cx.focused_key()` vs the field's `.key(..)`, never by label. |
+| ZELO-007 | `BadScaleFactor` | `HarnessError::InvalidScale` (`Agent::try_new`, `Agent::resize`) | Scale/DPR not finite or ≤ 0. Sub-1.0 is clamped to 1.0 by the harness; zero/NaN is rejected. |
+| ZELO-008 | `MissingGpuAdapter` | `ErrorCode::from_gpu_probe(false)` | No GPU adapter found at startup. `run_gpu` falls back to CPU once, at startup; there is no later auto-switching. |
+| ZELO-009 | `InvalidManifest` | `zelo manifest` validation; `ManifestError` | Manifest document failed schema-v1 validation. Regenerate with `zelo manifest`. |
+| ZELO-010 | `LayoutFailed` | runtime `layout: …` last-error | Layout failed this frame; bounds are stale and the next frame recomputes. |
+| ZELO-011 | `RenderFailed` | runtime `render: …` last-error; `PlatformError::PresentFailed` | Frame render/present failed; surface not marked valid, frame retries. |
+| ZELO-012 | `ViewDepthTruncated` | runtime `MAX_EL_DEPTH` notice | View deeper than 512 levels; deepest content truncated. Flatten the tree. |
+| ZELO-013 | `WindowCreateFailed` | `PlatformError::WindowCreateFailed` | Native window creation failed (display server/session). See `docs/PLATFORMS.md`. |
+
+## API
+
+```rust
+use zelo::app::ErrorCode;
+
+let code = ErrorCode::from_phase_error(&phase_error);       // core arena errors
+let code = ErrorCode::from_platform_error(&platform_error); // windowing backend
+let msg_code = runtime.last_error_code();                   // per-frame runtime errors
+assert_eq!(code.code(), "ZELO-001");
+println!("{code}"); // "ZELO-001: duplicate sibling key: …" (code + actionable text)
+```
+
+Harness scale errors map through
+`ErrorCode::from_harness_error` (feature `harness`). Tests pin every
+row in `crates/zelo/tests/error_codes.rs`, including a live
+duplicate-key runtime frame and the harness `try_new` rejection.
