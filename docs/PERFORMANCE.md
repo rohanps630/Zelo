@@ -58,19 +58,19 @@ Post-fix column: median of 5 runs of `perf_scale` (each run a median of
 `reorder_children` change (single run, 2026-12-11; the audit's release
 probe measured 19.13 ms at 10k, consistent). `zelo bench` independently
 reports the 1k/10k rows (median of 9 frames per run): 1k declarative
-0.094 ms / rebuild 0.455 ms; 10k declarative 0.874 ms / rebuild
-5.741 ms; 10,001 nodes. The two harnesses differ only in sample count.
+0.096 ms / rebuild 0.468 ms; 10k declarative 0.880 ms / rebuild
+5.449 ms; 10,001 nodes. The two harnesses differ only in sample count.
 
 Phase 6 targets (M4, release, 5-run median) against the post-fix curve:
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Declarative hover at 10k ≤ 1 ms | 0.92 ms (`perf_scale`), 0.87 ms (`bench`) | met |
+| Declarative hover at 10k ≤ 1 ms | 0.92 ms (`perf_scale`), 0.88 ms (`bench`) | met |
 | Rebuild hover at 5k ≤ 8 ms | 3.63 ms | met |
 | Rebuild hover at 10k ≤ 16.6 ms | 6.74 ms | met |
 | 4k rebuild ≤ 12 ms | covered by the 5k row and the standing `perf_budgets` 4k budget (12 ms, release) | met |
-| 100k-row scroll ≤ 6 ms | 0.82 ms (`bench`, median of 5; 41 mounted nodes) | met |
-| Idle ≤ 3 µs | 0.81 µs (`bench`, median of 5 runs of 100-frame means) | met |
+| 100k-row scroll ≤ 6 ms | 0.85 ms (`bench`, median of 5; 41 mounted nodes) | met |
+| Idle ≤ 3 µs | 0.82 µs (`bench`, median of 5 runs of 100-frame means) | met |
 
 At 10k the other rebuild triggers cost the same path: toggle (a text
 event re-selecting a row) 6.62 ms median frame / 5.92 ms rebuild-only;
@@ -144,8 +144,8 @@ addressed, options (b)/(d) come back with that evidence.
 
 `cargo run --release -p zelo-cli -- bench --json`, 1280x800 logical at
 2.0 DPR, median of 5 runs on the measurement machine: cold catalog
-frame 7.34 ms (range 7.18–8.85), hover 0.022 ms (0.26% dirty), 100k-row
-virtual-list scroll 0.82 ms (41 mounted nodes), idle 0.81 µs. These
+frame 7.30 ms (range 7.22–9.03), hover 0.022 ms (0.26% dirty), 100k-row
+virtual-list scroll 0.85 ms (41 mounted nodes), idle 0.82 µs. These
 exclude window presentation; the cold row includes construction,
 mount, layout, glyph atlas warmup and first paint.
 

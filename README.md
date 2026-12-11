@@ -186,10 +186,10 @@ Measured on this machine (Apple silicon M4, `--release`, 2026-12-11) with
 
 | Frame | Result |
 |---|---|
-| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 7.34 ms median (range 7.18–8.85 ms) |
+| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 7.30 ms median (range 7.22–9.03 ms) |
 | Hover frame | 0.022 ms, 0.26% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 0.82 ms median, 41 mounted nodes |
-| Idle frame | 0.81 µs median, 0 dirty regions, 0 paint commands |
+| 100k-row virtual list scroll frame | 0.85 ms median, 41 mounted nodes |
+| Idle frame | 0.82 µs median, 0 dirty regions, 0 paint commands |
 
 The hover row is the catalog's Button page (~30 nodes). Hover, press, and
 focus transitions are *repaints, not rebuilds*, for every control the
