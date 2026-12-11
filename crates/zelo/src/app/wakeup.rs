@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use zelo_platform::WakeCallback;
 
+use super::tasks::{TaggedMessage, TaskToken};
+
 /// Type-erased message sent from a background thread or async task to `App::on_message`.
 pub type WorkerMessage = Box<dyn Any + Send>;
 
@@ -54,6 +56,21 @@ impl WakeupSender {
             }
         }
         self.wake();
+    }
+
+    /// Queues a typed message tagged with `token` and wakes the loop.
+    ///
+    /// The runtime drops the message at delivery time when the token is
+    /// no longer current (owner cancelled, superseded, dropped, or the
+    /// runtime shut down), so a late worker result can never reach a
+    /// dead owner. Sending with an already-stale token is a no-op (the
+    /// message is not queued and does not count against the cap); a
+    /// token cancelled *after* sending is caught at delivery.
+    pub fn send_tagged<T: Send + 'static>(&self, token: &TaskToken, message: T) {
+        if !token.is_current() {
+            return;
+        }
+        self.send(TaggedMessage::new(token.clone(), Box::new(message)));
     }
 
     /// Number of messages dropped because the queue hit its cap
@@ -132,6 +149,11 @@ impl WakeupQueue {
         if has_pending {
             waker();
         }
+    }
+
+    /// Drops every queued worker message without delivery (shutdown).
+    pub(super) fn clear(&self) {
+        let _ = self.drain();
     }
 
     /// Drains all queued worker messages in FIFO order.

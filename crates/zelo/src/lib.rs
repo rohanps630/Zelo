@@ -18,7 +18,10 @@ pub mod harness_runtime;
 
 #[cfg(feature = "gpu")]
 pub use app::run_gpu;
-pub use app::{App, AppEvent, Cx, Runtime, TimerId, Update, WakeupSender, WorkerMessage, run};
+pub use app::{
+    App, AppEvent, Cx, Runtime, TaskSlot, TaskToken, TimerId, Update, WakeupSender, WorkerMessage,
+    run,
+};
 #[cfg(feature = "catalog")]
 pub use catalog::Catalog;
 
@@ -26,7 +29,8 @@ pub use catalog::Catalog;
 /// platform seams, so `use zelo::prelude::*;` is all a typical app needs.
 pub mod prelude {
     pub use crate::app::{
-        App, AppEvent, Cx, Runtime, TimerId, Update, WakeupSender, WorkerMessage, run,
+        App, AppEvent, Cx, Runtime, TaskSlot, TaskToken, TimerId, Update, WakeupSender,
+        WorkerMessage, run,
     };
     pub use zelo_core::{
         ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, DirtyFlags, Display,

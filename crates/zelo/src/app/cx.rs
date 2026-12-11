@@ -16,6 +16,7 @@ use zelo_kit::{ClipboardText, EditOutcome, InteractionState, ScrollState, TextEd
 use zelo_platform::Clipboard;
 
 use super::runtime::InteractionReads;
+use super::tasks::{TaggedMessage, TaskToken};
 use super::timers::{TimerId, TimerQueue};
 use super::{AppEvent, WakeupSender};
 
@@ -91,6 +92,33 @@ impl Cx<'_> {
     pub fn after<T: Send + 'static>(&mut self, delay: Duration, message: T) -> TimerId {
         self.timers
             .after(delay, Box::new(message))
+            .unwrap_or(TimerId::INERT)
+    }
+
+    /// Like [`after`](Cx::after), but the message is tagged with a task
+    /// `token` from a [`TaskSlot`](super::TaskSlot) (see
+    /// `docs/APP_LIFECYCLE.md`).
+    ///
+    /// The runtime drops the delivery when the token is no longer
+    /// current — the owner cancelled, superseded, was dropped
+    /// (unmounted), or the runtime shut down — so scheduling owned
+    /// background work never needs a hand-rolled stale-token check in
+    /// `on_message`. Scheduling with an already-stale token returns
+    /// [`TimerId::INERT`] without queueing.
+    pub fn after_tagged<T: Send + 'static>(
+        &mut self,
+        token: &TaskToken,
+        delay: Duration,
+        message: T,
+    ) -> TimerId {
+        if !token.is_current() {
+            return TimerId::INERT;
+        }
+        self.timers
+            .after(
+                delay,
+                Box::new(TaggedMessage::new(token.clone(), Box::new(message))),
+            )
             .unwrap_or(TimerId::INERT)
     }
 

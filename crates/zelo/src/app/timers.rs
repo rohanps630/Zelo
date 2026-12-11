@@ -58,6 +58,8 @@ pub(crate) struct TimerQueue {
     next_seq: u64,
     /// Set when a schedule was dropped at the cap (reported once).
     overflowed: bool,
+    /// Terminal: after runtime shutdown every schedule is inert.
+    closed: bool,
 }
 
 impl TimerQueue {
@@ -70,7 +72,15 @@ impl TimerQueue {
             next_id: 1,
             next_seq: 0,
             overflowed: false,
+            closed: false,
         }
+    }
+
+    /// Terminal shutdown: pending timers are dropped and later schedules
+    /// go inert. Idempotent.
+    pub(super) fn shutdown(&mut self) {
+        self.closed = true;
+        self.timers.clear();
     }
 
     /// Folds real elapsed wall time into the queue clock.
@@ -83,6 +93,9 @@ impl TimerQueue {
     /// Schedules `message` to be delivered after `delay`.
     /// Returns `None` (and flags the drop) at the cap.
     pub(super) fn after(&mut self, delay: Duration, message: WorkerMessage) -> Option<TimerId> {
+        if self.closed {
+            return None;
+        }
         self.sync();
         if self.timers.len() >= MAX_TIMERS {
             self.overflowed = true;
@@ -217,8 +230,17 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Headless runs use fixed increments so a delayed message is deterministic;
     /// the native loop calls this when a timer deadline wakes it.
     pub fn advance_timers(&mut self, dt: Duration) -> bool {
+        if self.shut_down {
+            self.timers.shutdown();
+            return false;
+        }
         let mut changed = false;
         for message in self.timers.tick(dt) {
+            // Stale tagged results (cancelled/superseded/dropped owners)
+            // are dropped here, before the app can observe them.
+            let Some(message) = super::tasks::untag(message) else {
+                continue;
+            };
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
@@ -228,8 +250,15 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
     /// Delivers every timer whose wall-clock deadline has passed.
     pub(crate) fn fire_due_timers(&mut self) -> bool {
+        if self.shut_down {
+            self.timers.shutdown();
+            return false;
+        }
         let mut changed = false;
         for message in self.timers.fire_due() {
+            let Some(message) = super::tasks::untag(message) else {
+                continue;
+            };
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }

@@ -6,6 +6,7 @@ mod keyboard;
 mod platform;
 mod reconcile;
 mod runtime;
+mod tasks;
 mod timers;
 mod wakeup;
 
@@ -15,6 +16,7 @@ mod tests;
 pub use cx::Cx;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
+pub use tasks::{TaskSlot, TaskToken};
 pub use timers::TimerId;
 pub use wakeup::{WakeupSender, WorkerMessage};
 

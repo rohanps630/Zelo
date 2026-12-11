@@ -106,6 +106,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     wakeup_drops_seen: usize,
     /// Set via `Cx::cancel_close` while a close dispatch is in flight.
     pub(super) close_vetoed: bool,
+    /// Terminal background-delivery gate, set by `Runtime::shutdown`.
+    pub(super) shut_down: bool,
     pub(super) viewport: Size,
     pub(super) scale_factor: f32,
     pub(super) root: Option<NodeId>,
@@ -189,6 +191,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             timers: TimerQueue::new(),
             wakeup_drops_seen: 0,
             close_vetoed: false,
+            shut_down: false,
             viewport,
             scale_factor,
             root: None,
@@ -296,9 +299,20 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     }
 
     /// Drains any queued worker messages and dispatches them to [`App::on_message`].
+    ///
+    /// After [`shutdown`](Runtime::shutdown) the queue is dropped without
+    /// delivery, and stale tagged results (cancelled/superseded/dropped
+    /// task owners) are dropped before they reach the app.
     pub(crate) fn drain_wakeups(&mut self) -> bool {
+        if self.shut_down {
+            self.wakeups.clear();
+            return false;
+        }
         let mut changed = false;
         for message in self.wakeups.drain() {
+            let Some(message) = super::tasks::untag(message) else {
+                continue;
+            };
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
