@@ -240,10 +240,15 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
   negotiated); its headless/offscreen mode still mirrors via readback for
   `surface()`/parity, and text/path/icon commands still rasterize on the CPU into
   cached masks.
-- Per-frame allocation counts are **not** measured: a counting global allocator needs
-  `unsafe impl GlobalAlloc`, which this workspace denies. The steady state is asserted
-  instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).
-- The glyph atlas and clip stacks are bounded, but the crate is not `no_std` and the CPU
+- Per-frame allocation counts (measured Phase 6 with a counting allocator in a
+  scratch crate outside the workspace, which the `unsafe` deny requires): idle
+  frames allocate 0; a declarative hover frame allocates ~97 small blocks
+  (21.8 KB at 10k rows); a rebuild frame allocates ~2 blocks and ~3.8 KB per
+  node (freed the same frame). "Zero-alloc" therefore holds for idle frames
+  only — see [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- Renderer caches are byte/entry-bounded (glyph atlas 64 MiB, shaping cache
+  8 MiB of keys, path masks 64 MiB, GPU textures 64 MiB — full inventory in
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md)); the crate is not `no_std` and the CPU
   renderer allocates its framebuffer per window (`width × height × dpr² × 4` bytes).
 - `deny.toml` is enforced in CI with `cargo deny` (advisories, bans,
   licenses, and sources) as well as locally; a weekly `cargo audit` sweep

@@ -148,3 +148,137 @@ frame 7.34 ms (range 7.18–8.85), hover 0.022 ms (0.26% dirty), 100k-row
 virtual-list scroll 0.82 ms (41 mounted nodes), idle 0.81 µs. These
 exclude window presentation; the cold row includes construction,
 mount, layout, glyph atlas warmup and first paint.
+
+## Phase 6b evidence: allocations, RSS, caches, gradient, dirty rects
+
+### Allocations per frame (counting allocator, outside the workspace)
+
+Method: a scratch crate outside the workspace
+(`…/zelo-p6-scratch`, never committed) installs a counting
+`GlobalAlloc` (the workspace denies `unsafe`, so this cannot live in
+the repo) and drives the same headless `Agent`/`Runtime` grids as
+`perf_scale` (release, 1.0 DPR, 400x800, 30 frames per scenario after
+settle+warmup, counters reset between scenarios). Command:
+`cargo run --release --manifest-path /private/var/folders/r4/qdm1t4tx5t146kjn9g5qpg540000gn/T/opencode/zelo-p6-scratch/Cargo.toml -- alloc`
+(the scratch crate is host-local scratch, not committed; its scenarios mirror `perf_scale`).
+
+| Scenario (10k rows unless stated) | Allocs/frame | Bytes/frame |
+|---|---:|---:|
+| Idle frame | 0 | 0 |
+| Declarative hover frame | 96.9 | 21,826 |
+| Rebuild hover frame | 19,455 | 37,762,553 |
+| Rebuild only (`Runtime::rebuild`) | 20,024 | 39,042,122 |
+| Toggle frame (text event + rebuild + paint) | 20,028 | 39,042,874 |
+| Rebuild hover (1k rows) | 2,120 | 2,844,438 |
+
+Verdict on the steady-state claim, precisely: **idle frames allocate
+nothing** (proven). The paint/present path is *near*-zero but not
+zero — a declarative hover frame at 10k allocates ~97 small blocks
+(21.8 KB) for the repainted row's shaping/emission work; that is a
+fixed per-frame cost, not per-node. The rebuild path allocates
+linearly and substantially (~2.0 allocs and ~3.8 KB per node per
+rebuild at 10k, freed the same frame: deallocs match allocs). So
+"zero-alloc steady state" holds only for idle frames; the README and
+LIMITATIONS now say so with these numbers. (`ARCHITECTURE.md`
+invariant 5 predates this measurement and still says counts "are not
+claimed" — outside the Phase 6 allow-list to edit; flagged here.)
+
+### RSS over 60 s (flat)
+
+Method: scratch binary `rss <kind> 62` (same counting-allocator
+build) and the repo stress example `--hold`, each mounting its app
+headlessly, settling, then idling (frame + 10 ms sleep) for 62 s
+while `ps -o rss=` sampled every 10 s on the measurement machine.
+No window is opened — these are runtime/renderer footprints, not
+presenter/window footprints.
+
+| App (headless) | RSS (sampled every 10 s, 60 s) |
+|---|---:|
+| Counter-shaped (420x220 @ 2.0 DPR, 2 nodes) | 15,760 KB, flat |
+| Notes-shaped list (200 rows, 800x600 @ 2.0 DPR) | 25,600 KB, flat |
+| 10k declarative grid (400x800 @ 1.0 DPR) | 85,632 KB, flat |
+
+Cross-check: the repo stress example (`--count 10000 --hold 16`,
+System allocator) sampled 84,384 KB once at 8 s — same ballpark.
+No growth over 60 s in any app; retained capacities (arenas, bump
+chunks, caches below) reach their working set at settle and stay.
+
+### Cache bounds inventory
+
+All renderer caches were already byte- or entry-bounded before
+Phase 6; no new cache was added except retained scratch buffers
+(proportional to the largest frame's working set, listed last).
+Phase 6 added no cache and changed no bound.
+
+| Cache | Bound | Eviction |
+|---|---|---|
+| Glyph atlas (`zelo-cpu/text/atlas.rs`) | 4,096 glyphs / 64 MiB mask bytes; 16 fonts | LRU by bytes+count |
+| Shaping/layout cache (`zelo-cpu/text/cache.rs`) | 4,096 entries / 8 MiB key bytes, FIFO | oldest-first; cleared on font (re)registration |
+| Path masks (`zelo-cpu/path.rs`) | 256 entries / 64 MiB | clear-all on exceed; per-path evict on removal; keyed by scale |
+| Icon masks (`zelo-cpu/shapes.rs`) | 64 entries (count only) | clear-all on exceed |
+| GPU texture cache (`zelo-gpu/cache.rs`, documented only) | 64 MiB shared mask+image LRU byte budget; 4,096-entry cap in `lib.rs` | LRU by bytes |
+| Image store (`zelo-cpu/image.rs`) | per image ≤ 16M px, ≤ 16384 px/dim | app-owned count (uploads are explicit app resources) |
+| CPU surface | ≤ 512 MiB (`MAX_SURFACE_BYTES`) | clamped at construction |
+| Paint bump arena | reset per frame; one chunk retained | — |
+| DirtyRegions buffers (incl. grid scratch) | retained ∝ largest dirty set seen | cleared per coalesce |
+
+Residuals, stated honestly: the icon-mask cache bounds *count*
+(64) rather than bytes — each mask is one icon at widget size
+(16-32 px in the kit), so aggregate bytes are count × icon area in
+practice, but an app painting a huge icon could exceed a byte
+budget; bounding it needs a `zelo-cpu` change outside the Phase 6
+allow-list. Image/path *stores* bound per-item size, not item
+count, because uploads are explicit app-owned resources the app
+releases by id. Eviction/invalidation on font and size changes is
+covered by existing tests (atlas LRU, shaping caps + registration
+clear, path scale keying + removal eviction).
+
+### Gradient end stops (V6-27, fixed)
+
+`PaintList::push_linear_gradient` truncated to the first 32 stops,
+losing the end colour of directly constructed >32-stop gradients.
+Over-cap stops are now resampled uniformly to 32 evenly spaced
+stops (integer-index selection, strictly increasing), preserving
+the first and last stops verbatim; ≤32-stop behaviour is unchanged,
+and because the cap is shared, CPU and GPU consume the identical
+ramp (existing GPU parity tests cover ≤32-stop scenes unchanged).
+Tests: `many_stops_resample_preserving_both_endpoints` (zelo-paint
+emission) and `resampled_ramp_clamps_to_the_true_last_colour`
+(zelo-cpu `sample_gradient` over the emitted stops), both proven
+against a planted truncation fault.
+
+### Dirty-rect coalescing at scale (fixed where measured)
+
+The insertion-scan merge was O(n²) on disjoint sets: 10,000
+disjoint rects took 38 ms (1,000 took 0.39 ms), paid by any frame
+dirtying thousands of disjoint regions (e.g. a theme toggle at
+10k rows). Sets over 64 rects now merge through a spatial grid
+(survivor slots; only newly covered grid strips are inserted and
+re-queried; oversized rects use an always-scanned large list with
+amortized compaction). Measured (scratch `dirty` mode, release):
+10k disjoint 38 ms → 0.55 ms; 10k chain-overlapping 2.9 ms;
+100k disjoint 5.3 ms. The merge closure is order-independent as a
+set of boxes (verified: 2,000 random trials forward vs reverse,
+plus a property test against a reference insertion scan over 40
+random 200-rect sets). `perf_scale` budgets 10k disjoint
+coalescing at 5 ms (release). Small sets keep the exact insertion
+scan, so hover-frame region order is unchanged there.
+
+### Large scenes and the stress app
+
+`cargo test --release -p zelo --test scale_large_scenes -- --nocapture`
+(4 tests): 100k-row virtual list (39 mounted nodes, scroll median
+0.52 ms), nested scrolling — outer 10k rows each hosting an inner
+viewport, inner and outer wheel routing independent, ≤136+96
+mounted nodes (outer scroll median 0.26 ms) — split panes (5k rows
+per side, independent offsets, 0.17 ms), and a 20k-row × 4-cell
+table (184 mounted nodes, 0.57 ms). All against a 6 ms release
+scroll budget; mounted-node bounds are asserted every frame.
+
+Stress app:
+`cargo run --release -p zelo --example stress -- --count 10000`
+prints one-line medians (15 samples, 1.0 DPR): declarative 0.919 ms,
+rebuild 5.912 ms, toggle 5.605 ms, typing 8.687 ms on the
+measurement machine (single run; `perf_scale` owns the 5-run
+medians in the table above). `--hold N` mounts and idles for RSS
+sampling.

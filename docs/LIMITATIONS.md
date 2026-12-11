@@ -167,6 +167,21 @@ updated in the same change.
   but "0% idle CPU" describes the sleep-until-deadline event loop
   design, not a guarantee on every platform. Idle uses the median of
   100 frames because parallel full-suite load spikes the mean.
+- **Allocations/RSS (measured, Phase 6):** idle frames allocate 0;
+  declarative hover ~97 allocs/21.8 KB per frame at 10k rows; rebuild
+  frames ~19.5k allocs/37.8 MB at 10k (freed the same frame) — the
+  rebuild path is not zero-allocation. RSS is flat over 60 s
+  headless (counter-shaped 15.4 MiB, notes-shaped list 25.0 MiB,
+  10k-row grid 82-84 MiB; no window/presenter included). Method and
+  cache inventory: `docs/PERFORMANCE.md`.
+- **Gradient stops over the cap:** directly constructed gradients
+  with more than 32 stops are resampled uniformly to 32 at paint
+  emission, preserving first and last colours exactly (V6-27);
+  builder `with_stop` still ignores additions beyond 32.
+- **Icon-mask cache bound:** count-bounded (64 entries, clear-all on
+  exceed), not byte-bounded — aggregate bytes are 64 × one icon's
+  mask at paint size; image/path stores bound per-item size, with
+  item count owned by the app's explicit uploads/releases.
 - **Sweep viewport:** `zelo_harness::sweep`/`sweep_items` resize the agent
   to each `ViewportSpec` (size and scale) before settling, so a factory
   that ignores the spec cannot pass a viewport it never rendered.

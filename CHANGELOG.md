@@ -17,6 +17,14 @@ note and are removed by the next minor. MSRV is pinned in the root
   16.6 ms 60 fps target with no memoization API and no public API
   change. `zelo bench` now reports the 1k/10k grid scaling rows it
   claims, and a 10k rebuild budget (12 ms) guards the path.
+  Phase 6b: dirty-rect coalescing is linear at 10k disjoint rects
+  (38 ms → 0.55 ms, spatial-grid merge for large sets; small sets
+  unchanged); gradients with >32 stops resample preserving both end
+  colours (V6-27); allocations and RSS measured (idle 0 allocs,
+  rebuild ~19.5k allocs/37.8 MB per 10k frame, RSS flat over 60 s);
+  a headless stress example and large-scene tests (100k virtual
+  list, nested scrolling, split panes, 20k-row table) pin bounded
+  mounting. Full evidence in `docs/PERFORMANCE.md`.
 
 - Typography & international text (Phase 5): fractional-DPR text
   placement decided with measurements (quarter-pixel remains 1.0-DPR
