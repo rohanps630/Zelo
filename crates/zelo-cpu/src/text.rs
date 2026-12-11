@@ -17,6 +17,8 @@ mod tests_bold;
 #[cfg(test)]
 mod tests_dpr;
 #[cfg(test)]
+mod tests_faces;
+#[cfg(test)]
 mod tests_italic;
 #[cfg(test)]
 mod tests_scripts;
