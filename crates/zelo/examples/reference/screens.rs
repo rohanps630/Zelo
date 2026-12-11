@@ -44,6 +44,14 @@ impl ReferenceApp {
             Screen::Records => self.records_view(cx),
             Screen::Tasks => self.tasks_view(width),
         });
+        // Reserve bottom space for the toast pill at narrow widths so
+        // it cannot cover the Records actions (Phase 7 review); the
+        // records list shrinks by the same amount in records_view.
+        // Settings/Tasks are top-aligned and clear the pill already —
+        // a spacer there only squeezes their fixed-height forms.
+        if width < NARROW_WIDTH && self.screen == Screen::Records && self.toast.is_some() {
+            root = root.child(El::new().key("toast-space").h(56.0).flex_shrink(0.0));
+        }
         if self.palette_open {
             root = root.child(self.palette_view(width));
         }

@@ -15,7 +15,15 @@ impl ReferenceApp {
         let theme = self.theme();
         let width = cx.viewport.width;
         let narrow = width < NARROW_WIDTH;
-        let list_h = (cx.viewport.height - 320.0).clamp(140.0, 520.0);
+        // At narrow widths view_root reserves a bottom spacer while a
+        // toast is up (so the pill cannot cover these actions); shrink
+        // the list by the same 56px so the column still fits its area.
+        let toast_space = if narrow && self.toast.is_some() {
+            56.0
+        } else {
+            0.0
+        };
+        let list_h = (cx.viewport.height - 320.0 - toast_space).clamp(140.0, 520.0);
         self.list.set_viewport_height(list_h);
         let range = self.list.visible_range();
         let lead = self.list.lead_offset();
@@ -144,27 +152,7 @@ impl ReferenceApp {
                     .radius(theme.radius_md)
                     .child(col().gap(0.0).scroll_offset(lead).children(rows)),
             )
-            .child(
-                row()
-                    .key("records-actions")
-                    .gap(8.0)
-                    .align(AlignItems::Center)
-                    .child(
-                        button_auto(
-                            &theme,
-                            "Delete selected",
-                            ButtonVariant::Secondary,
-                            self.selected_id.is_some(),
-                        )
-                        .key("delete-button")
-                        .action(DELETE_RECORD),
-                    )
-                    .child(
-                        text("Arrow keys move selection")
-                            .font_size(theme.font_xs)
-                            .fg(theme.text_muted),
-                    ),
-            )
+            .child(actions_row(&theme, self.selected_id.is_some(), narrow))
     }
 
     fn sort_cell(&self, column: usize, title: &str, action: ActionId, width: Option<f32>) -> El {
@@ -367,6 +355,34 @@ impl ReferenceApp {
             );
         dialog(&theme, "Delete record?", body, actions)
     }
+}
+
+/// Records action row. The keyboard hint drops out below
+/// `NARROW_WIDTH` (Phase 7 review): at 320px the one-line hint clipped
+/// at the right edge next to the Delete button.
+fn actions_row(theme: &Theme, can_delete: bool, narrow: bool) -> El {
+    let mut row = row()
+        .key("records-actions")
+        .gap(8.0)
+        .align(AlignItems::Center)
+        .child(
+            button_auto(
+                theme,
+                "Delete selected",
+                ButtonVariant::Secondary,
+                can_delete,
+            )
+            .key("delete-button")
+            .action(DELETE_RECORD),
+        );
+    if !narrow {
+        row = row.child(
+            text("Arrow keys move selection")
+                .font_size(theme.font_xs)
+                .fg(theme.text_muted),
+        );
+    }
+    row
 }
 
 /// Palette command lookup by its row label ("Palette: {title}").

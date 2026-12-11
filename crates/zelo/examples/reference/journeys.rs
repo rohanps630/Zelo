@@ -96,6 +96,25 @@ fn nth_of_role(agent: &Agent<Runtime<ReferenceApp>>, label: &str, role: Semantic
     found.unwrap_or(usize::MAX)
 }
 
+/// Bounds of the first visible node carrying `label` (and `role` when
+/// given) — for layout assertions the invariants alone cannot express
+/// (overlay overlap, in-viewport text), checked against arena geometry.
+fn rect_of(
+    agent: &Agent<Runtime<ReferenceApp>>,
+    label: &str,
+    role: Option<SemanticRole>,
+) -> Option<Rect> {
+    agent
+        .arena()
+        .iter()
+        .find(|(_, node)| {
+            node.visible
+                && node.label.as_deref() == Some(label)
+                && role.is_none_or(|role| node.role == role)
+        })
+        .map(|(_, node)| node.bounds)
+}
+
 fn click_field(agent: &mut Agent<Runtime<ReferenceApp>>, label: &str) -> JourneyResult<()> {
     let nth = nth_of_role(agent, label, SemanticRole::TextInput);
     check(nth != usize::MAX, &format!("field {label} present"));
@@ -351,9 +370,15 @@ fn records_journey(dir: &Path, written: &mut Vec<PathBuf>) -> JourneyResult<()> 
         agent.target().focused_label().as_deref() == Some("Delete selected"),
         "focus returns to the Delete button after confirm",
     );
+    check(
+        rect_of(&agent, "Arrow keys move selection", None).is_some(),
+        "keyboard hint is present at desktop width",
+    );
     png(&agent, dir, "records-after-delete-1280-dark", written)?;
 
-    // Compact: Kind column gone, invariants still clean.
+    // Compact: Kind column gone, invariants still clean, and while the
+    // delete toast is still up neither the action row nor the pill may
+    // clip or cover each other (Phase 7 review).
     agent.resize(COMPACT, 1.0)?;
     settle(&mut agent, "records at 320px")?;
     check(
@@ -362,6 +387,28 @@ fn records_journey(dir: &Path, written: &mut Vec<PathBuf>) -> JourneyResult<()> 
             .iter()
             .any(|(_, node)| node.label.as_deref() == Some("Kind")),
         "Kind column is dropped at 320px",
+    );
+    let delete_rect = rect_of(&agent, "Delete selected", Some(SemanticRole::Button));
+    check(
+        delete_rect.is_some_and(|r| {
+            r.right() <= COMPACT.width + 0.5 && r.bottom() <= COMPACT.height + 0.5
+        }),
+        "Delete button is fully inside the 320px viewport",
+    );
+    let hint_rect = rect_of(&agent, "Arrow keys move selection", None);
+    check(
+        hint_rect.is_none_or(|r| r.right() <= COMPACT.width + 0.5),
+        "keyboard hint is absent or fully inside the 320px viewport",
+    );
+    let toast_rect = rect_of(&agent, "Dismiss toast", Some(SemanticRole::Button));
+    check(
+        toast_rect.is_some(),
+        "delete toast pill is mounted at 320px",
+    );
+    check(
+        toast_rect
+            .is_some_and(|pill| delete_rect.is_some_and(|button| pill.y >= button.bottom() - 0.5)),
+        "toast pill clears the Delete button (no overlap at 320px)",
     );
     png(&agent, dir, "records-320-dark", written)?;
     Ok(())
