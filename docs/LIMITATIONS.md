@@ -159,12 +159,14 @@ updated in the same change.
 - **Performance claims:** README perf numbers are medians of five
   `cargo run --release -p zelo-cli -- bench --json` runs on an Apple M4
   (2026-12-11), with scaling rows from
-  `cargo test --release -p zelo --test perf_scaling -- --nocapture`;
-  release perf budgets (idle 5 µs, catalog hover 100 µs, 4k rebuild 12 ms,
-  100k scroll 5 ms, declarative scaling 1/2/3 ms) run in CI on one macOS
-  runner, but "0% idle CPU" describes the sleep-until-deadline event loop
-  design, not a guarantee on every platform. Idle uses the median of 100
-  frames because parallel full-suite load spikes the mean.
+  `cargo test --release -p zelo --test perf_scale -- --nocapture`
+  (see `docs/PERFORMANCE.md` for method, the rebuild decision, and the
+  pre-Phase-6 curve); release perf budgets (idle 5 µs, catalog hover
+  100 µs, 4k rebuild 12 ms, 10k rebuild-path hover 12 ms, 100k scroll
+  5 ms, declarative scaling 1/2/3 ms) run in CI on one macOS runner,
+  but "0% idle CPU" describes the sleep-until-deadline event loop
+  design, not a guarantee on every platform. Idle uses the median of
+  100 frames because parallel full-suite load spikes the mean.
 - **Sweep viewport:** `zelo_harness::sweep`/`sweep_items` resize the agent
   to each `ViewportSpec` (size and scale) before settling, so a factory
   that ignores the spec cannot pass a viewport it never rendered.

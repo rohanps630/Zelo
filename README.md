@@ -180,16 +180,16 @@ catalog style from those tokens instead of ad-hoc literals.
 
 ## Measured performance
 
-Measured on this machine (Apple silicon, `--release`, 2026-12-11) with
+Measured on this machine (Apple silicon M4, `--release`, 2026-12-11) with
 `cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR
 (five runs; medians below, cold range across the five runs):
 
 | Frame | Result |
 |---|---|
-| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 8.8 ms median (range 8.5–10.1 ms) |
-| Hover frame | 0.023 ms, 0.26% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 0.83 ms median, 41 mounted nodes |
-| Idle frame | 0.77 µs median, 0 dirty regions, 0 paint commands |
+| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 7.34 ms median (range 7.18–8.85 ms) |
+| Hover frame | 0.022 ms, 0.26% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 0.82 ms median, 41 mounted nodes |
+| Idle frame | 0.81 µs median, 0 dirty regions, 0 paint commands |
 
 The hover row is the catalog's Button page (~30 nodes). Hover, press, and
 focus transitions are *repaints, not rebuilds*, for every control the
@@ -200,18 +200,25 @@ the nodes whose state changed — no `view()`, no reconcile, and layout
 is skipped when nothing geometric changed. The fast path is per
 control: a control whose state the view *did* read via
 `Cx::state_of`/`hovered_*`/`focused_*` still rebuilds on its own
-transitions, and nothing else pays for it. Measured full hover frames (`--release`, 1.0 DPR,
-same machine, 2026-12-11, a column of N buttons; rows are medians of three runs of
-`cargo test --release -p zelo --test perf_scaling -- --nocapture`):
+transitions, and nothing else pays for it. Measured hover frames
+(headless, `--release`, 1.0 DPR grid, 400×800, same machine and date;
+rows are medians of five runs of
+`cargo test --release -p zelo --test perf_scale -- --nocapture`, each a
+median of 15 alternating hover frames; `zelo bench` prints the 1k/10k
+rows of the same grid):
 
-| Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
+| Rows | Declarative styles (no rebuild) | View reads hover state (rebuild) |
 |---|---|---|
-| 100 | 0.021 ms | 0.063 ms |
-| 1,000 | 0.103 ms | 0.638 ms |
-| 4,000 | 0.400 ms | 4.283 ms |
-| 10,000 | 1.088 ms | 20.560 ms |
+| 1,000 | 0.098 ms | 0.50 ms |
+| 2,000 | 0.180 ms | 0.96 ms |
+| 5,000 | 0.430 ms | 3.63 ms |
+| 10,000 | 0.921 ms | 6.74 ms |
+| 20,000 | 1.928 ms | 12.06 ms |
 
-The remaining growth on the declarative path is the tree walk and hit-test.
+The rebuild path is linear in tree size (Phase 6 removed a quadratic
+child-order validation pass; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+for the curve, the options considered, and the budgets). The remaining
+growth on the declarative path is the tree walk and hit-test.
 
 These measure the headless surface path (render, not window presentation):
 the earlier cold/scroll rows were measured at 1.0 paint scale with mount

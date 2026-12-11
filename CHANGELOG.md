@@ -7,6 +7,17 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Scale & performance (Phase 6): the 10k-node rebuild ceiling is fixed
+  at its root — `Arena::reorder_children` validated wide child orders
+  with a quadratic linear scan on every rebuild (~15 ms at 10k children,
+  ~71% of a sampled rebuild loop); wide orders now use a hash set with
+  identical error/no-op semantics. Measured 10k rebuild-path hover
+  falls from ~20 ms to ~6.7 ms (M4, release, median of 5 runs; full
+  curve, options and budgets in `docs/PERFORMANCE.md`), meeting the
+  16.6 ms 60 fps target with no memoization API and no public API
+  change. `zelo bench` now reports the 1k/10k grid scaling rows it
+  claims, and a 10k rebuild budget (12 ms) guards the path.
+
 - Typography & international text (Phase 5): fractional-DPR text
   placement decided with measurements (quarter-pixel remains 1.0-DPR
   only; integer placement at fractional DPR is pinned by test — see
