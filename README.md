@@ -201,15 +201,15 @@ is skipped when nothing geometric changed. The fast path is per
 control: a control whose state the view *did* read via
 `Cx::state_of`/`hovered_*`/`focused_*` still rebuilds on its own
 transitions, and nothing else pays for it. Measured full hover frames (`--release`, 1.0 DPR,
-same machine, 2026-12-11, a column of N buttons;
+same machine, 2026-12-11, a column of N buttons; rows are medians of three runs of
 `cargo test --release -p zelo --test perf_scaling -- --nocapture`):
 
 | Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
 |---|---|---|
-| 100 | 0.02 ms | 0.06 ms |
-| 1,000 | 0.11 ms | 0.61 ms |
-| 4,000 | 0.39 ms | 4.19 ms |
-| 10,000 | 1.02 ms | 20.4 ms |
+| 100 | 0.021 ms | 0.063 ms |
+| 1,000 | 0.103 ms | 0.638 ms |
+| 4,000 | 0.400 ms | 4.283 ms |
+| 10,000 | 1.088 ms | 20.560 ms |
 
 The remaining growth on the declarative path is the tree walk and hit-test.
 
