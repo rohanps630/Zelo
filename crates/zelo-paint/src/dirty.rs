@@ -16,6 +16,9 @@ const CELL: f32 = 64.0;
 /// instead of the buckets, so one backdrop-sized rect cannot make
 /// every query visit hundreds of cells.
 const MAX_CELLS: i64 = 256;
+/// Above this many cells, a bucket query scans every live slot
+/// instead of visiting mostly-empty cells.
+const SCAN_ALL_CELLS: i64 = 4096;
 
 /// Inclusive cell-index range overlapped by `rect`, plus its cell count
 /// (saturating, so hostile coordinates classify as oversized, never
@@ -44,7 +47,10 @@ fn cell_range(rect: Rect) -> ((i64, i64), (i64, i64), i64) {
 /// rect instead of re-inserting the whole union every step. Any rect
 /// intersecting the survivor shares a grid cell with its growth
 /// strips (or sits in the always-scanned large list), so bucket
-/// queries never miss a merge.
+/// queries never miss a merge. Strips are returned and queried even
+/// after the survivor moves to the large list: a bucketed rect that
+/// only intersects the grown area (e.g. in the notch of the union
+/// bounding box) is found through those strip cells, never missed.
 #[derive(Debug, Clone, Default)]
 struct GridScratch {
     slots: Vec<Option<Rect>>,
@@ -128,30 +134,36 @@ impl GridScratch {
         }
     }
 
-    /// Inserts the cells `grown` covers that `previous` did not (the
-    /// survivor only ever grows, by union) and returns those strip
-    /// ranges for re-querying. A survivor crossing the cell cap moves
-    /// to the large list instead and returns no strips.
+    /// Computes the cells `grown` covers that `previous` did not (the
+    /// survivor only ever grows, by union), inserts them into the
+    /// buckets when the survivor is bucketed, and returns the strip
+    /// ranges for re-querying.
+    ///
+    /// The strips are returned even when the survivor is (or becomes)
+    /// large: bucketed rects intersecting only the grown area must
+    /// still be found by querying them. A survivor crossing the cell
+    /// cap moves to the large list (no bucket insertion), but its
+    /// growth strips are still queried on the next absorb round.
     fn insert_strips(&mut self, index: usize, previous: Rect, grown: Rect) -> [CellRange; 4] {
-        if self.slot_large.get(index).copied().unwrap_or(false) {
-            return [(0, 0, -1, -1); 4];
-        }
         let ((px0, py0), (px1, py1), _) = cell_range(previous);
         let ((gx0, gy0), (gx1, gy1), count) = cell_range(grown);
+        // Left/right strips span the full new height; top/bottom span
+        // only the previous width, so strips never overlap.
+        let strips: [CellRange; 4] = [
+            (gx0, gy0, px0.saturating_sub(1), gy1),
+            (px1.saturating_add(1), gy0, gx1, gy1),
+            (px0, gy0, px1, py0.saturating_sub(1)),
+            (px0, py1.saturating_add(1), px1, gy1),
+        ];
+        if self.slot_large.get(index).copied().unwrap_or(false) {
+            return strips;
+        }
         if count > MAX_CELLS {
             self.slot_large[index] = true;
             self.large.push(index);
             self.bucketed_live = self.bucketed_live.saturating_sub(1);
-            return [(0, 0, -1, -1); 4];
+            return strips;
         }
-        // Left/right strips span the full new height; top/bottom span
-        // only the previous width, so strips never overlap.
-        let strips: [CellRange; 4] = [
-            (gx0, gy0, px0 - 1, gy1),
-            (px1 + 1, gy0, gx1, gy1),
-            (px0, gy0, px1, py0 - 1),
-            (px0, py1 + 1, px1, gy1),
-        ];
         for &(cx0, cy0, cx1, cy1) in &strips {
             if cx0 <= cx1 && cy0 <= cy1 {
                 self.insert_cells(index, (cx0, cy0, cx1, cy1));
@@ -179,7 +191,7 @@ impl GridScratch {
     /// entry ever inserted.
     fn gather_box(&mut self, current: Rect, generation: u32) {
         let ((cx0, cy0), (cx1, cy1), count) = cell_range(current);
-        if count > 4096 {
+        if count > SCAN_ALL_CELLS {
             for index in 0..self.slots.len() {
                 note_candidate(
                     &self.slots,
@@ -198,8 +210,35 @@ impl GridScratch {
     }
 
     /// Re-query after growth: candidates can only newly appear in the
-    /// strips just inserted (or the large list).
+    /// strips just grown into (or the large list). This runs for every
+    /// survivor, including ones that moved to the large list when
+    /// they grew — their strips are still queried here, so bucketed
+    /// rects intersecting only the grown area are never missed. A
+    /// strip total over [`SCAN_ALL_CELLS`] scans every live slot
+    /// instead of visiting mostly-empty cells.
     fn gather_ranges(&mut self, strips: &[CellRange; 4], generation: u32) {
+        let mut total: i64 = 0;
+        for &(cx0, cy0, cx1, cy1) in strips {
+            if cx0 <= cx1 && cy0 <= cy1 {
+                total = total.saturating_add(
+                    (cx1 - cx0)
+                        .saturating_add(1)
+                        .saturating_mul((cy1 - cy0).saturating_add(1)),
+                );
+            }
+        }
+        if total > SCAN_ALL_CELLS {
+            for index in 0..self.slots.len() {
+                note_candidate(
+                    &self.slots,
+                    &mut self.seen,
+                    &mut self.candidates,
+                    index,
+                    generation,
+                );
+            }
+            return;
+        }
         if self.bucketed_live > 0 {
             for &(cx0, cy0, cx1, cy1) in strips {
                 if cx0 <= cx1 && cy0 <= cy1 {
