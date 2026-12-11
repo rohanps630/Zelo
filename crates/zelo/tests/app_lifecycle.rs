@@ -242,13 +242,14 @@ fn superseded_task_results_are_dropped_new_task_results_deliver() {
 fn worker_thread_result_after_unmount_is_dropped() {
     let mut rt = Runtime::new(panel_app(), Size::new(100.0, 100.0));
     let _ = rt.handle_app_event(keydown()); // mount panel
-    let token = match rt.app().panel.as_ref() {
-        Some(slot) => slot.begin(),
-        None => {
-            assert!(false, "panel must be mounted before the worker starts");
-            TaskSlot::new().begin()
-        }
+    let Some(slot) = rt.app().panel.as_ref() else {
+        assert!(
+            rt.app().panel.is_some(),
+            "panel must be mounted before the worker starts"
+        );
+        return;
     };
+    let token = slot.begin();
     let sender = rt.wakeup_sender();
     let worker = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(30));
