@@ -406,10 +406,8 @@ fn pointer_left_and_window_focus_loss_end_the_press_without_activation() {
                 n.bounds.y + n.bounds.height * 0.5,
             )
         });
-    let Some(p) = center else {
-        assert!(false, "Btn button must be mounted");
-        return;
-    };
+    assert!(center.is_some(), "Btn button must be mounted");
+    let p = center.unwrap_or(Point::ZERO);
     let down = AppEvent::PointerDown {
         button: PointerButton::Primary,
         position: p,

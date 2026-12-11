@@ -452,10 +452,11 @@ fn virtualized_focus_survives_removal_and_reorder_by_index_key()
         .iter()
         .find(|(_, n)| n.label.as_deref() == Some("Row 80"))
         .map(|(id, _)| id);
-    let Some(row80) = row80 else {
-        assert!(false, "Row 80 must be mounted after scrolling to it");
-        return Ok(());
-    };
+    assert!(
+        row80.is_some(),
+        "Row 80 must be mounted after scrolling to it"
+    );
+    let row80 = row80.unwrap_or(zelo_core::NodeId::from_raw(0));
     let bounds = zelo_core::effective_bounds(agent.arena(), row80).ok_or(
         zelo_harness::HarnessError::MissingLabel {
             label: "Row 80".to_owned(),

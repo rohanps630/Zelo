@@ -93,14 +93,12 @@ fn action_focus_repaints_both_rings_and_clearing_repaints_the_old_one() {
     assert_eq!(rt.focused_label().as_deref(), Some("Alpha"));
     settle(&mut rt);
 
-    let Some(alpha) = node_by_label(&rt, "Alpha") else {
-        assert!(false, "Alpha button must be mounted");
-        return;
-    };
-    let Some(beta) = node_by_label(&rt, "Beta") else {
-        assert!(false, "Beta button must be mounted");
-        return;
-    };
+    let alpha_found = node_by_label(&rt, "Alpha");
+    assert!(alpha_found.is_some(), "Alpha button must be mounted");
+    let alpha = alpha_found.unwrap_or(NodeId::from_raw(0));
+    let beta_found = node_by_label(&rt, "Beta");
+    assert!(beta_found.is_some(), "Beta button must be mounted");
+    let beta = beta_found.unwrap_or(NodeId::from_raw(0));
     assert_eq!(
         rt.arena().get(alpha).map(|node| node.dirty),
         Some(DirtyFlags::NONE),
