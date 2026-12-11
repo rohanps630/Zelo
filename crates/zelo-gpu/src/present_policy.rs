@@ -3,10 +3,12 @@
 //! No wgpu types cross this boundary, so the whole table is unit-testable
 //! without a surface.
 
-/// Mirrors `wgpu::CurrentSurfaceTexture` outcomes relevant to presenting,
-/// plus `OutOfMemory`, which wgpu has no acquisition variant for (it
-/// surfaces through validation/device-lost paths): the policy maps it to
-/// `Fatal` so any future mapping fails safe instead of presenting.
+/// Mirrors `wgpu::CurrentSurfaceTexture` outcomes relevant to presenting.
+/// `OutOfMemory` exists only in test builds: wgpu 29 surfaces no such
+/// acquisition outcome (OOM arrives via validation/device-lost paths),
+/// so the variant models the policy input the brief requires be covered
+/// — classified `Fatal`, never presented — without inventing a mapping
+/// the real API cannot produce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SurfaceStatus {
     Success,
@@ -16,6 +18,7 @@ pub(super) enum SurfaceStatus {
     Outdated,
     Lost,
     Validation,
+    #[cfg(test)]
     OutOfMemory,
 }
 
@@ -58,7 +61,9 @@ pub(super) const fn classify(status: SurfaceStatus) -> PresentAction {
         SurfaceStatus::Suboptimal => PresentAction::PresentThenReconfigure,
         SurfaceStatus::Outdated | SurfaceStatus::Lost => PresentAction::ReconfigureRetry,
         SurfaceStatus::Timeout | SurfaceStatus::Occluded => PresentAction::SkipFrame,
-        SurfaceStatus::Validation | SurfaceStatus::OutOfMemory => PresentAction::Fatal,
+        SurfaceStatus::Validation => PresentAction::Fatal,
+        #[cfg(test)]
+        SurfaceStatus::OutOfMemory => PresentAction::Fatal,
     }
 }
 
