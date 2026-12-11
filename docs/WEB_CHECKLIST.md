@@ -15,8 +15,9 @@ a support claim (`prompts/ZELO_VISION.md` §14).
   the in-app Chromium (macOS, 1056×971, dpr 1, 2026-12-11): steps
   1–9, 3b and 12 **pass**; steps 10 and 11 are **NOT VERIFIED** for
   the exact reasons in their run-record rows. Web remains
-  experimental — this pass is no production-readiness claim and
-  covers no accessibility mirror.
+  experimental — this pass is no production-readiness claim. The
+  Phase 4b semantic mirror steps (13–16) are **NOT VERIFIED** until
+  the main-session browser pass records them below.
 - Native equivalents that *were* run (`cargo test -p zelo-web`, plus
   the workspace gate): the context-menu target resolution, the
   focus-loss conjunction tracker, lowercase ASCII chords, and wheel
@@ -194,6 +195,64 @@ the returned `WebHandle`:
   `wasm-opt` when available, so the script adds no separate
   `wasm-opt` dependency.
 
+### 13. Semantic mirror snapshot shows roles/names/states (Phase 4b)
+
+- **Do:** open the Slider page. In the console:
+  `document.querySelectorAll('#zelo-a11y [data-zelo-node]').length`,
+  then inspect the element with `aria-label="Volume"`:
+  `document.querySelector('[aria-label="Volume"]')?.outerHTML`.
+  Open the Checkbox & Radio page and repeat for `aria-label="Checkbox"`.
+  On the Button page, inspect the "Disabled" mirror element.
+  (Chrome: also open DevTools → Accessibility for the AX snapshot.)
+- **Expect:** `#zelo-a11y` exists as a sibling of the canvas; the
+  Volume element has `role="slider"`, `aria-valuenow`/`valuemin`/
+  `valuemax` matching the page's percent readout; the Checkbox
+  element has `role="checkbox"` and `aria-checked` matching its
+  painted state, and exactly one mirror element is named "Checkbox"
+  (no duplicate text node); the Disabled element has
+  `aria-disabled="true"`. The canvas keeps `aria-label="Zelo
+  application"`, has no `role="img"`, and remains the focused
+  element for keyboard input.
+  (Native equivalents: `mirror_carries_roles_names_states_and_skips_hidden_and_duplicates`
+  in `zelo-web`; `a11y_components` one-name tests.)
+
+### 14. Focusing a control updates the mirror (Phase 4b)
+
+- **Do:** click the canvas, Tab to a named control (e.g. "Volume"
+  on the Slider page). In the console:
+  `document.querySelector('[data-zelo-focused="true"]')?.getAttribute('aria-label')`
+  and `document.activeElement === document.getElementById('zelo-canvas')`.
+- **Expect:** exactly one mirror element carries
+  `data-zelo-focused="true"` and it is the focused control; DOM
+  focus stayed on the canvas (`activeElement` is the canvas), so
+  typed keys and arrows still drive the app.
+
+### 15. Clicking a mirror node activates the app (Phase 4b)
+
+- **Do:** on the Button page, run
+  `document.querySelector('[aria-label="Primary"]')?.click()` (or
+  activate the element from the AT browse cursor).
+  Then click the canvas and press a key.
+- **Expect:** the app reacts exactly as for a pointer click on the
+  button (its visual/props state changes); no console errors;
+  subsequent keyboard input still works. This is the synthesised
+  press/release-at-centre path — Increment/Decrement/Expand/
+  Collapse/SetTextSelection are **not** forwarded from the mirror
+  in this phase (see `docs/ACCESSIBILITY.md`).
+  (Native equivalent: `mirror_click_synthesis_activates_only_enabled_controls`
+  in `a11y_web_contract`.)
+
+### 16. Unmount removes the mirror (Phase 4b, host-app step)
+
+- **Do:** in the step-11 host-app setup (a minimal app keeping its
+  `WebHandle`), after `handle.unmount()`: 
+  `document.getElementById('zelo-a11y')`.
+- **Expect:** `null` — the container is removed on drop, with the
+  listeners. The catalog `start()` forgets its handle, so this
+  step shares step 11's host-app limitation.
+  (Native equivalent: `AccessMirror`'s `Drop` removes the
+  container; only the registry drop is host-tested.)
+
 ## Run record
 
 Filled by whoever actually runs the steps. "—" = not run.
@@ -213,3 +272,7 @@ Filled by whoever actually runs the steps. "—" = not run.
 | 10. DPR 1.5 / 2.0 | **NOT VERIFIED** | in-app Chromium (reports dpr 1) | main session, 2026-12-11 | the in-app Chromium offers no DPR emulation; fractional-DPR rendering/hit accuracy unverified |
 | 11. Unmount cleanup | **NOT VERIFIED** | — | main session, 2026-12-11 | catalog `start()` forgets its handle and no minimal host page was built; native `MountListeners` tests cover the registry, not browser teardown |
 | 12. Bundle size | **PASS** | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
+| 13. Mirror snapshot | **NOT VERIFIED** | — | — | mirror implemented in Phase 4b (native pure tests green); browser snapshot pending main-session run |
+| 14. Mirror focus sync | **NOT VERIFIED** | — | — | pending main-session run |
+| 15. Mirror click activates | **NOT VERIFIED** | — | — | pending main-session run |
+| 16. Unmount removes mirror | **NOT VERIFIED** | — | — | pending main-session run (shares step 11 host-app limitation) |

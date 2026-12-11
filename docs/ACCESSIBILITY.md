@@ -12,12 +12,12 @@ incomplete"). This document is the durable form of that contract:
    checklist row below is **NOT VERIFIED** until someone records a
    run. Do not read the green test suite as AT verification.
 
-Status as of 2026-12-11 (Phase 4a): the desktop contract is
+Status as of 2026-12-11 (Phase 4): the desktop contract is
 machine-checked (semantic JSON state, one name per labelled control,
 per-page role/name/state assertions, and a keyboard-only journey).
-The web semantic mirror is Phase 4b; until it lands and is exercised
-in a browser, web accessibility remains the canvas label described
-in `docs/LIMITATIONS.md`.
+The web semantic mirror has landed (below) with its pure mapping
+host-tested; its browser steps are **NOT VERIFIED** until recorded
+in `docs/WEB_CHECKLIST.md` (steps 13–16).
 
 ## What is machine-checked (run these)
 
@@ -69,6 +69,42 @@ for the manual version; the scripted version is the test
 Run record: **PASS** (scripted `Agent` over the real `Runtime`,
 2026-12-11, headless — this proves keyboard focus/activation, not
 screen-reader announcements).
+
+## Web semantic mirror (Phase 4b)
+
+`zelo-web` mounts a hidden `#zelo-a11y` container beside the canvas
+whose elements mirror the visible semantic tree (reconciled by
+arena id on every frame; removed on unmount). It is a mirror, not a
+DOM renderer: layout and paint stay on the canvas, which keeps
+`tabindex` and keyboard/IME listeners (it carries only a generic
+`aria-label` — deliberately not `aria-hidden`, which would make a
+focusable element hidden, and no longer `role="img"`).
+
+Scope, exactly:
+
+- **Coverage:** visible nodes only (virtualized rows report their
+  mounted state; position/set-size are not synthesised). Roles,
+  names (including the one-name rule), descriptions, string/numeric
+  values, checked/selected, expanded, disabled, invalid, required,
+  live politeness, and level (arena 0-based converted to ARIA
+  1-based) are mirrored. The runtime-focused node is marked with
+  `data-zelo-focused="true"`; DOM focus itself stays on the canvas.
+- **Forwarded actions:** Click (synthesised primary
+  press/release at the node's centre through the runtime pointer
+  path) and Focus (tabbing the runtime ring to the node), because
+  `zelo-web` cannot name AccessKit action types without a new
+  dependency. Increment/Decrement/Expand/Collapse/SetTextSelection
+  are **not** forwarded on web in this phase, even though the
+  desktop tree advertises them.
+- **Verified:** the pure mapping and the synthesised event
+  sequences are host-tested (`cargo test -p zelo-web`,
+  `a11y_web_contract`). Browser steps 13–16 in
+  `docs/WEB_CHECKLIST.md` are **NOT VERIFIED** — no browser pass
+  was run by the Phase 4 implementer.
+- **Not a full ARIA widget implementation:** no roving-tabindex
+  pattern, composite-widget keyboard handling, or live-region
+  announcement guarantees beyond the attributes above. Keyboard
+  operation remains the canvas path.
 
 ## Desktop assistive-technology checklist
 
