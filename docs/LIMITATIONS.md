@@ -114,7 +114,13 @@ updated in the same change.
   simultaneous touches are ignored. Back/Forward mouse buttons, multi-char
   `Character` keys beyond the first char, and the fixed 24px wheel line are
   documented platform-surface limits.
-- **Performance claims:** README perf numbers are measured locally on an
-  Apple M4; release perf budgets now run in CI on one macOS runner, but
+- **Performance claims:** README perf numbers are medians of five
+  `cargo run --release -p zelo-cli -- bench --json` runs on an Apple M4
+  (2026-12-11), with scaling rows from
+  `cargo test --release -p zelo --test perf_scaling -- --nocapture`;
+  release perf budgets (<= ~3x measured) run in CI on one macOS runner, but
   "0% idle CPU" describes the sleep-until-deadline event loop design, not a
   guarantee on every platform.
+- **Sweep viewport:** `zelo_harness::sweep`/`sweep_items` resize the agent
+  to each `ViewportSpec` (size and scale) before settling, so a factory
+  that ignores the spec cannot pass a viewport it never rendered.

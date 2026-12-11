@@ -13,12 +13,16 @@ edition = "2024"
 
 [dependencies]
 # Framework only — no catalog, harness bridge, or GPU in the binary.
-# (Locally: swap `version` for `path = "../zelo/crates/zelo"`.)
-zelo = { version = "0.10.0", default-features = false }
+# The crate is not published yet, so use a path dependency on a checkout.
+zelo = { path = "../zelo/crates/zelo", default-features = false }
+# When published:
+# zelo = { version = "0.10.0", default-features = false }
 
 [dev-dependencies]
 # Dev-only: enables `zelo::harness` + the Runtime bridge. Not in releases.
-zelo = { version = "0.10.0", default-features = false, features = ["harness"] }
+zelo = { path = "../zelo/crates/zelo", default-features = false, features = ["harness"] }
+# When published:
+# zelo = { version = "0.10.0", default-features = false, features = ["harness"] }
 ```
 
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce

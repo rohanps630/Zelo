@@ -56,7 +56,14 @@ public interface.
 ## Features
 
 `zelo` builds the framework alone by default; the component catalog and the headless bridge
-are opt-in, so a consumer never links demo or verification code:
+are opt-in, so a consumer never links demo or verification code. The crate is not
+published yet, so depend on a local checkout:
+
+```toml
+zelo = { path = "../zelo/crates/zelo", features = ["catalog", "harness"] }
+```
+
+When published, the equivalent version form will be:
 
 ```toml
 zelo = { version = "0.10.0", features = ["catalog", "harness"] }
