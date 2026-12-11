@@ -11,10 +11,17 @@
 **Which side won:** the existing behaviour stays. Glyph origins are
 quantized to quarter pixels only at 1.0 DPR (`scale == 1.0`, within
 0.01); at 1.5/2.0 (and any other fractional scale) glyphs are placed
-at whole physical pixels. Layout/measurement is unaffected either
-way — advances stay fractional in the shaped layout at every scale,
-so line breaks and reserved space are identical; only raster
-placement snaps.
+at whole physical pixels. Text *measurement* (unwrapped advances
+and line height) is scale-invariant — advances stay fractional in
+the shaped layout at every scale — but line *breaking* was not
+scale-invariant: exact-boundary text could wrap at a fractional
+scale when its physical width landed a sub-pixel epsilon over the
+scaled break width (the catalog "Full name" helper at 1.5x; see
+the review addendum below). Line breaking at fractional scales
+therefore carries **0.05 physical px of slack** (integer scales
+unchanged; measure and paint share the builder). That slack fixes
+the observed field collapse; the pre-existing flex-column stale
+height it exposed is still an open core-layout finding (below).
 
 This was a measurement, not a default. The two candidate policies
 measured on the bundled Inter face (see below) are locally stable
@@ -84,6 +91,40 @@ named test instead of silently changing goldens; enabling them
 later means revisiting this ADR, running the ubuntu/windows CI
 golden job as the trial, and regenerating the 1.5/2.0 goldens with
 the named cause "fractional-DPR quarter phases".
+
+## Review addendum: fractional-DPR line-break slack (2026-12-11)
+
+Main-session review of this ADR found a visible defect it had
+missed, falsifying the original "line breaks identical" sentence:
+at **1.5 DPR only**, the catalog Overview "Full name" field
+collapsed from 34 logical px to 17.9 px, clipping its placeholder.
+The helper text "As it appears on invoices." (11.5 px) measures
+143.69006 logical px wide — exactly its column — so at 1.5x its
+physical shaped width lands a sub-pixel epsilon over the scaled
+break width and wraps to two lines; the flex column then kept its
+one-line height (74.85 logical px total), shrinking the field.
+Pre-existing on the Phase 4 head, not caused by the 5b faces;
+reproduced at viewport widths 320/800/1056/1280, clean at 1.0/2.0.
+
+**Fix (this addendum):** `build_layout` adds **0.05 physical px**
+of slack to the break width at fractional scales only
+(`scale` non-integer), integer scales unchanged. Measure and paint
+share the builder. Regression tests:
+`fractional_dpr_exact_boundary_text_does_not_wrap` (zelo-cpu) and
+`full_name_field_keeps_full_height_at_every_dpr` (catalog at
+1.0/1.5/2.0; planted fault slack=0 reproduces 17.900002 exactly).
+Golden cause "fractional-DPR sub-pixel line-break slack": only
+`catalog-1.5x.txt` changed (`f17629e19c4e42fa` →
+`df29eb9d783a92d8`); 1.0 (`377b34fa16065d94`), 2.0
+(`05410b58d7101331`), and the 1.0 page grid are unchanged.
+
+**Still open (core layout, not fixed here):** the stale
+flex-column height that made the wrap visible — a nested flex
+column whose text wraps at a boundary can still expose a stale
+parent height at fractional DPR in layouts the slack cannot
+cover. Recorded in `docs/LIMITATIONS.md`; the specific catalog
+field is fixed by the slack. The integer-placement decision above
+is unaffected (placement ≠ breaking).
 
 ## Script coverage (bundled vs system fonts)
 

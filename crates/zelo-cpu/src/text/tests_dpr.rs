@@ -99,6 +99,77 @@ fn unit_dpr_paints_quarter_phases() {
 }
 
 #[test]
+fn fractional_dpr_exact_boundary_text_does_not_wrap() {
+    // Review repro (Phase 5a follow-up): the catalog Overview helper
+    // "As it appears on invoices." (11.5px) measures exactly the
+    // 143.69 logical column at 1.0x, but at 1.5x its physical width
+    // lands ~0.01px over the break width and wraps to two lines,
+    // which (with the stale flex-column height) collapsed the
+    // "Full name" field. Line breaking at fractional scales gets
+    // 0.05 physical px of slack so exact-boundary text stays on
+    // one line; genuinely narrower widths still wrap.
+    let text = "As it appears on invoices.";
+    let mut engine = TextEngine::new();
+    let one_line = engine.measure_text_styled(text, 11.5, FontWeight::Regular, None, 1.0);
+    assert!(
+        (one_line.height - 16.1).abs() < 0.5,
+        "unwrapped helper is one 11.5px line: {}",
+        one_line.height
+    );
+    if cfg!(feature = "bundled-font") {
+        assert!(
+            (one_line.width - 143.69).abs() < 1.0,
+            "unwrapped helper width is the 143.69 column: {}",
+            one_line.width
+        );
+    }
+    // The catalog column width is exactly this measured width
+    // (143.69006...): at 1.0 exact-fit stays one line. The 1.5 case
+    // below uses the rounded column width 143.69 from the review
+    // repro — at 1.5 the shaped physical width lands over the
+    // scaled break width (215.53508 physical vs 215.535 break).
+    let column = one_line.width;
+    let at_one = engine.measure_text_styled(text, 11.5, FontWeight::Regular, Some(column), 1.0);
+    assert!(
+        (at_one.height - one_line.height).abs() < 0.5,
+        "1.0x at the exact column width stays one line: {}",
+        at_one.height
+    );
+    // Bundled Inter: the literal rounded column 143.69 (the repro).
+    // Host fonts measure a different width entirely; there the
+    // measured column is the exact-fit width and slack still applies.
+    let frac_column = if cfg!(feature = "bundled-font") {
+        143.69
+    } else {
+        column
+    };
+    let at_frac =
+        engine.measure_text_styled(text, 11.5, FontWeight::Regular, Some(frac_column), 1.5);
+    assert!(
+        (at_frac.height - one_line.height).abs() < 0.5,
+        "1.5x at the exact column width must stay one line (slack), \
+         got height {} (two lines would be ~{})",
+        at_frac.height,
+        one_line.height * 2.0
+    );
+    // Slack is only for sub-pixel boundary noise: a genuinely
+    // narrower width still wraps at 1.5x.
+    let narrow = engine.measure_text_styled(text, 11.5, FontWeight::Regular, Some(100.0), 1.5);
+    assert!(
+        narrow.height > one_line.height * 1.5,
+        "genuinely narrow width still wraps at 1.5x: {}",
+        narrow.height
+    );
+    // Integer scales are unchanged by the slack rule (2.0 was clean).
+    let at_two = engine.measure_text_styled(text, 11.5, FontWeight::Regular, Some(column), 2.0);
+    assert!(
+        (at_two.height - one_line.height).abs() < 0.5,
+        "2.0x at the exact column width stays one line: {}",
+        at_two.height
+    );
+}
+
+#[test]
 fn fractional_dpr_measures_the_same_logical_height() {
     // The decision's quality bound: line rhythm is scale-invariant,
     // so integer placement error (<= 0.5 physical px) is the only

@@ -301,7 +301,20 @@ impl TextEngine {
             }
         }
         let mut layout = builder.build(text);
-        layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0)));
+        // Fractional-DPR line-break slack (Phase 5 review fix): at
+        // non-integer scales the shaped physical width can land a
+        // sub-pixel epsilon (~0.01px) over the scaled break width for
+        // exact-fit text (catalog helper at 1.5x), wrapping it and
+        // exposing stale flex-column heights. Add 0.05 physical px
+        // of slack to the break width at fractional scales only;
+        // integer scales (1.0, 2.0, ...) are unchanged. Measure and
+        // paint share this builder, so they stay consistent.
+        let break_slack = if (scale - scale.round()).abs() > 1e-6 {
+            0.05
+        } else {
+            0.0
+        };
+        layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0) + break_slack));
         self.layout_cache.insert(key, std::sync::Arc::new(layout))
     }
 

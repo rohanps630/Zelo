@@ -54,7 +54,14 @@ updated in the same change.
   within 0.01 px of a quarter boundary, so the integer decision
   stands until Linux/Windows CI proves phase stability — see the
   ADR in [TYPOGRAPHY.md](TYPOGRAPHY.md), pinned by
-  `fractional_dpr_paints_integer_phases_only`.
+  `fractional_dpr_paints_integer_phases_only`. Line *breaking* at
+  fractional scales gets 0.05 physical px of slack (exact-boundary
+  text, Phase 5 review fix), but a pre-existing core-layout defect
+  remains open: nested flex columns whose text wraps at a boundary
+  may expose a stale parent height at fractional DPR (found via the
+  catalog "Full name" field at 1.5x — that field is fixed by the
+  slack, general flex columns are not). See
+  [TYPOGRAPHY.md](TYPOGRAPHY.md#review-addendum-fractional-dpr-line-break-slack-2026-12-11).
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
   border width never affects layout (focus rings swap inside the box; use
