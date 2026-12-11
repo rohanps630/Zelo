@@ -136,6 +136,19 @@ impl GpuRenderer {
             .map(|(_, _, w, h)| (*w, *h))
     }
 
+    /// Name of the default `wgpu` adapter, when one exists. A throwaway
+    /// probe like [`Self::probe_adapter`], for bench/doctor reporting;
+    /// creates no device and caches nothing.
+    #[must_use]
+    pub fn adapter_name() -> Option<String> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = futures::executor::block_on(
+            instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
+        )
+        .ok()?;
+        Some(adapter.get_info().name)
+    }
+
     /// `(hits, misses, cached bytes)` for the texture LRU (tests/bench).
     #[cfg(test)]
     pub(crate) fn texture_cache_stats(&self) -> (usize, usize, usize) {
