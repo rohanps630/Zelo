@@ -82,6 +82,8 @@ impl Node {
             || self.image != next.image
             || self.image_fit != next.image_fit
             || self.selection != next.selection
+            || self.selection_color != next.selection_color
+            || self.caret_color != next.caret_color
             || self.label != next.label
             || self.role != next.role
             || self.focusable != next.focusable
@@ -98,5 +100,41 @@ impl Node {
             || self.pointer_events != next.pointer_events
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caret_or_selection_colour_only_change_is_paint() {
+        let red = crate::geometry::Color::rgb(255, 0, 0);
+        let blue = crate::geometry::Color::rgb(0, 0, 255);
+
+        let mut node = Node::default();
+        let mut next = node.clone();
+        next.caret_color = Some(red);
+        assert_eq!(
+            node.reuse(next),
+            DirtyFlags::PAINT,
+            "a caret colour change must repaint (paint-only, no layout)"
+        );
+
+        let mut node = Node::default();
+        let mut next = node.clone();
+        next.selection_color = Some(blue);
+        assert_eq!(
+            node.reuse(next),
+            DirtyFlags::PAINT,
+            "a selection colour change must repaint (paint-only, no layout)"
+        );
+
+        let mut node = Node::default();
+        assert_eq!(
+            node.reuse(node.clone()),
+            DirtyFlags::NONE,
+            "an unchanged node dirties nothing"
+        );
     }
 }
