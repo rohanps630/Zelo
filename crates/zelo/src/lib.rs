@@ -27,9 +27,32 @@ pub use catalog::Catalog;
 
 /// Re-exports for application code: core types, the widget suite, paint and
 /// platform seams, so `use zelo::prelude::*;` is all a typical app needs.
+///
+/// This list is **frozen for 1.0**: `crates/zelo/tests/prelude_freeze.rs`
+/// pins every name (changes require a reviewed update of the frozen
+/// list). Canonical widget form: prefer the state-free `*_auto`
+/// constructors (hover/press/focus paint declaratively; the app owns
+/// all values — every widget is controlled) and reach for the styled
+/// forms only when the view already reads `InteractionState`. Per-
+/// family contracts (roles, states, ownership, owning tests) are in
+/// `docs/COMPONENT_CONTRACTS.md` and the machine-readable
+/// `docs/component-manifest.json`; `crates/zelo/examples/prelude_tour.rs`
+/// exercises every constructor below.
+///
+/// # Example
+///
+/// ```
+/// use zelo::prelude::*;
+///
+/// let theme = Theme::dark();
+/// let save = button_auto(&theme, "Save", ButtonVariant::Primary, true);
+/// let agreed = checkbox_auto(&theme, "I agree", false, true);
+/// assert_eq!(save.node().role, SemanticRole::Button);
+/// assert_eq!(ErrorCode::DuplicateSiblingKey.code(), "ZELO-001");
+/// ```
 pub mod prelude {
     pub use crate::app::{
-        App, AppEvent, Cx, Runtime, TaskSlot, TaskToken, TimerId, Update, WakeupSender,
+        App, AppEvent, Cx, ErrorCode, Runtime, TaskSlot, TaskToken, TimerId, Update, WakeupSender,
         WorkerMessage, run,
     };
     pub use zelo_core::{
