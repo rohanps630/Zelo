@@ -68,7 +68,7 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Event, HtmlCanvasElement, PointerEvent, WheelEvent};
 use zelo::app::{App, AppEvent};
-use zelo_core::{Key, Point, PointerButton};
+use zelo_core::{Arena, Key, Point, PointerButton};
 
 use crate::state::WebState;
 
@@ -86,6 +86,19 @@ pub(crate) fn pointer_button(button: i16) -> PointerButton {
         1 => PointerButton::Middle,
         _ => PointerButton::Primary,
     }
+}
+
+/// The [`AppEvent::ContextMenu`] for a secondary press at `point`: the
+/// nearest keyed interactive target under the pointer, mirroring the
+/// native adapter's `hit_interactive_key` resolution. Empty space and
+/// disabled or unkeyed controls raise nothing, exactly as on native.
+#[must_use]
+pub(crate) fn context_menu_event(arena: &Arena, point: Point) -> Option<AppEvent> {
+    zelo_core::hit_interactive_key(arena, point).map(|(key, node)| AppEvent::ContextMenu {
+        position: point,
+        key,
+        node,
+    })
 }
 
 pub(crate) fn map_key(key: &str) -> Option<Key> {
@@ -317,7 +330,24 @@ pub(crate) fn register_pointer_bridge<A: App>(
         "contextmenu",
         Closure::wrap(Box::new(move |event: Event| {
             event.prevent_default();
-            let _ = &context;
+            // `contextmenu` arrives as a MouseEvent (PointerEvent is a
+            // subclass, so pointer-sourced events match this cast too).
+            let Ok(event) = event.dyn_into::<web_sys::MouseEvent>() else {
+                return;
+            };
+            let mut state = context.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            if let Some(event) = context_menu_event(state.runtime.arena(), point) {
+                state.runtime.handle_app_event(event);
+            }
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
         }) as Box<dyn FnMut(Event)>),
     );
     let wheel = Rc::clone(state);
@@ -345,6 +375,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zelo_core::PhaseError;
 
     #[test]
     fn registry_tracks_and_clears_every_record() {
@@ -358,6 +389,63 @@ mod tests {
         assert_eq!(registry.remove_all(), 3);
         assert!(registry.is_empty());
         assert_eq!(registry.remove_all(), 0, "second remove is a no-op");
+    }
+
+    #[test]
+    fn context_menu_targets_the_keyed_control_under_the_pointer() -> Result<(), PhaseError> {
+        use zelo_core::{
+            FlexDirection, FramePhase, LayoutStyle, Node, NodeKey, SemanticRole, Size,
+            compute_layout,
+        };
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                direction: FlexDirection::Row,
+                width: Some(300.0),
+                height: Some(40.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let button = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            key: Some(NodeKey::of("target")),
+            label: Some("Right-click this target".to_owned()),
+            layout: LayoutStyle {
+                width: Some(100.0),
+                height: Some(40.0),
+                flex_shrink: 0.0,
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        arena.append_child(root, button)?;
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(300.0, 40.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        let over_button = Point::new(50.0, 20.0);
+        assert_eq!(
+            context_menu_event(&arena, over_button),
+            Some(AppEvent::ContextMenu {
+                position: over_button,
+                key: NodeKey::of("target"),
+                node: button,
+            }),
+            "a right-click on a keyed control raises its ContextMenu"
+        );
+        assert_eq!(
+            context_menu_event(&arena, Point::new(250.0, 20.0)),
+            None,
+            "empty space inside the root raises nothing"
+        );
+        assert_eq!(
+            context_menu_event(&arena, Point::new(500.0, 20.0)),
+            None,
+            "outside the root raises nothing"
+        );
+        Ok(())
     }
 
     #[test]
