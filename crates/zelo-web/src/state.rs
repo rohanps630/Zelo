@@ -9,7 +9,7 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{Event, HtmlCanvasElement};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
-use zelo_core::{Rect, Size};
+use zelo_core::{Arena, Key, KeyChord, NodeId, Rect, SemanticRole, Size};
 
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 
@@ -34,6 +34,9 @@ pub(crate) struct WebState<A: App> {
     pub(super) last_tick: Instant,
     pub(super) frame_callback: Option<Rc<Closure<dyn FnMut()>>>,
     pub(super) focus: FocusTracker,
+    /// Hidden semantic mirror (Phase 4b); `None` when the document
+    /// refused it, in which case the canvas label is all AT gets.
+    pub(super) access_mirror: Option<crate::access::AccessMirror>,
 }
 
 /// Tracks the canvas element's focus and the window's focus as two
@@ -146,6 +149,92 @@ pub(super) fn register_focus_bridge<A: App>(
     }
 }
 
+/// Forwards one mirror activation into the runtime (Phase 4b).
+/// Click synthesises a primary press/release at the node's centre
+/// through the pointer path; Focus tabs the runtime ring to the
+/// node (bounded by `focus_budget`). AccessKit action types are not
+/// reachable from `zelo-web` without a new dependency, so these two
+/// synthesised paths are the exact forwarded scope; every other
+/// advertised action (Increment/Decrement/Expand/Collapse/
+/// SetTextSelection) is not forwarded on web in this phase.
+fn activate_mirror<A: App>(state: &mut WebState<A>, raw: u64, click: bool) {
+    let Some(node) = state
+        .access_mirror
+        .as_ref()
+        .and_then(|mirror| mirror.nodes().iter().find(|node| node.id == raw).cloned())
+    else {
+        return;
+    };
+    if click {
+        if !node.supports_click {
+            return;
+        }
+        for event in crate::access::click_events(&node) {
+            state.runtime.handle_app_event(event);
+        }
+    } else {
+        if !node.supports_focus {
+            return;
+        }
+        let budget = crate::access::focus_budget(state.runtime.arena());
+        for _ in 0..budget {
+            if state
+                .runtime
+                .arena()
+                .focused()
+                .is_some_and(|id| id.raw() == raw)
+            {
+                break;
+            }
+            state.runtime.handle_app_event(AppEvent::KeyDown {
+                key: KeyChord::new(Key::Tab),
+            });
+        }
+    }
+}
+
+/// Registers the mirror's delegated `click`/`focusin` listeners on
+/// the container (through the mount registry, so unmount removes
+/// them). Both edges first refocus the canvas — before borrowing
+/// the shared state, since `focus()` may dispatch synchronously —
+/// so keyboard/IME stay on the canvas after AT activation.
+pub(super) fn register_mirror_bridge<A: App>(
+    state: &Rc<RefCell<WebState<A>>>,
+    container: &web_sys::Element,
+    canvas: &HtmlCanvasElement,
+    listen: &mut impl FnMut(&web_sys::EventTarget, &str, Closure<dyn FnMut(Event)>),
+) {
+    for (kind, click) in [("click", true), ("focusin", false)] {
+        let shared = Rc::clone(state);
+        let canvas = canvas.clone();
+        listen(
+            container.unchecked_ref::<web_sys::EventTarget>(),
+            kind,
+            Closure::wrap(Box::new(move |event: Event| {
+                let element = event
+                    .target()
+                    .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                    .and_then(|element| element.closest("[data-zelo-node]").ok().flatten());
+                let Some(element) = element else {
+                    return;
+                };
+                let raw = element
+                    .get_attribute("data-zelo-node")
+                    .and_then(|text| text.parse::<u64>().ok());
+                let Some(raw) = raw else {
+                    return;
+                };
+                let _ = canvas.focus();
+                let mut state = shared.borrow_mut();
+                activate_mirror(&mut state, raw, click);
+                if state.runtime.wants_frame() {
+                    state.frame();
+                }
+            }) as Box<dyn FnMut(Event)>),
+        );
+    }
+}
+
 impl<A: App> WebState<A> {
     fn physical_size(&self) -> (u32, u32) {
         (
@@ -168,11 +257,31 @@ impl<A: App> WebState<A> {
         let (width, height) = self.physical_size();
         let dt_secs = dt.as_secs_f32();
         self.runtime.frame_with_dt(width, height, dt_secs);
+        self.sync_mirror();
         if let Err(error) = self.present_dirty() {
             log_error("zelo-web present failed", &error);
         }
         if self.wants_more_frames() {
             self.schedule();
+        }
+    }
+
+    /// Reconciles the accessibility mirror with the post-frame
+    /// arena: visible nodes only, by arena id, focus-marked.
+    fn sync_mirror(&mut self) {
+        if self.access_mirror.is_none() {
+            return;
+        }
+        let Some(root) = self.runtime.root() else {
+            return;
+        };
+        let nodes = crate::access::mirror_nodes(self.runtime.arena(), root);
+        let focused = self.runtime.arena().focused().map(|id| id.raw());
+        let Some(doc) = self.window.document() else {
+            return;
+        };
+        if let Some(mirror) = self.access_mirror.as_mut() {
+            mirror.sync(&doc, &nodes, focused);
         }
     }
 
@@ -223,6 +332,59 @@ pub(super) fn resized_canvas_dims(
 ) -> Option<(u32, u32)> {
     let (w, h) = physical_dims(client_w, client_h, dpr)?;
     (w != current_w || h != current_h).then_some((w, h))
+}
+
+/// True when `child` is a `Text` node repeating its parent control's
+/// accessible name (the one-name rule, V6-22; mirrors `zelo-paint`).
+/// Shared with `access.rs` (pure-move extraction for the LOC ratchet).
+pub(super) fn is_duplicate_name_child(
+    arena: &Arena,
+    child: NodeId,
+    parent_name: Option<&str>,
+) -> bool {
+    let Some(name) = parent_name else {
+        return false;
+    };
+    arena.get(child).is_some_and(|child| {
+        child.role == SemanticRole::Text
+            && (child.text.as_deref() == Some(name) || child.label.as_deref() == Some(name))
+    })
+}
+
+/// Concatenates visible descendant `Text` nodes into a synthesised
+/// name for an unlabeled control (mirrors `zelo-paint::access`).
+pub(super) fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
+    const MAX_NAME_CHARS: usize = 256;
+    let mut parts: Vec<String> = Vec::new();
+    let mut total = 0_usize;
+    let mut stack: Vec<NodeId> = Vec::new();
+    if let Some(node) = arena.get(root) {
+        stack.extend(node.children.iter().rev().copied());
+    }
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible {
+            continue;
+        }
+        if node.role == SemanticRole::Text {
+            let part = node.text.clone().or_else(|| node.label.clone());
+            if let Some(part) = part.filter(|part| !part.is_empty()) {
+                total += part.chars().count();
+                if total <= MAX_NAME_CHARS {
+                    parts.push(part);
+                }
+            }
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+        if total > MAX_NAME_CHARS {
+            break;
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Re-sizes the canvas backing store and logical viewport to the element's

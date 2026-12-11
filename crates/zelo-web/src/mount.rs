@@ -15,6 +15,7 @@ use crate::listeners::{MountListeners, map_key, register_pointer_bridge, target_
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{
     FocusTracker, WebState, apply_canvas_size, physical_dims, register_focus_bridge,
+    register_mirror_bridge,
 };
 use crate::{CANVAS_ID, WebHandle};
 
@@ -27,10 +28,11 @@ fn document() -> Result<web_sys::Document, String> {
 
 /// Mounts `app` onto the `#zelo-canvas` element with a bundled font.
 ///
-/// The canvas is labelled for assistive technology (`role="img"` +
-/// `aria-label`): a canvas has no DOM semantics of its own, so without this
-/// a screen reader announces an unlabelled graphic. Interactive semantics
-/// on web remain limited — the desktop AccessKit tree has no DOM mirror.
+/// The canvas keeps a generic `aria-label` and stays the keyboard/IME
+/// focus host (it is deliberately not `aria-hidden`: a focusable
+/// `aria-hidden` element is an ARIA violation, and the brief allows an
+/// equivalent non-conflicting label). Operable semantics live in the
+/// hidden `#zelo-a11y` mirror tree next to it (see `access.rs`).
 pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_owned())?;
     let doc = document()?;
@@ -49,7 +51,8 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     canvas.set_height(phys_h);
     // Label the canvas for assistive tech and let Zelo own touch gestures
     // (without `touch-action: none` the browser hijacks drags for scroll).
-    let _ = canvas.set_attribute("role", "img");
+    // No `role="img"`: the mirror tree (mounted below) is the operable
+    // tree; the canvas is only the keyboard/IME focus host.
     let _ = canvas.set_attribute("aria-label", "Zelo application");
     // Keyboard/IME listeners live on the canvas (T36a), so it must be
     // focusable; pointerdown focuses it below.
@@ -69,7 +72,14 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         last_tick: Instant::now(),
         frame_callback: None,
         focus: FocusTracker::new(),
+        access_mirror: None,
     }));
+    // Hidden semantic mirror (Phase 4b): synced after every frame
+    // from the post-frame arena; removed when the handle drops
+    // (the state's `AccessMirror` drop removes the container).
+    if let Some(mirror) = crate::access::AccessMirror::mount(&doc, &canvas) {
+        state.borrow_mut().access_mirror = Some(mirror);
+    }
 
     // Frame loop callback (kept alive inside the shared state).
     let frame_state = Rc::clone(&state);
@@ -92,6 +102,16 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
             }
             listeners.register("listener", (*target).clone(), kind, handler);
         };
+
+    // Mirror bridge (click/focusin delegation on `#zelo-a11y`).
+    let mirror_container = state
+        .borrow()
+        .access_mirror
+        .as_ref()
+        .map(|mirror| mirror.container());
+    if let Some(container) = mirror_container {
+        register_mirror_bridge(&state, &container, &canvas, &mut listen);
+    }
 
     // Pointer bridge (registration lives in `listeners` so this file
     // stays under the per-file LOC ratchet).

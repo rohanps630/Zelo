@@ -11,6 +11,7 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use zelo::app::App;
 
+mod access;
 mod listeners;
 mod mount;
 mod presenter;
