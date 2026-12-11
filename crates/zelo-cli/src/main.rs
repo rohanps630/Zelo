@@ -375,8 +375,8 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
     }
 }
 
-/// Workspace crates, as compiled into this CLI's dependency graph.
-const DOCTOR_CRATES: [&str; 10] = [
+/// Crates linked into this CLI's dependency graph (only these).
+const DOCTOR_CRATES: [&str; 8] = [
     "zelo-core",
     "zelo-paint",
     "zelo-cpu",
@@ -385,8 +385,6 @@ const DOCTOR_CRATES: [&str; 10] = [
     "zelo-kit",
     "zelo",
     "zelo-cli",
-    "zelo-gpu",
-    "zelo-web",
 ];
 
 /// Diagnostics snapshot: facts derived from the live probe, never
@@ -441,8 +439,8 @@ fn run_doctor() -> DoctorReport {
     };
     println!("zelo-cli {} ({pipeline})", report.version);
     println!("  crates: {}", report.crates.join(" "));
-    println!("  layout: taffy 0.16 (flexbox + grid)  text: parley 0.9 / skrifa 0.49 / zeno 0.3");
-    println!("  accessibility: accesskit 0.25  clipboard: arboard  dialogs: rfd");
+    println!("  layout: taffy (flexbox + grid)  text: parley / skrifa / zeno");
+    println!("  accessibility: accesskit  clipboard: arboard  dialogs: rfd");
     println!("  sweep: zelo::catalog::Catalog at {WIDTHS:?} px x 1.0/1.5/2.0 dpr x dark+light");
     println!("  gpu: optional facade feature (probe with zelo::gpu::GpuRenderer::probe_adapter)");
     println!(
@@ -506,6 +504,31 @@ mod tests {
             access_numeric: 0,
             access_expanded: 0,
             access_disabled: 0,
+        }
+    }
+
+    #[test]
+    fn doctor_lists_only_linked_crates() {
+        for unlinked in ["zelo-gpu", "zelo-web"] {
+            assert!(
+                !DOCTOR_CRATES.contains(&unlinked),
+                "{unlinked} is not linked into the CLI and must not be listed"
+            );
+        }
+        for linked in [
+            "zelo-core",
+            "zelo-paint",
+            "zelo-cpu",
+            "zelo-platform",
+            "zelo-harness",
+            "zelo-kit",
+            "zelo",
+            "zelo-cli",
+        ] {
+            assert!(
+                DOCTOR_CRATES.contains(&linked),
+                "{linked} is linked into the CLI and must be listed"
+            );
         }
     }
 
