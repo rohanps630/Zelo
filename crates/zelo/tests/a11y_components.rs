@@ -14,7 +14,7 @@ mod notes;
 
 type BoxResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-fn find<'a>(update: &'a accesskit::TreeUpdate, id: NodeId) -> Option<&'a accesskit::Node> {
+fn find(update: &accesskit::TreeUpdate, id: NodeId) -> Option<&accesskit::Node> {
     update
         .nodes
         .iter()

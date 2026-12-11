@@ -131,8 +131,10 @@ pub fn build_tree_update(
         // but assistive technology announced it twice ("Agree,
         // checkbox, Agree"). The same rule covers an unlabeled
         // control whose synthesised name came from that child.
-        let dup_name = (node.role.is_control())
-            .then(|| accessible_name.as_deref())
+        let dup_name = node
+            .role
+            .is_control()
+            .then_some(accessible_name.as_deref())
             .flatten();
         let effective: Vec<NodeId> = node
             .children
