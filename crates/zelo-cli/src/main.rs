@@ -10,6 +10,7 @@ use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, check_invariants};
 
 mod bench;
+mod inspect;
 mod manifest;
 
 #[derive(Debug, Parser)]
@@ -35,6 +36,18 @@ enum Command {
     /// Emit the machine-readable component/contract manifest as JSON
     /// (schema v1; see docs/MANIFEST.md).
     Manifest,
+    /// Read-only JSON inspection of one settled catalog page (or the
+    /// manifest/theme topics, which need no page).
+    Inspect {
+        /// What to dump.
+        topic: inspect::Topic,
+        /// Catalog page title to inspect (default: Overview).
+        #[arg(long)]
+        page: Option<String>,
+        /// Device-pixel ratio to mount at.
+        #[arg(long, default_value_t = 2.0)]
+        dpr: f32,
+    },
     /// Measure the catalog's cold, hover, scroll, and idle frame budgets.
     Bench {
         /// Device-pixel ratio to measure at.
@@ -293,6 +306,15 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Inspect { topic, page, dpr } => {
+            match inspect::run_inspect(topic, page.as_deref(), dpr) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("zelo inspect failed: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Manifest => match manifest::run_manifest() {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
