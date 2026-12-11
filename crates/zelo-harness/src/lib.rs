@@ -69,14 +69,8 @@ pub enum InvariantViolation {
     },
 }
 
-/// Compact semantic node exported for agent inspection (mirrors AccessKit metadata).
-///
-/// The shape is additive (Phase 4, V6-11): fields after `focused`
-/// carry the control state assistive technology announces — checked,
-/// numeric value/bounds, expanded, disabled, invalid, required,
-/// description, live politeness, level, string value, and the
-/// advertised action names — so agents assert it without re-deriving
-/// the AccessKit rules.
+/// Compact semantic node for agent inspection (mirrors AccessKit
+/// metadata; additive state fields since Phase 4, V6-11).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticNode {
     pub role: SemanticRole,
@@ -85,18 +79,31 @@ pub struct SemanticNode {
     pub visible: bool,
     pub focusable: bool,
     pub focused: bool,
+    /// Checked or selected state, when the role carries one.
     pub checked: Option<bool>,
+    /// Numeric value, when the role is a range or progress meter.
     pub numeric_value: Option<f64>,
+    /// Lower numeric bound, when the role carries one.
     pub numeric_min: Option<f64>,
+    /// Upper numeric bound, when the role carries one.
     pub numeric_max: Option<f64>,
+    /// Expanded state, when the role can open or close.
     pub expanded: Option<bool>,
+    /// Whether the control refuses input.
     pub disabled: bool,
+    /// Whether the value currently fails validation.
     pub invalid: bool,
+    /// Whether the field must be filled before submit.
     pub required: bool,
+    /// Accessible description linked to the control.
     pub description: Option<String>,
+    /// Live-region politeness, when the node announces changes.
     pub live: Option<Live>,
+    /// Hierarchical level, when in a leveled structure.
     pub level: Option<u32>,
+    /// String value of input-like roles (text inputs, sliders).
     pub value: Option<String>,
+    /// Advertised AccessKit action names for this node.
     pub actions: Vec<String>,
 }
 
@@ -191,15 +198,10 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         }
     }
 
-    // Overlap rule (T31a): flag focusable pairs that overlap by more
-    // than half of the smaller bounds, unless one contains the other
-    // (ancestor/descendant) or either lives inside an overlay scope
-    // (Dialog/Menu/Popover), where stacking is intentional. Only
-    // paint-order siblings count: the lowest common ancestor must be
-    // within two levels of both nodes (deeper cross-subtree pairs are
-    // usually scroll/shrink artefacts, not competing hit targets).
-    // (Half, not a quarter: adjacent scrolled/shrunk neighbours can
-    // share a few edge pixels without competing for clicks.)
+    // Overlap rule (T31a): flag focusable pairs overlapping by more
+    // than half the smaller bounds, excluding ancestor/descendant
+    // pairs, overlay scopes, and non-paint-order-sibling pairs
+    // (scroll/shrink neighbours share a few edge pixels legitimately).
     for i in 0..interactive.len() {
         for j in (i + 1)..interactive.len() {
             let (a_id, a_label, a_bounds) = &interactive[i];
@@ -271,8 +273,7 @@ fn inside_overlay_scope(arena: &Arena, node: NodeId) -> bool {
     false
 }
 
-/// True when `a` and `b` share a lowest common ancestor within two
-/// levels of both (paint-order siblings for overlap purposes).
+/// True when `a` and `b` are paint-order siblings (shared ancestor within two levels).
 fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
     fn chain(arena: &Arena, mut node: NodeId) -> Vec<NodeId> {
         let mut out = vec![node];
@@ -297,8 +298,7 @@ fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
     false
 }
 
-/// AccessKit action names a node advertises, mirroring the rule
-/// table in `zelo-paint`'s tree sync (`access.rs`).
+/// Advertised AccessKit action names, mirroring `zelo-paint`'s rule table.
 fn advertised_actions(node: &zelo_core::Node) -> Vec<String> {
     let mut actions = Vec::new();
     if node.focusable && !node.disabled {
