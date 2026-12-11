@@ -10,7 +10,6 @@ mod surface;
 pub mod text;
 
 #[cfg(test)]
-#[cfg(test)]
 #[path = "png_tests.rs"]
 mod png_tests;
 #[cfg(test)]
