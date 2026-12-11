@@ -122,6 +122,8 @@ jobs:
         run: |
           cargo test --release -p zelo --test perf_budgets
           cargo test --release -p zelo --test perf_scaling
+          cargo test --release -p zelo --test perf_scale -- --test-threads=1
+          cargo test --release -p zelo --test scale_large_scenes -- --test-threads=1
 
       - name: Docs
         env:

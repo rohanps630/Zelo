@@ -83,9 +83,12 @@ around three goals:
    pixel buffers and presenter scratch are pooled, gradient stops sort inside the
    arena, and an idle frame emits 0 dirty regions and 0 commands (the emit walk
    itself is skipped). View-building and reconciliation still allocate (hash maps,
-   label strings) — "zero-alloc" is claimed only for the paint/present path.
-   Per-frame *allocation counts* are not claimed: a counting allocator needs
-   `unsafe impl`.
+   label strings). Measured per-frame allocation counts (Phase 6, counting
+   allocator in a scratch crate outside the workspace — the workspace denies
+   `unsafe`; see `docs/PERFORMANCE.md`): idle frames allocate 0; a declarative
+   hover frame allocates ~97 small blocks (21.8 KB at 10k rows); a rebuild frame
+   allocates ~2 blocks and ~3.8 KB per node (19.5k allocs / 37.8 MB at 10k,
+   freed the same frame). "Zero-alloc" therefore holds for idle frames only.
 6. **Paint-only pixel snapping:** layout computes in logical `f32`; only `zelo-paint` snaps
    stationary edges to physical pixels (`round(x * dpr) / dpr`).
 7. **Single semantic source of truth:** hit-testing, keyboard focus, `AccessKit`, and

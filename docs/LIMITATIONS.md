@@ -162,15 +162,19 @@ updated in the same change.
   `cargo test --release -p zelo --test perf_scale -- --nocapture`
   (see `docs/PERFORMANCE.md` for method, the rebuild decision, and the
   pre-Phase-6 curve); release perf budgets (idle 5 µs, catalog hover
-  100 µs, 4k rebuild 12 ms, 10k rebuild-path hover 12 ms, 100k scroll
-  5 ms, declarative scaling 1/2/3 ms) run in CI on one macOS runner,
+  100 µs, 4k rebuild 12 ms, 10k rebuild-path hover 16.6 ms, 100k scroll
+  5 ms, declarative scaling 1/2/3 ms; `perf_budgets`, `perf_scaling`,
+  `perf_scale` and `scale_large_scenes`) run in CI on one macOS runner,
   but "0% idle CPU" describes the sleep-until-deadline event loop
   design, not a guarantee on every platform. Idle uses the median of
   100 frames because parallel full-suite load spikes the mean.
 - **Allocations/RSS (measured, Phase 6):** idle frames allocate 0;
   declarative hover ~97 allocs/21.8 KB per frame at 10k rows; rebuild
   frames ~19.5k allocs/37.8 MB at 10k (freed the same frame) — the
-  rebuild path is not zero-allocation. RSS is flat over 60 s
+  rebuild path is not zero-allocation. One residual: `merged_into`
+  on >64 rects allocates a temporary grid scratch per call (the
+  runtime coalesces first, so this is the renderer's defensive
+  path; `coalesce` reuses retained scratch). RSS is flat over 60 s
   headless (counter-shaped 15.4 MiB, notes-shaped list 25.0 MiB,
   10k-row grid 82-84 MiB; no window/presenter included). Method and
   cache inventory: `docs/PERFORMANCE.md`.

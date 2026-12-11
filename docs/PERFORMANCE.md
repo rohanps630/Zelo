@@ -128,10 +128,13 @@ addressed, options (b)/(d) come back with that evidence.
 
 ## Budgets (regression nets, release)
 
-- `perf_scale`: 10k rebuild-path hover median ≤ **12 ms** (measured
-  ~6.7 ms; restoring the quadratic scan measures ~18.5 ms and fails
-  it — planted-fault proven), 5k rebuild ≤ 8 ms, 10k declarative
-  ≤ 3 ms. Debug builds run structural assertions only.
+- `perf_scale`: 10k rebuild-path hover median ≤ **16.6 ms** — the
+  60 fps target itself, so the net survives CI-runner load (measured
+  ~6.7 ms locally; restoring the quadratic scan measures ~18.5-20 ms
+  and still fails it — planted-fault proven), 5k rebuild ≤ 8 ms,
+  10k declarative ≤ 3 ms. `perf_scale` and `scale_large_scenes` run
+  in CI's release perf step (serial, `--test-threads=1`). Debug
+  builds run structural assertions only.
 - Standing budgets unchanged: idle 5 µs (median of 100), catalog hover
   100 µs, 4k rebuild 12 ms, 100k scroll 5 ms, declarative scaling
   1/2/3 ms (`perf_budgets.rs`, `perf_scaling.rs`). No budget was
@@ -179,9 +182,12 @@ fixed per-frame cost, not per-node. The rebuild path allocates
 linearly and substantially (~2.0 allocs and ~3.8 KB per node per
 rebuild at 10k, freed the same frame: deallocs match allocs). So
 "zero-alloc steady state" holds only for idle frames; the README and
-LIMITATIONS now say so with these numbers. (`ARCHITECTURE.md`
-invariant 5 predates this measurement and still says counts "are not
-claimed" — outside the Phase 6 allow-list to edit; flagged here.)
+LIMITATIONS now say so with these numbers, and `ARCHITECTURE.md`
+invariant 5 records the same measured counts. One residual: the
+large-set path of `DirtyRegions::merged_into` allocates a one-shot
+grid scratch per call (the runtime coalesces first, so a renderer's
+`merged_into` is a defensive path; `coalesce` reuses retained
+scratch and allocates nothing steady-state there).
 
 ### RSS over 60 s (flat)
 
@@ -258,11 +264,18 @@ re-queried; oversized rects use an always-scanned large list with
 amortized compaction). Measured (scratch `dirty` mode, release):
 10k disjoint 38 ms → 0.55 ms; 10k chain-overlapping 2.9 ms;
 100k disjoint 5.3 ms. The merge closure is order-independent as a
-set of boxes (verified: 2,000 random trials forward vs reverse,
-plus a property test against a reference insertion scan over 40
-random 200-rect sets). `perf_scale` budgets 10k disjoint
-coalescing at 5 ms (release). Small sets keep the exact insertion
-scan, so hover-frame region order is unchanged there.
+set of boxes (probed during development with a scratch binary
+outside the workspace — its `uniq` mode, 2,000 random trials
+forward vs reverse, 0 mismatches). Committed proof against a
+reference insertion scan, on both `coalesce` and `merged_into`:
+`grid_coalesce_matches_the_insertion_scan` (40 trials × 200 rects),
+`grid_fuzz_matches_the_insertion_scan` (500 × 300, the review
+repro that caught a survivor-transition bug: strips dropped once
+a survivor went large — since fixed, with the crafted
+`large_survivor_absorbs_bucketed_rect_in_grown_area` pinning that
+exact shape). `perf_scale` budgets 10k disjoint coalescing at
+5 ms (release). Small sets keep the exact insertion scan, so
+hover-frame region order is unchanged there.
 
 ### Large scenes and the stress app
 
