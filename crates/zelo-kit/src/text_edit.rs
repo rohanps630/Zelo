@@ -13,6 +13,8 @@ mod words;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_stress;
 
 use std::borrow::Cow;
 

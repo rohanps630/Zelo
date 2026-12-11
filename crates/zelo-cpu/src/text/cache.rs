@@ -138,3 +138,109 @@ impl LayoutCache {
         self.map.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::{TextEngine, TextFamily};
+    use zelo_core::{FontStyle, FontWeight};
+
+    fn sample_layout() -> Arc<Layout> {
+        let mut engine = TextEngine::new();
+        engine.build_layout(
+            "sample",
+            14.0,
+            FontWeight::Regular,
+            TextFamily::Sans,
+            FontStyle::Normal,
+            1.0,
+            None,
+            &[],
+            None,
+            None,
+        )
+    }
+
+    fn key_for(text: &str) -> LayoutKey {
+        LayoutKey::new(LayoutInputs {
+            text,
+            font_size: 14.0,
+            weight: FontWeight::Regular,
+            family: TextFamily::Sans,
+            font_style: FontStyle::Normal,
+            scale: 1.0,
+            max_width: None,
+            spans: &[],
+            spacing: 0.0,
+            height_multiple: 1.34,
+        })
+    }
+
+    #[test]
+    fn entry_cap_evicts_oldest_first() {
+        // Phase 5a budget pin: the entry cap is a hard bound and
+        // eviction is FIFO (oldest inserted goes first).
+        let layout = sample_layout();
+        let mut cache = LayoutCache::default();
+        let total = MAX_LAYOUT_ENTRIES + 16;
+        for i in 0..total {
+            let text = format!("cache-probe-{i}");
+            cache.insert(key_for(&text), Arc::clone(&layout));
+            assert!(
+                cache.len() <= MAX_LAYOUT_ENTRIES,
+                "entry cap respected at insert {i}: {}",
+                cache.len()
+            );
+        }
+        assert_eq!(cache.len(), MAX_LAYOUT_ENTRIES);
+        let oldest = key_for("cache-probe-0");
+        let newest = key_for(&format!("cache-probe-{}", total - 1));
+        assert!(cache.get(&oldest).is_none(), "oldest entry evicted");
+        assert!(cache.get(&newest).is_some(), "newest entry retained");
+    }
+
+    #[test]
+    fn key_byte_cap_evicts_and_accounting_is_exact() {
+        // Phase 5a budget pin: total key-text bytes never exceed the
+        // cap, and `key_bytes` always equals the sum of resident key
+        // lengths (a drift here would silently unbound the cache).
+        let layout = sample_layout();
+        let mut cache = LayoutCache::default();
+        let chunk = "x".repeat(1024 * 1024);
+        for i in 0..12_usize {
+            let text = format!("{chunk}{i}");
+            cache.insert(key_for(&text), Arc::clone(&layout));
+            let resident: usize = cache.map.keys().map(|key| key.text.len()).sum();
+            assert_eq!(cache.key_bytes, resident, "byte accounting exact");
+            assert!(
+                cache.key_bytes <= MAX_LAYOUT_KEY_BYTES,
+                "key-byte cap respected: {}",
+                cache.key_bytes
+            );
+        }
+        assert!(
+            cache.len() < 12,
+            "byte cap must evict before 12 insertions fit: {}",
+            cache.len()
+        );
+    }
+
+    #[test]
+    fn clear_resets_entries_bytes_and_counters() {
+        let layout = sample_layout();
+        let mut cache = LayoutCache::default();
+        let key = key_for("clear-me");
+        let _ = cache.insert(key_for("other"), Arc::clone(&layout));
+        assert!(cache.get(&key).is_none());
+        let _ = cache.insert(key.clone(), Arc::clone(&layout));
+        assert!(cache.get(&key).is_some(), "inserted key hits");
+        assert!(cache.get(&key_for("absent")).is_none());
+        assert!(cache.hits >= 1 && cache.misses >= 1);
+        cache.clear();
+        assert_eq!(cache.len(), 0);
+        assert_eq!(cache.key_bytes, 0);
+        assert_eq!(cache.hits, 0, "hit counter resets on clear");
+        assert_eq!(cache.misses, 0, "miss counter resets on clear");
+        assert!(cache.order.is_empty());
+    }
+}
