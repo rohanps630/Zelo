@@ -139,6 +139,22 @@ jobs:
           cargo run -p zelo-cli -- check
           cargo run -p zelo-cli -- doctor
 
+      # Reference-app journeys on every OS in the matrix (Phase 9).
+      # Headless only: this proves the build plus the scripted runtime
+      # journeys on macOS/Windows/Ubuntu; it is never evidence of
+      # native window behaviour (see docs/PLATFORMS.md).
+      - name: Reference headless journeys
+        shell: bash
+        run: cargo run --release -q -p zelo --example reference -- --headless all --png-dir target/reference-pngs
+
+      - name: Upload reference journey PNGs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7 (v7.0.2)
+        with:
+          name: reference-pngs-${{ runner.os }}
+          path: target/reference-pngs/
+          if-no-files-found: ignore
+
   msrv:
     name: MSRV 1.88
     runs-on: ubuntu-latest
