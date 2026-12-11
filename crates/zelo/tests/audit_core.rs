@@ -78,6 +78,9 @@ fn e1_font_family_change_relayouts() {
 }
 
 // ---------- E1b: bold spans must be measured ----------
+// Smoke test only: the bundled Inter is Regular-only, so widths can agree
+// even if a span is dropped. The falsifiable oracle lives in `zelo-cpu`
+// (`text::tests_span::span_weight_changes_the_shaped_layout`).
 struct Spans {
     mode: u8,
 }

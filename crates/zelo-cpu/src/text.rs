@@ -17,6 +17,8 @@ mod tests_bold;
 #[cfg(test)]
 mod tests_italic;
 #[cfg(test)]
+mod tests_span;
+#[cfg(test)]
 mod tests_subpixel;
 #[cfg(test)]
 mod tests_t21;
@@ -136,6 +138,12 @@ impl TextEngine {
     #[must_use]
     pub fn atlas(&self) -> &GlyphAtlas {
         &self.atlas
+    }
+
+    /// Number of cached shaped layouts (test-only oracle seam).
+    #[cfg(test)]
+    pub(crate) fn cached_layout_count(&self) -> usize {
+        self.layout_cache.len()
     }
 
     /// Registers embedded font bytes and points system-ui/sans at them.
