@@ -10,6 +10,7 @@ use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, check_invariants};
 
 mod bench;
+mod manifest;
 
 #[derive(Debug, Parser)]
 #[command(name = "zelo", version, about = "Zelo native Rust UI CLI")]
@@ -31,6 +32,9 @@ enum Command {
     },
     /// Print workspace, toolchain, and pipeline diagnostics.
     Doctor,
+    /// Emit the machine-readable component/contract manifest as JSON
+    /// (schema v1; see docs/MANIFEST.md).
+    Manifest,
     /// Measure the catalog's cold, hover, scroll, and idle frame budgets.
     Bench {
         /// Device-pixel ratio to measure at.
@@ -286,6 +290,13 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zelo check failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::Manifest => match manifest::run_manifest() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("zelo manifest failed: {err}");
                 ExitCode::FAILURE
             }
         },
