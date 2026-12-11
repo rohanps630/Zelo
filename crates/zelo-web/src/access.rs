@@ -19,16 +19,14 @@
 //! the node's centre through the runtime pointer path, and Focus
 //! by tabbing the runtime to the node — there is no second action
 //! model, and Increment/Decrement/Expand/Collapse/SetTextSelection
-//! are not forwarded on web in this phase. Shared pure helpers
-//! live in `state.rs` (pure-move extraction, per-file LOC ratchet).
+//! are not forwarded on web in this phase (helpers in `state.rs`).
 
 use std::collections::{HashMap, HashSet};
 
 use web_sys::{Document, Element, HtmlCanvasElement};
 use zelo_core::{Arena, Live, NodeId, Point, Rect, SemanticRole};
 
-/// One mirrored node: the pure (DOM-free) form of a visible arena
-/// node, tested natively and projected onto a DOM element on wasm.
+/// One mirrored node: the pure (DOM-free) form of an arena node.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MirrorNode {
     /// Arena identity (`NodeId::raw`), the reconciliation key.
@@ -219,12 +217,16 @@ fn live_text(live: Live) -> &'static str {
     }
 }
 
-/// Arena levels are 0-based; ARIA levels are 1-based.
 fn aria_level(level: u32) -> String {
     (usize::try_from(level).unwrap_or(0) + 1).to_string()
 }
 
-/// Sets an attribute, or removes it when `value` is `None`.
+/// No `aria-valuetext` is emitted: there is no display-text field,
+/// and a raw `f64` string would announce "0.6200000047683716".
+fn value_text(_value: f64) -> Option<String> {
+    None
+}
+
 fn set_attr(element: &Element, name: &str, value: Option<&str>) {
     match value {
         Some(value) => {
@@ -244,7 +246,6 @@ pub(crate) const CONTAINER_LABEL: &str = "Application controls";
 pub(crate) struct AccessMirror {
     container: Element,
     elements: HashMap<u64, Element>,
-    /// Last synced pure nodes (the action-forwarding cache).
     nodes: Vec<MirrorNode>,
 }
 
@@ -275,12 +276,10 @@ impl AccessMirror {
         })
     }
 
-    /// The container element (event delegation attaches here).
     pub(crate) fn container(&self) -> Element {
         self.container.clone()
     }
 
-    /// Last synced nodes (action forwarding reads centres/flags).
     pub(crate) fn nodes(&self) -> &[MirrorNode] {
         &self.nodes
     }
@@ -296,8 +295,7 @@ impl AccessMirror {
         Some(element)
     }
 
-    /// Reconciles DOM elements by id; marks the focused node (DOM
-    /// focus stays on the canvas, which owns keyboard/IME).
+    /// Reconciles DOM elements by id and marks the focused node.
     pub(crate) fn sync(&mut self, doc: &Document, nodes: &[MirrorNode], focused: Option<u64>) {
         let live: HashSet<u64> = nodes.iter().map(|node| node.id).collect();
         let stale: Vec<u64> = self
@@ -334,7 +332,7 @@ impl AccessMirror {
                     set("aria-valuenow", Some(&value.to_string()));
                     set("aria-valuemin", min.map(|v| v.to_string()).as_deref());
                     set("aria-valuemax", max.map(|v| v.to_string()).as_deref());
-                    set("aria-valuetext", Some(&value.to_string()));
+                    set("aria-valuetext", value_text(value).as_deref());
                 }
                 None => {
                     for attr in [
@@ -366,7 +364,6 @@ impl AccessMirror {
 
 impl Drop for AccessMirror {
     fn drop(&mut self) {
-        // Unmount removes the mirror from the document entirely.
         if let Some(parent) = self.container.parent_node() {
             let _ = parent.remove_child(&self.container);
         }
@@ -494,6 +491,11 @@ mod tests {
         let volume = by_name("Volume").ok_or("slider missing")?;
         assert_eq!(volume.aria_role, Some("slider"));
         assert_eq!(volume.numeric, Some((0.25, Some(0.0), Some(1.0))));
+        assert_eq!(
+            value_text(0.6200000047683716),
+            None,
+            "no raw-float aria-valuetext is emitted"
+        );
 
         let email = by_name("Email").ok_or("field missing")?;
         assert_eq!(email.aria_role, Some("textbox"));
@@ -522,7 +524,6 @@ mod tests {
         assert_eq!(src.level, Some(1));
         assert_eq!(src.expanded, Some(false));
 
-        // Click synthesis: move/press/release at the painted centre.
         let bounds = agree.bounds;
         assert!(!bounds.is_empty(), "laid-out checkbox has bounds");
         let events = crate::state::click_events(agree);

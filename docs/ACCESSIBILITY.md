@@ -16,8 +16,9 @@ Status as of 2026-12-11 (Phase 4): the desktop contract is
 machine-checked (semantic JSON state, one name per labelled control,
 per-page role/name/state assertions, and a keyboard-only journey).
 The web semantic mirror has landed (below) with its pure mapping
-host-tested; its browser steps are **NOT VERIFIED** until recorded
-in `docs/WEB_CHECKLIST.md` (steps 13–16).
+host-tested; browser steps 13–15 **pass** in Chromium (recorded in
+`docs/WEB_CHECKLIST.md`), step 16 remains NOT VERIFIED, and
+screen-reader focus announcement is still NOT VERIFIED.
 
 ## What is machine-checked (run these)
 
@@ -92,7 +93,12 @@ Scope, exactly:
   names (including the one-name rule), descriptions, string/numeric
   values, checked/selected, expanded, disabled, invalid, required,
   live politeness, and level (arena 0-based converted to ARIA
-  1-based) are mirrored. The runtime-focused node is marked with
+  1-based) are mirrored. Numeric values ride in the node's own
+  range (`aria-valuenow`/min/max — e.g. a 0..1 slider mirrors 0.62
+  while the page displays "62%" as app formatting); no
+  `aria-valuetext` is emitted, because there is no display-text
+  field and a raw `f64` string must never be announced. The
+  runtime-focused node is marked with
   `data-zelo-focused="true"`; DOM focus itself stays on the canvas,
   so screen-reader focus announcement is **NOT VERIFIED** — the
   marking plus the `focusin` forwarding below are the only focus
@@ -106,9 +112,12 @@ Scope, exactly:
   desktop tree advertises them.
 - **Verified:** the pure mapping and the synthesised event
   sequences are host-tested (`cargo test -p zelo-web`,
-  `a11y_web_contract`). Browser steps 13–16 in
-  `docs/WEB_CHECKLIST.md` are **NOT VERIFIED** — no browser pass
-  was run by the Phase 4 implementer.
+  `a11y_web_contract`). Browser steps 13–15 in
+  `docs/WEB_CHECKLIST.md` **pass** (in-app Chromium, macOS,
+  2026-12-11, main session: pruned snapshot, focus marking with
+  DOM focus staying on the canvas, mirror click activation);
+  step 16 is **NOT VERIFIED** (host-app limitation), and
+  screen-reader focus announcement remains NOT VERIFIED.
 - **Not a full ARIA widget implementation:** no roving-tabindex
   pattern, composite-widget keyboard handling, or live-region
   announcement guarantees beyond the attributes above. Keyboard

@@ -16,8 +16,9 @@ a support claim (`prompts/ZELO_VISION.md` §14).
   1–9, 3b and 12 **pass**; steps 10 and 11 are **NOT VERIFIED** for
   the exact reasons in their run-record rows. Web remains
   experimental — this pass is no production-readiness claim. The
-  Phase 4b semantic mirror steps (13–16) are **NOT VERIFIED** until
-  the main-session browser pass records them below.
+  Phase 4b semantic mirror steps 13–15 then **passed** in the same
+  in-app Chromium (2026-12-11, after the pruning/plain-text fix);
+  step 16 remains **NOT VERIFIED** (host-app limitation).
 - Native equivalents that *were* run (`cargo test -p zelo-web`, plus
   the workspace gate): the context-menu target resolution, the
   focus-loss conjunction tracker, lowercase ASCII chords, and wheel
@@ -206,17 +207,24 @@ the returned `WebHandle`:
   (Chrome: also open DevTools → Accessibility for the AX snapshot.)
 - **Expect:** `#zelo-a11y` exists as a sibling of the canvas with
   `role="group"` and `aria-label="Application controls"` (a named
-  root); the Volume element has `role="slider"`,
-  `aria-valuenow`/`valuemin`/`valuemax` matching the page's percent
-  readout; the Checkbox element has `role="checkbox"` and
-  `aria-checked` matching its painted state, and exactly one mirror
-  element is named "Checkbox" (no duplicate text node); the
-  Disabled element has `aria-disabled="true"`. Semantically empty
-  layout wrappers are pruned (no unnamed `generic` elements), and
-  label text is a plain element with **no** `role` attribute (there
-  is no ARIA `text` role) carrying its text content. The canvas
-  keeps `aria-label="Zelo application"`, has no `role="img"`, and
-  remains the focused element for keyboard input.
+  root); the Volume element has `role="slider"` and
+  `aria-valuenow`/`valuemin`/`valuemax` in the slider's own 0..1
+  range (e.g. 0.62 on a 0–1 slider) — the page's "62%" is the app's
+  display formatting and the mirror does not carry a percent
+  string, and no `aria-valuetext` is emitted (there is no
+  display-text field, and a raw `f64` string must never be
+  announced). The Checkbox element has `role="checkbox"` and
+  `aria-checked` matching its painted state and **no duplicate
+  text child** (note: the page's a11y panel also contains
+  legitimate role-less text nodes whose text is "Checkbox", so a
+  global "exactly one element named Checkbox" count is the wrong
+  expectation); the Disabled element has `aria-disabled="true"`.
+  Semantically empty layout wrappers are pruned (no unnamed
+  `generic` elements), and label text is a plain element with
+  **no** `role` attribute (there is no ARIA `text` role) carrying
+  its text content. The canvas keeps `aria-label="Zelo
+  application"`, has no `role="img"`, and remains the focused
+  element for keyboard input.
   (Native equivalents: `mirror_carries_roles_names_states_and_skips_hidden_and_duplicates`
   and `mirror_prunes_bare_wrappers_and_keeps_semantics` in
   `zelo-web`; `a11y_components` one-name tests.)
@@ -282,7 +290,7 @@ Filled by whoever actually runs the steps. "—" = not run.
 | 10. DPR 1.5 / 2.0 | **NOT VERIFIED** | in-app Chromium (reports dpr 1) | main session, 2026-12-11 | the in-app Chromium offers no DPR emulation; fractional-DPR rendering/hit accuracy unverified |
 | 11. Unmount cleanup | **NOT VERIFIED** | — | main session, 2026-12-11 | catalog `start()` forgets its handle and no minimal host page was built; native `MountListeners` tests cover the registry, not browser teardown |
 | 12. Bundle size | **PASS** | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
-| 13. Mirror snapshot | **NOT VERIFIED** | — | — | mirror implemented in Phase 4b + pruning/plain-text/named-group fix (native pure tests green; host probe on Overview @1100×800: 142 mirrored nodes — generic 4 (all named), role-less text 62, button 53 — vs the first browser snapshot's 247); browser re-snapshot pending main-session run |
-| 14. Mirror focus sync | **NOT VERIFIED** | — | — | pending main-session run |
-| 15. Mirror click activates | **NOT VERIFIED** | — | — | pending main-session run |
+| 13. Mirror snapshot | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | Overview mirror 143 elements, generic 4 (all named), 0 `role="text"`, 0 unnamed generics; `#zelo-a11y` role=group + label; Volume slider role=slider, valuenow 0.62 (0..1), min 0, max 1; Checkbox role=checkbox aria-checked=true with no duplicate text child (plus two legitimate role-less "Checkbox" panel texts); Disabled role=button aria-disabled=true |
+| 14. Mirror focus sync | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | Tab from canvas: exactly one `data-zelo-focused="true"` ("Open command palette"), `activeElement` is the canvas, visual focus ring matches (SR focus announcement itself remains NOT VERIFIED — see step 14) |
+| 15. Mirror click activates | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | `[aria-label="Open context menu"][role=button]` click opened the catalog menu, preview Open on; no console errors; keyboard still works |
 | 16. Unmount removes mirror | **NOT VERIFIED** | — | — | pending main-session run (shares step 11 host-app limitation) |
