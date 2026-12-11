@@ -237,6 +237,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
         }) as Box<dyn FnMut(Event)>),
     );
     let down = Rc::clone(state);
+    let canvas_down = canvas.clone();
     listen(
         canvas.unchecked_ref::<web_sys::EventTarget>(),
         "pointerdown",
@@ -245,10 +246,13 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 return;
             };
             event.prevent_default();
+            // Focus the canvas so keyboard/IME events target it (T36a).
+            // Before borrowing the shared state: `focus()` may dispatch
+            // the canvas focus event synchronously, and that handler
+            // borrows the same state.
+            let _ = canvas_down.focus();
             let mut state = down.borrow_mut();
             let canvas = state.presenter.canvas().clone();
-            // Focus the canvas so keyboard/IME events target it (T36a).
-            let _ = canvas.focus();
             // Capture so drags leaving the canvas still deliver their
             // release instead of sticking mid-drag.
             let _ = canvas
@@ -319,6 +323,22 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 button: pointer_button(event.button()),
                 position: point,
             });
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    // Leaving the canvas element clears hover/press through the
+    // runtime's PointerLeft path (the native CursorLeft edge). While a
+    // pointer capture is held the browser suppresses boundary events,
+    // so a drag outside still ends on its pointerup instead.
+    let left = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointerleave",
+        Closure::wrap(Box::new(move |_event: Event| {
+            let mut state = left.borrow_mut();
+            state.runtime.handle_app_event(AppEvent::PointerLeft);
             if state.runtime.wants_frame() {
                 state.frame();
             }

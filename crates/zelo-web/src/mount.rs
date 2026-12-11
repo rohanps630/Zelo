@@ -13,7 +13,9 @@ use zelo_cpu::CpuRenderer;
 
 use crate::listeners::{MountListeners, map_key, register_pointer_bridge, target_belongs};
 use crate::presenter::{CanvasPresenter, js_err, log_error};
-use crate::state::{WebState, apply_canvas_size, physical_dims};
+use crate::state::{
+    FocusTracker, WebState, apply_canvas_size, physical_dims, register_focus_bridge,
+};
 use crate::{CANVAS_ID, WebHandle};
 
 fn document() -> Result<web_sys::Document, String> {
@@ -66,6 +68,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         window: window.clone(),
         last_tick: Instant::now(),
         frame_callback: None,
+        focus: FocusTracker::new(),
     }));
 
     // Frame loop callback (kept alive inside the shared state).
@@ -93,6 +96,9 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     // Pointer bridge (registration lives in `listeners` so this file
     // stays under the per-file LOC ratchet).
     register_pointer_bridge(&state, &canvas, &mut listen);
+    // Canvas focus/blur edges plus the window backstop: losing focus
+    // clears hover/press (and ends catalog drags) through the runtime.
+    register_focus_bridge(&state, &canvas, &window, &mut listen);
 
     // Keyboard bridge on the canvas (T36a): window-level listeners made
     // every mounted app receive every keystroke on the page. The canvas

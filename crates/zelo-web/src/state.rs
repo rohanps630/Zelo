@@ -1,12 +1,14 @@
-//! Shared web state: the runtime + presenter pair, frame scheduling, and
-//! canvas sizing.
+//! Shared web state: the runtime + presenter pair, frame scheduling,
+//! canvas sizing, and DOM focus tracking.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
+use web_sys::{Event, HtmlCanvasElement};
 use web_time::Instant;
-use zelo::app::{App, Runtime};
+use zelo::app::{App, AppEvent, Runtime};
 use zelo_core::{Rect, Size};
 
 use crate::presenter::{CanvasPresenter, js_err, log_error};
@@ -31,6 +33,117 @@ pub(crate) struct WebState<A: App> {
     pub(super) window: web_sys::Window,
     pub(super) last_tick: Instant,
     pub(super) frame_callback: Option<Rc<Closure<dyn FnMut()>>>,
+    pub(super) focus: FocusTracker,
+}
+
+/// Tracks the canvas element's focus and the window's focus as two
+/// independent DOM facts. The runtime hears `FocusChanged` only when
+/// their conjunction changes, so the window handlers work as an
+/// idempotent backstop for the canvas handlers: a window blur/focus
+/// cycle while the canvas is unfocused reports nothing (no spurious
+/// re-activation), and duplicate edges from both sources collapse to
+/// one event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FocusTracker {
+    canvas_focused: bool,
+    window_focused: bool,
+}
+
+impl FocusTracker {
+    /// At mount the canvas is unfocused. The window counts as focused:
+    /// its initial `focus` event may already have fired before the
+    /// listener attached (and will not fire again), while a
+    /// background-tab load still behaves — the first real window
+    /// `focus` changes nothing (canvas unfocused), and a later canvas
+    /// focus reports `true` as usual.
+    pub(super) fn new() -> Self {
+        Self {
+            canvas_focused: false,
+            window_focused: true,
+        }
+    }
+
+    /// Whether the runtime currently believes the app is focused.
+    #[must_use]
+    pub(super) fn reported(&self) -> bool {
+        self.canvas_focused && self.window_focused
+    }
+
+    /// Folds a canvas `focus`/`blur` edge in; returns the payload to
+    /// dispatch when the reported state actually changed.
+    pub(super) fn canvas_focus(&mut self, focused: bool) -> Option<bool> {
+        let before = self.reported();
+        self.canvas_focused = focused;
+        settle(before, self.reported())
+    }
+
+    /// Folds a window `focus`/`blur` edge in (see [`Self::canvas_focus`]).
+    pub(super) fn window_focus(&mut self, focused: bool) -> Option<bool> {
+        let before = self.reported();
+        self.window_focused = focused;
+        settle(before, self.reported())
+    }
+}
+
+impl Default for FocusTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn settle(before: bool, after: bool) -> Option<bool> {
+    (after != before).then_some(after)
+}
+
+/// One focus-edge listener: folds the edge into the mount's
+/// [`FocusTracker`] and dispatches `FocusChanged` only on a real
+/// transition (which clears hover/press state in the runtime).
+fn focus_listener<A: App>(
+    state: Rc<RefCell<WebState<A>>>,
+    window_side: bool,
+    focused: bool,
+) -> Closure<dyn FnMut(Event)> {
+    Closure::wrap(Box::new(move |_event: Event| {
+        let mut state = state.borrow_mut();
+        let changed = if window_side {
+            state.focus.window_focus(focused)
+        } else {
+            state.focus.canvas_focus(focused)
+        };
+        if let Some(focused) = changed {
+            state
+                .runtime
+                .handle_app_event(AppEvent::FocusChanged(focused));
+        }
+        if state.runtime.wants_frame() {
+            state.frame();
+        }
+    }) as Box<dyn FnMut(Event)>)
+}
+
+/// Registers the canvas `focus`/`blur` handlers plus the window
+/// `blur`/`focus` backstop (all through the mount's listener registry,
+/// so unmount removes them).
+pub(super) fn register_focus_bridge<A: App>(
+    state: &Rc<RefCell<WebState<A>>>,
+    canvas: &HtmlCanvasElement,
+    window: &web_sys::Window,
+    listen: &mut impl FnMut(&web_sys::EventTarget, &str, Closure<dyn FnMut(Event)>),
+) {
+    let canvas_target = canvas.unchecked_ref::<web_sys::EventTarget>();
+    let window_target = window.unchecked_ref::<web_sys::EventTarget>();
+    for (target, kind, window_side, focused) in [
+        (&canvas_target, "focus", false, true),
+        (&canvas_target, "blur", false, false),
+        (&window_target, "focus", true, true),
+        (&window_target, "blur", true, false),
+    ] {
+        listen(
+            target,
+            kind,
+            focus_listener(Rc::clone(state), window_side, focused),
+        );
+    }
 }
 
 impl<A: App> WebState<A> {
@@ -149,6 +262,33 @@ pub(super) fn dirty_region(bounds: Rect, scale: f32) -> Option<(i32, i32, u32, u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_tracker_reports_only_conjunction_transitions() {
+        let mut focus = FocusTracker::new();
+        assert!(!focus.reported(), "the canvas starts unfocused");
+        // The window backstop alone never activates the app.
+        assert_eq!(focus.window_focus(true), None);
+        assert_eq!(focus.window_focus(false), None);
+        assert_eq!(focus.window_focus(true), None);
+        // Canvas focus activates exactly once; duplicates are swallowed.
+        assert_eq!(focus.canvas_focus(true), Some(true));
+        assert_eq!(focus.canvas_focus(true), None);
+        assert_eq!(focus.window_focus(true), None);
+        // Window loss deactivates even though the canvas keeps focus.
+        assert_eq!(focus.window_focus(false), Some(false));
+        assert_eq!(focus.window_focus(false), None);
+        assert_eq!(focus.canvas_focus(true), None);
+        // Regaining the window re-activates (the canvas never blurred).
+        assert_eq!(focus.window_focus(true), Some(true));
+        // Canvas blur deactivates; a later window cycle must not
+        // resurrect focus the canvas no longer holds.
+        assert_eq!(focus.canvas_focus(false), Some(false));
+        assert_eq!(focus.canvas_focus(false), None);
+        assert_eq!(focus.window_focus(false), None);
+        assert_eq!(focus.window_focus(true), None);
+        assert!(!focus.reported());
+    }
 
     #[test]
     fn unchanged_canvas_dims_skip_the_resize_that_would_clear_it() {
