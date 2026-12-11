@@ -134,6 +134,12 @@ jobs:
           cargo doc --workspace --no-deps
           cargo doc -p zelo --features gpu --no-deps
 
+      # Missing-doc ratchet (Phase 10, A3): fails if the missing_docs
+      # count for a tracked crate exceeds its baseline in the script.
+      - name: Missing-doc ratchet
+        shell: bash
+        run: python3 scripts/check_docs_ratchet.py
+
       - name: Headless smoke
         run: |
           cargo run -p zelo-cli -- check
