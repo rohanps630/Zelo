@@ -33,9 +33,10 @@ note and are removed by the next minor. MSRV is pinned in the root
   honest release/1.0 checklists (`docs/RELEASE.md`,
   `docs/1.0-READINESS.md`) keep the Phase 4 AT, Phase 5 IME,
   Phase 8 device-loss, and Phase 9 native Windows/Linux cells
-  NOT VERIFIED; the agent build-off with zero source reads is
-  documented as a prompt but **NOT VERIFIED** (not run in the
-  Phase 10 worktree). No visual changes; goldens unchanged.
+  NOT VERIFIED; the agent build-off with zero source reads
+  **PASSED** on 2026-12-12 (fresh agent, zero source reads, app
+  compiled + headless journey passed — see `docs/BUILD-OFF.md`).
+  No visual changes; goldens unchanged.
 - Desktop platform maturity (Phase 9, `docs/PLATFORMS.md`): an honest
   per-OS matrix replaces any broad "Windows/Linux supported" claim.
   macOS is developed and tested locally (build, headless suite,

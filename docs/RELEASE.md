@@ -53,5 +53,7 @@ observed.
 
 See `docs/1.0-READINESS.md`: human AT sessions, native IME rows,
 real GPU device loss, native Windows/Linux, macOS beyond first
-render, web browser steps 10/11, and the agent build-off are
-NOT VERIFIED and must not be upgraded by this checklist.
+render, and web browser steps 10/11 are NOT VERIFIED and must not
+be upgraded by this checklist. (The agent build-off **PASSED** on
+2026-12-12 — fresh agent, zero source reads, app compiled +
+headless journey passed; see `docs/BUILD-OFF.md`.)

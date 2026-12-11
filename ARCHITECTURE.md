@@ -129,4 +129,6 @@ The public surface is frozen for 1.0 and machine-checkable:
   dry-run evidence per crate.
 - **Readiness:** `docs/1.0-READINESS.md` keeps every unverified
   cell (human AT, native IME, real device loss, native
-  Windows/Linux, agent build-off) explicitly NOT VERIFIED.
+  Windows/Linux) explicitly NOT VERIFIED; the agent build-off
+  **PASSED** (2026-12-12, fresh agent, zero source reads, app
+  compiled + headless journey passed — `docs/BUILD-OFF.md`).
