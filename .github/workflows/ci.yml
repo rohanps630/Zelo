@@ -96,6 +96,12 @@ jobs:
           ZELO_REQUIRE_GPU_TESTS: "1"
         run: cargo test -p zelo-gpu gpu_cpu_parity
 
+      - name: GPU integration regressions (adapter required)
+        if: runner.os == 'macOS'
+        env:
+          ZELO_REQUIRE_GPU_TESTS: "1"
+        run: cargo test --release -p zelo --features gpu --test audit_gpu
+
       - name: Feature checks (gpu, menu-bar)
         run: |
           cargo check -p zelo --features gpu

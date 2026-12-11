@@ -12,7 +12,7 @@ updated in the same change.
 | macOS native window (CPU `run` and GPU `run_gpu`) | Developed and tested locally (Apple M4 / Metal). GPU parity tests require an adapter there. |
 | Linux / Windows native | CI builds and softbuffer paths only; not driven end-to-end by the maintainers. Menu bar is macOS-only (built but not attached elsewhere). |
 | Web (`zelo-web`, wasm32 Canvas 2D) | Experimental. Compile-checked in CI (native + wasm32); browser behaviour not exercised in CI. Keyboard/IME listeners are canvas-scoped and `WebHandle::unmount`/drop removes listeners and disconnects the resize observer, but no browser run has verified the focus/composition paths yet. |
-| GPU backend (`zelo-gpu`) | Optional facade feature. Parity exercised on Metal only; Linux/Windows runners skip without an adapter. |
+| GPU backend (`zelo-gpu`) | Optional facade feature. Parity exercised on Metal only; Linux/Windows runners skip without an adapter. The `audit_gpu` integration suite runs on macOS CI with an adapter (`ZELO_REQUIRE_GPU_TESTS=1`) and skips elsewhere. |
 | Native IME / dead keys / AltGr | Text-commit policy is pureLogic-tested (`input_map::should_commit_text`); native composition itself was not exercised during development — manual checks: Option+e e on macOS, AltGr+Q on a German Windows layout. |
 | Screen readers | AccessKit trees are unit-tested; no screen-reader session was driven. Device/surface loss is **reported, not recovered** (uncaptured errors and device-lost callbacks surface as frame errors; the app does not recreate the device). |
 | Window close/resize/monitor change, menu bar | Close veto and pointer-leave are implemented and headless-tested; native window behaviour itself is not exercised in CI. |
