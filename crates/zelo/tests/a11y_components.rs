@@ -9,6 +9,9 @@ use accesskit::{Action, Role, Toggled};
 use zelo::paint::access::{access_node_id, build_tree_update};
 use zelo::prelude::*;
 
+#[path = "../examples/notes.rs"]
+mod notes;
+
 type BoxResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn find<'a>(update: &'a accesskit::TreeUpdate, id: NodeId) -> Option<&'a accesskit::Node> {
@@ -230,5 +233,72 @@ fn tree_items_publish_nesting_level_and_expand_actions() -> BoxResult<()> {
     let leaf = find(&update, button_rs).ok_or("button.rs missing")?;
     assert_eq!(leaf.level(), Some(2));
     assert_eq!(leaf.label(), Some("button.rs"));
+    Ok(())
+}
+
+/// The keyboard-only completion script documented in
+/// `docs/ACCESSIBILITY.md`: no pointer anywhere — Tab to the draft,
+/// type, Tab to "Add note", Enter, Tab to "About", Enter, Escape.
+/// Proves the reference app completes end to end on keyboard focus
+/// and activation alone (the machine-checkable half of the AT
+/// checklist; the screen-reader announcements stay manual).
+#[test]
+fn notes_example_completes_with_keyboard_only() -> BoxResult<()> {
+    use zelo_harness::Agent;
+
+    fn focused_label(agent: &Agent<Runtime<notes::NotesApp>>) -> Option<String> {
+        let arena = agent.arena();
+        arena
+            .focused()
+            .and_then(|id| arena.get(id))
+            .and_then(|node| node.label.clone())
+    }
+    fn tab_until(
+        agent: &mut Agent<Runtime<notes::NotesApp>>,
+        label: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        for _ in 0..24 {
+            if focused_label(agent).as_deref() == Some(label) {
+                return Ok(());
+            }
+            agent.press_key(Key::Tab)?;
+        }
+        assert!(
+            focused_label(agent).as_deref() == Some(label),
+            "Tab never reached {label:?} (focused: {:?})",
+            focused_label(agent)
+        );
+        Ok(())
+    }
+
+    let _entry = notes::main as fn() -> std::process::ExitCode;
+    let mut agent = Agent::new(
+        Runtime::new(notes::NotesApp::new(), Size::new(560.0, 420.0)),
+        1.0,
+    );
+    agent.wait_until_quiescent(8)?;
+
+    tab_until(&mut agent, "Note")?;
+    agent.type_text("keyboard note")?;
+    assert_eq!(agent.target().app().draft.text(), "keyboard note");
+
+    tab_until(&mut agent, "Add note")?;
+    agent.press_key(Key::Enter)?;
+    assert_eq!(agent.target().app().notes.len(), 1, "Enter saves the note");
+    assert_eq!(agent.target().app().notes[0].1, "keyboard note");
+    assert_eq!(
+        agent.target().app().draft.text(),
+        "",
+        "draft clears after save"
+    );
+
+    tab_until(&mut agent, "About")?;
+    agent.press_key(Key::Enter)?;
+    assert!(agent.target().app().dialog_open, "Enter opens the dialog");
+    agent.press_key(Key::Escape)?;
+    assert!(
+        !agent.target().app().dialog_open,
+        "Escape dismisses the dialog"
+    );
     Ok(())
 }
