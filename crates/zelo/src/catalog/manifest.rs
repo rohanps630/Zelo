@@ -3,10 +3,10 @@
 //! The manifest is **generated** from two in-tree sources so it cannot
 //! silently drift from the code it describes:
 //!
-//! - the catalog page rows come straight from [`super::PageId::ALL`]
+//! - the catalog page rows come straight from `PageId::ALL`
 //!   (title, category, description, and the accessibility badges each
 //!   page declares via `PageId::access`);
-//! - the component-family rows come from the curated [`COMPONENTS`]
+//! - the component-family rows come from the curated `COMPONENTS`
 //!   table below, whose `constructors` are prelude names and whose
 //!   `roles` were measured from the trees the `*_auto` forms actually
 //!   emit (the drift test in `crates/zelo/tests/manifest_drift.rs`
@@ -140,7 +140,7 @@ fn string_array(out: &mut String, values: &[&str]) {
 }
 
 /// The full component/contract manifest as pretty JSON (schema v1),
-/// generated from [`super::PageId::ALL`] and [`COMPONENTS`]. Stable
+/// generated from `PageId::ALL` and `COMPONENTS`. Stable
 /// key order and formatting: `docs/component-manifest.json` is this
 /// exact output, pinned by the manifest drift test.
 #[must_use]

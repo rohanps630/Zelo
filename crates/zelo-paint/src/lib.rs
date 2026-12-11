@@ -1,5 +1,11 @@
 //! Backend-agnostic, bump-allocated PaintIR, physical-pixel snapping, and `Renderer` trait.
 
+// Public algorithm docs in `dirty` reference private helpers
+// (`GridScratch`, `GRID_THRESHOLD`) by intra-doc link; the links
+// resolve in source and are explanatory, not API surface. (Pre-
+// existing at the Phase 9 head; found by the Phase 10 docs gate.)
+#![allow(rustdoc::private_intra_doc_links)]
+
 pub mod access;
 mod dirty;
 mod emit;
