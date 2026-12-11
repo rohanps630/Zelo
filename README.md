@@ -281,7 +281,12 @@ fonts and no colour emoji: such text is missing there by design, for
 deterministic rendering (see T35d in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
 
 See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the platform support
-matrix and honest capability limits (fonts, IME, GPU recovery, web).
+matrix and honest capability limits (fonts, IME, GPU recovery, web),
+and [docs/1.0-READINESS.md](docs/1.0-READINESS.md) for the frozen
+surface, structured error codes ([docs/ERRORS.md](docs/ERRORS.md)),
+component manifest ([docs/MANIFEST.md](docs/MANIFEST.md)), and the
+cells that remain NOT VERIFIED (human AT, native IME, real device
+loss, native Windows/Linux, agent build-off).
 
 ## License
 

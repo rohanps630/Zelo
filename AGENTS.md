@@ -15,11 +15,11 @@ Never invert or bypass these boundaries (enforced by `scripts/check_boundaries.p
 - `crates/zelo-harness` — `HeadlessSession`, `Agent`/`HarnessTarget` driver, `check_invariants`, viewport audits, the user-app `sweep()` helper, PNG export.
 - `crates/zelo-kit` — The `El` builder (`.p().gap().radius().bg()` on elements), `Theme`, overlays, `VirtualList`, `TextEdit`, and the widget suite (state-free `*_auto` forms plus styled forms).
 - `crates/zelo` — Public facade: `App`/`Cx`/`Runtime`/`zelo::run` (CPU) / `zelo::run_gpu`, `zelo::prelude`, opt-in `catalog`, `harness`, `gpu`, `menu-bar` features (all off by default).
-- `crates/zelo-cli` — `zelo check` (catalog sweep via the shared harness sweep) / `zelo doctor` / `zelo bench`.
+- `crates/zelo-cli` — `zelo check` (catalog sweep via the shared harness sweep) / `zelo doctor` / `zelo bench` / `zelo manifest` (generated component/contract JSON, schema v1) / `zelo inspect <topic>` (read-only tree/layout/paint/focus/a11y/theme/frame/cache/manifest JSON).
 - `crates/zelo-web` — Opt-in `wasm32` Canvas 2D backend (experimental), never in desktop builds.
 - `crates/zelo-gpu` — Opt-in `wgpu` backend behind the facade `gpu` feature. The backend is chosen **once at startup**; there is no automatic CPU/GPU switching, ever.
 
-Machine-readable index: `docs/REPO_MAP.json`. Milestone & exit gates: `docs/ROADMAP.md`. Known limitations: `docs/LIMITATIONS.md`. Platform matrix & exact support levels: `docs/PLATFORMS.md` (macOS developed/tested; Windows/Linux build+headless CI only, native NOT VERIFIED; menu bar attaches on macOS only).
+Machine-readable index: `docs/REPO_MAP.json`. Milestone & exit gates: `docs/ROADMAP.md`. Known limitations: `docs/LIMITATIONS.md`. Platform matrix & exact support levels: `docs/PLATFORMS.md` (macOS developed/tested; Windows/Linux build+headless CI only, native NOT VERIFIED; menu bar attaches on macOS only). Component/contract manifest (frozen surface): `docs/component-manifest.json` + `docs/MANIFEST.md` (regenerate with `zelo manifest`; drift test pins it). Structured errors: `docs/ERRORS.md` (`ZELO-001`…`013`). Decisions: `docs/adr/`. Publish decision (not published for 1.0): `docs/PUBLISH.md`. Readiness: `docs/1.0-READINESS.md` + `docs/RELEASE.md`.
 
 ## Non-Negotiable Invariants
 1. **Workspace lints are law:** `unsafe_code = "deny"`, `unwrap_used = "deny"`, `expect_used = "deny"`, `panic = "deny"`, `dbg_macro = "deny"` (including tests — use `Result` or `assert!`).
@@ -42,6 +42,8 @@ cargo check --lib -p zelo --no-default-features
 cargo test --workspace --no-fail-fast
 cargo run -p zelo-cli -- check
 cargo run -p zelo-cli -- doctor
+cargo run -p zelo-cli -- manifest   # must equal docs/component-manifest.json (drift test pins)
+python3 scripts/check_docs_ratchet.py   # missing_docs baselines must not grow
 cargo test -p zelo-gpu gpu_cpu_parity   # macOS runners require an adapter; elsewhere GPU tests skip
 cargo check -p zelo-web --target wasm32-unknown-unknown
 ```
@@ -83,6 +85,10 @@ agent.write_png(Path::new("app.png"))?;
 | CPU renderer / text | `crates/zelo-cpu/src/lib.rs`, `text.rs` (+ `text/measure.rs`, `text/caret.rs`) |
 | GPU renderer | `crates/zelo-gpu/src/{render,encode,helpers,cache,presenter,present_policy,shared_gpu,device}.rs` (scope/lifecycle decisions: `docs/GPU.md`) |
 | Harness checks/seams/sweep | `crates/zelo-harness/src/{lib,driver,contrast,sweep}.rs` |
+| Component manifest (generation) | `crates/zelo/src/catalog/manifest.rs` (+ `manifest/components.rs` table) |
+| Structured error codes | `crates/zelo/src/app/errors.rs` (`ErrorCode`, `ZELO-NNN`) |
+| CLI manifest/inspect | `crates/zelo-cli/src/{manifest,inspect}.rs` |
+| Missing-doc ratchet | `scripts/check_docs_ratchet.py` (baselines in-script; CI step) |
 
 ## Adding a Widget (checklist)
 1. Implement styled + `*_auto` forms in `zelo-kit` (derive the auto palette from the same source as styled; hover ≠ focus rings).

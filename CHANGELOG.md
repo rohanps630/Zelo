@@ -7,6 +7,35 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Agent-native DX & stabilization (Phase 10, final phase): the public
+  surface is frozen and machine-checkable. A generated
+  component/contract manifest (`zelo manifest` →
+  `docs/component-manifest.json`, schema v1) covers 36 widget
+  families (79 constructor names) and all 32 catalog pages, with a
+  drift test pinning coverage, emitted semantic roles/states, and
+  byte equality (`docs/MANIFEST.md`). Structured error codes
+  `ZELO-001`…`013` (`zelo::app::ErrorCode`, additive — existing
+  error types/messages unchanged) classify duplicate keys, view
+  mutation, phase violations, missing features, wrong field keys,
+  bad scale factors, missing GPU adapters, and invalid manifests
+  (`docs/ERRORS.md`). A missing-doc ratchet baselines
+  core 301 / paint 83 / kit 187 / facade 91 warnings and fails CI
+  on growth (`scripts/check_docs_ratchet.py`). The prelude is
+  frozen at 205 names (`prelude_freeze` test) with a doctest and a
+  compiled `prelude_tour` example exercising every constructor;
+  short ADRs index the accepted decisions (`docs/adr/`). Workspace
+  publish metadata is inherited by all crates and the recorded
+  decision is **not published for 1.0** (`docs/PUBLISH.md`:
+  `zelo-core` dry-run passes, downstream crates fail dry-run on
+  unpublished workspace deps — nothing was published). New
+  read-only inspection tools (`zelo inspect
+  tree/layout/paint/focus/a11y/theme/frame/cache/manifest`) and
+  honest release/1.0 checklists (`docs/RELEASE.md`,
+  `docs/1.0-READINESS.md`) keep the Phase 4 AT, Phase 5 IME,
+  Phase 8 device-loss, and Phase 9 native Windows/Linux cells
+  NOT VERIFIED; the agent build-off with zero source reads is
+  documented as a prompt but **NOT VERIFIED** (not run in the
+  Phase 10 worktree). No visual changes; goldens unchanged.
 - Desktop platform maturity (Phase 9, `docs/PLATFORMS.md`): an honest
   per-OS matrix replaces any broad "Windows/Linux supported" claim.
   macOS is developed and tested locally (build, headless suite,

@@ -106,3 +106,27 @@ around three goals:
 8. **Zero forks:** dependencies are ordinary `crates.io` releases, never `[patch.crates-io]`.
    Where two versions of one crate resolve (`skrifa` 0.42 for `parley`'s shaping and 0.49 for
    this rasterizer's outline API), the split is upstream and `deny.toml` records it.
+
+## Stabilization surface (Phase 10)
+
+The public surface is frozen for 1.0 and machine-checkable:
+
+- **Manifest:** `docs/component-manifest.json` is generated from
+  `PageId::ALL` + the curated family table in
+  `zelo::catalog::manifest`, emitted by `zelo manifest`, and
+  byte-pinned by the drift test (`docs/MANIFEST.md`).
+- **Error codes:** `ZELO-001`…`013` (`zelo::app::ErrorCode`,
+  `docs/ERRORS.md`) classify the common mistakes without changing
+  existing error types or messages.
+- **Doc ratchet:** `scripts/check_docs_ratchet.py` baselines the
+  `missing_docs` counts for core/paint/kit/facade and fails CI on
+  growth; the prelude export list is pinned at 205 names.
+- **Decisions:** `docs/adr/` indexes the accepted ADRs (CPU-first,
+  keyed identity, paint IR, LOC ratchet, catalog home) over the
+  long-form phase docs.
+- **Publish:** metadata is workspace-inherited; the recorded
+  decision is **not published for 1.0** (`docs/PUBLISH.md`), with
+  dry-run evidence per crate.
+- **Readiness:** `docs/1.0-READINESS.md` keeps every unverified
+  cell (human AT, native IME, real device loss, native
+  Windows/Linux, agent build-off) explicitly NOT VERIFIED.
