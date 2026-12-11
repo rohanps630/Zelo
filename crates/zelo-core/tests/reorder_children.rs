@@ -131,3 +131,45 @@ fn wide_orders_keep_the_same_validation() -> Result<(), PhaseError> {
     assert_eq!(children_of(&arena, root), ids);
     Ok(())
 }
+
+/// The wide (hash-set) branch's success path: a genuinely different
+/// wide order (here: reversed, 32 children) is applied verbatim,
+/// parent pointers follow, and the structure epoch advances exactly
+/// once. Re-applying the new order is then a no-op.
+#[test]
+fn wide_reversed_order_applies_and_advances_the_epoch() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let mut ids = Vec::new();
+    for _ in 0..32 {
+        let child = arena.insert(Node::default())?;
+        arena.append_child(root, child)?;
+        ids.push(child);
+    }
+
+    let mut reversed = ids.clone();
+    reversed.reverse();
+    let epoch = arena.structure_epoch();
+    arena.reorder_children(root, &reversed)?;
+    assert_eq!(children_of(&arena, root), reversed, "reversal applied");
+    assert_eq!(
+        arena.structure_epoch(),
+        epoch.wrapping_add(1),
+        "a changed wide order advances the structure epoch once"
+    );
+    for &child in &reversed {
+        assert_eq!(
+            arena.get(child).and_then(|node| node.parent),
+            Some(root),
+            "parent pointers follow the new order"
+        );
+    }
+
+    arena.reorder_children(root, &reversed)?;
+    assert_eq!(
+        arena.structure_epoch(),
+        epoch.wrapping_add(1),
+        "re-applying the reversed order is a no-op"
+    );
+    Ok(())
+}
