@@ -15,6 +15,7 @@ pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
 mod detached;
 mod phase_error;
+mod remove;
 mod reuse;
 
 new_key_type! {
@@ -346,7 +347,12 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        {
+        // Duplicate detection is O(n) for wide orders: a linear `contains`
+        // scan made every stable-shape rebuild of a wide parent quadratic
+        // (measured ~15 ms at 10,000 children before the equality check
+        // below, Phase 6). Small orders keep the allocation-free scan.
+        let mut seen_set: Option<std::collections::HashSet<NodeId>> = None;
+        if order.len() <= 16 {
             let mut seen: SmallVec<[NodeId; 8]> = SmallVec::new();
             for &child in order {
                 if seen.contains(&child) {
@@ -354,13 +360,23 @@ impl Arena {
                 }
                 seen.push(child);
             }
+        } else {
+            let mut seen = std::collections::HashSet::with_capacity(order.len());
+            for &child in order {
+                if !seen.insert(child) {
+                    return Err(PhaseError::CycleOrDepthLimit);
+                }
+            }
+            seen_set = Some(seen);
         }
         {
             let mut cursor = Some(parent);
             let mut steps = 0usize;
             while let Some(id) = cursor {
                 steps += 1;
-                if steps > self.nodes.len() + 1 || order.contains(&id) {
+                let in_order = seen_set.as_ref().is_some_and(|set| set.contains(&id))
+                    || seen_set.is_none() && order.contains(&id);
+                if steps > self.nodes.len() + 1 || in_order {
                     return Err(PhaseError::CycleOrDepthLimit);
                 }
                 cursor = self.nodes.get(id).and_then(|node| node.parent);
@@ -415,40 +431,6 @@ impl Arena {
             }
         }
         Ok(())
-    }
-
-    /// Removes a subtree from the arena in O(k).
-    pub fn remove_subtree(&mut self, root: NodeId) -> Result<usize, PhaseError> {
-        if self.phase == FramePhase::PaintReadOnly {
-            return Err(PhaseError::MutationDuringPaint);
-        }
-        // Painted pixels outside the parent's bounds (visible overflow,
-        // shadows) must repaint after removal or they ghost (T6b).
-        self.record_detached_dirty(root);
-        if let Some(parent_id) = self.nodes.get(root).and_then(|n| n.parent)
-            && let Some(parent) = self.nodes.get_mut(parent_id)
-        {
-            parent.children.retain(|c| *c != root);
-            // The removed subtree's pixels must be painted over, so the parent
-            // repaints as well as re-flowing.
-            parent.dirty.insert(DirtyFlags::LAYOUT);
-            parent.dirty.insert(DirtyFlags::PAINT);
-        }
-
-        let mut stack = vec![root];
-        let mut removed = 0usize;
-        while let Some(id) = stack.pop() {
-            if let Some(node) = self.nodes.remove(id) {
-                removed += 1;
-                if let Some(path) = node.path {
-                    self.detached_paths.push(path);
-                }
-                stack.extend(node.children);
-            }
-        }
-        self.structure_epoch = self.structure_epoch.wrapping_add(1);
-        self.layout_epoch = self.layout_epoch.wrapping_add(1);
-        Ok(removed)
     }
 
     #[must_use]

@@ -80,3 +80,54 @@ fn a_valid_reorder_still_succeeds() -> Result<(), PhaseError> {
     assert_eq!(children_of(&arena, root), vec![c, a, b]);
     Ok(())
 }
+
+/// Wide orders take the hash-set duplicate scan in `reorder_children`
+/// (Phase 6: the linear scan was quadratic at 10k children). The wide
+/// branch must keep the same reporting: duplicates and ancestor
+/// listings error, and re-applying the current order is a no-op.
+#[test]
+fn wide_orders_keep_the_same_validation() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let mut ids = Vec::new();
+    for _ in 0..40 {
+        let child = arena.insert(Node::default())?;
+        arena.append_child(root, child)?;
+        ids.push(child);
+    }
+
+    // Same order: no-op success, structure epoch unchanged.
+    let epoch = arena.structure_epoch();
+    arena.reorder_children(root, &ids)?;
+    assert_eq!(
+        arena.structure_epoch(),
+        epoch,
+        "re-applying the current wide order changes nothing"
+    );
+    assert_eq!(children_of(&arena, root), ids);
+
+    // A duplicate late in a wide order is reported and changes nothing.
+    let mut duplicated = ids.clone();
+    if let Some(last) = duplicated.last_mut() {
+        *last = ids[0];
+    }
+    assert_eq!(
+        arena.reorder_children(root, &duplicated),
+        Err(PhaseError::CycleOrDepthLimit),
+        "a duplicated child in a wide order must be reported"
+    );
+    assert_eq!(children_of(&arena, root), ids);
+
+    // Listing the parent itself among many children is reported too.
+    let mut cyclic = ids.clone();
+    if let Some(last) = cyclic.last_mut() {
+        *last = root;
+    }
+    assert_eq!(
+        arena.reorder_children(root, &cyclic),
+        Err(PhaseError::CycleOrDepthLimit),
+        "the parent listed in a wide order must be reported"
+    );
+    assert_eq!(children_of(&arena, root), ids);
+    Ok(())
+}
