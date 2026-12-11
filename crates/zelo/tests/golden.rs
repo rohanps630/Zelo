@@ -206,50 +206,67 @@ fn grid_max_diff(expected: &[u8], actual: &[u8]) -> u8 {
 }
 
 struct PageCase {
-    name: &'static str,
+    name: String,
     page: PageId,
     dark: bool,
     hover_label: Option<&'static str>,
     click_label: Option<&'static str>,
 }
 
-const PAGE_CASES: [PageCase; 5] = [
-    PageCase {
-        name: "overview-light",
-        page: PageId::Overview,
-        dark: false,
-        hover_label: None,
-        click_label: None,
-    },
-    PageCase {
-        name: "overview-dark",
-        page: PageId::Overview,
-        dark: true,
-        hover_label: None,
-        click_label: None,
-    },
-    PageCase {
-        name: "text-fields-light",
-        page: PageId::TextFields,
-        dark: false,
-        hover_label: None,
-        click_label: None,
-    },
-    PageCase {
-        name: "button-hover-dark",
+/// Case-name slug for a page title: lowercased, runs of non-alphanumerics
+/// collapsed to one `-`, edges trimmed (e.g. `TextInput & Textarea` ->
+/// `textinput-textarea`).
+fn page_slug(title: &str) -> String {
+    let mut slug = String::with_capacity(title.len());
+    let mut pending_dash = false;
+    for ch in title.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if pending_dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            pending_dash = false;
+            slug.push(ch.to_ascii_lowercase());
+        } else {
+            pending_dash = true;
+        }
+    }
+    slug
+}
+
+/// Every catalog page in both themes at 1.0 DPR (64 cases), plus the two
+/// stateful interaction cases. Names stay unique: the stateful
+/// `button-hover-dark` / `dialog-open-dark` differ from the plain
+/// `button-dark` / `dialog-dark` page cases.
+fn page_cases() -> Vec<PageCase> {
+    let mut cases: Vec<PageCase> = Vec::with_capacity(PageId::ALL.len() * 2 + 2);
+    for page in PageId::ALL {
+        for dark in [false, true] {
+            let theme = if dark { "dark" } else { "light" };
+            cases.push(PageCase {
+                name: format!("{}-{theme}", page_slug(page.title())),
+                page,
+                dark,
+                hover_label: None,
+                click_label: None,
+            });
+        }
+    }
+    cases.push(PageCase {
+        name: "button-hover-dark".to_owned(),
         page: PageId::Button,
         dark: true,
         hover_label: Some("Primary"),
         click_label: None,
-    },
-    PageCase {
-        name: "dialog-open-dark",
+    });
+    cases.push(PageCase {
+        name: "dialog-open-dark".to_owned(),
         page: PageId::Dialog,
         dark: true,
         hover_label: None,
         click_label: Some("Open dialog"),
-    },
-];
+    });
+    cases
+}
 
 #[test]
 fn multi_page_grid_golden() -> Result<(), Box<dyn std::error::Error>> {
@@ -272,7 +289,7 @@ fn multi_page_grid_golden() -> Result<(), Box<dyn std::error::Error>> {
         .filter_map(|line| line.split_once(' '))
         .collect();
 
-    for case in &PAGE_CASES {
+    for case in &page_cases() {
         let mut agent = Agent::new(
             Runtime::new(Catalog::with_page(case.page, case.dark), VIEWPORT),
             1.0,
@@ -302,7 +319,7 @@ fn multi_page_grid_golden() -> Result<(), Box<dyn std::error::Error>> {
             lines.push(line);
             continue;
         }
-        let Some(rest) = expected.get(case.name) else {
+        let Some(rest) = expected.get(case.name.as_str()) else {
             mismatches.push(format!("{}: missing from catalog-pages.txt", case.name));
             continue;
         };
