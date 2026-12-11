@@ -167,3 +167,67 @@ Loop notes:
   and audit the *resulting* state — error/empty states break layout first.
   `agent.check_invariants()` gives the same violations without files.
 - Custom sweeps: pass your own `&[ViewportSpec::new("tablet", Size::new(768.0, 1024.0), 2.0)]`.
+
+## 4. Background work with ownership: slots, tokens, cancellation
+
+Full decision record: `docs/APP_LIFECYCLE.md`. The recipe fits on one
+screen: one `TaskSlot` per owner, tagged delivery, cancel by dropping
+or cancelling the slot. The runtime drops stale results *before*
+`on_message`, so a late worker result can never mutate an unmounted
+screen or a shut-down app — no hand-rolled token checks.
+
+```rust
+use std::time::Duration;
+use zelo::prelude::*;
+
+// Progress/error payloads are plain app types; the runtime unwraps
+// the token envelope, so on_message sees exactly these.
+enum ExportMsg { Progress(u8), Failed(String), Done }
+
+struct Panel {
+    slot: TaskSlot,                 // owned by the panel
+    token: Option<TaskToken>,       // kept for chaining ticks
+    progress: u8,
+    error: Option<String>,
+}
+
+impl Panel {
+    fn start(&mut self, cx: &mut Cx<'_>) {
+        let token = self.slot.begin();       // supersedes any previous run
+        self.token = Some(token.clone());
+        cx.after_tagged(&token, Duration::from_millis(120), ExportMsg::Progress(20));
+    }
+    fn cancel(&mut self) { self.slot.cancel(); }  // idempotent; double-cancel is safe
+    fn tick(&mut self, cx: &mut Cx<'_>, next: ExportMsg) {
+        // Chain the next step with the same live token. If the panel
+        // was cancelled meanwhile, after_tagged is inert and nothing
+        // is queued — and any already-queued message is dropped at
+        // delivery instead.
+        if let Some(token) = &self.token {
+            cx.after_tagged(token, Duration::from_millis(120), next);
+        }
+    }
+}
+
+// In the app:
+// - on_message: downcast ExportMsg, update progress/error, chain tick.
+// - leaving the screen: `self.panel = None` — dropping the slot
+//   cancels it. *That* is cancel-on-unmount; there is no teardown
+//   hook to remember.
+// - AppEvent::Shutdown: `self.panel.slot.cancel()` to flush before
+//   the runtime gate closes (the platform closes it right after
+//   dispatching Shutdown; queued results never deliver afterwards).
+// - Worker threads: clone the WakeupSender + token, then
+//   `sender.send_tagged(&token, msg)`; poll token.is_current() in the
+//   worker only as an optimisation — delivery is rechecked anyway.
+```
+
+Key discipline that makes identity routing work in forms (also see
+`docs/COMPONENT_CONTRACTS.md`): `field_with` wraps its control in a
+column it owns, so a control's `NodeKey` path runs through that
+wrapper. Key **every** ancestor — root, screen, the wrapper
+(`field_with(...).key("name-field")`), and the control
+(`.key("name")`) — then route with
+`cx.focused_key() == Some(NodeKey::path(&["app", "settings", "name-field", "name"]))`.
+An unkeyed ancestor inserts a positional segment and the path stops
+matching.
