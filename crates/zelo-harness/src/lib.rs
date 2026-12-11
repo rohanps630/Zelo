@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use zelo_core::{Arena, Color, FontWeight, NodeId, Rect, SemanticRole, Size};
+use zelo_core::{Arena, Color, FontWeight, Live, NodeId, Rect, SemanticRole, Size};
 use zelo_cpu::CpuRenderer;
 use zelo_paint::{DirtyRegions, PaintArena, PaintList, Renderer, emit_arena};
 
@@ -70,6 +70,13 @@ pub enum InvariantViolation {
 }
 
 /// Compact semantic node exported for agent inspection (mirrors AccessKit metadata).
+///
+/// The shape is additive (Phase 4, V6-11): fields after `focused`
+/// carry the control state assistive technology announces — checked,
+/// numeric value/bounds, expanded, disabled, invalid, required,
+/// description, live politeness, level, string value, and the
+/// advertised action names — so agents assert it without re-deriving
+/// the AccessKit rules.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticNode {
     pub role: SemanticRole,
@@ -78,9 +85,23 @@ pub struct SemanticNode {
     pub visible: bool,
     pub focusable: bool,
     pub focused: bool,
+    pub checked: Option<bool>,
+    pub numeric_value: Option<f64>,
+    pub numeric_min: Option<f64>,
+    pub numeric_max: Option<f64>,
+    pub expanded: Option<bool>,
+    pub disabled: bool,
+    pub invalid: bool,
+    pub required: bool,
+    pub description: Option<String>,
+    pub live: Option<Live>,
+    pub level: Option<u32>,
+    pub value: Option<String>,
+    pub actions: Vec<String>,
 }
 
 pub use audit::{SnapshotReport, ViewportSpec};
+pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
 
@@ -105,7 +126,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         // hidden), in visible-overflow contexts it paints outside.
         if node.text.is_some()
             && !node.bounds.is_empty()
-            && !clipped_by_ancestor(arena, node.parent)
+            && !driver::clipped_by_ancestor(arena, node.parent)
         {
             let overflow_w = (node.text_size.width - node.bounds.width).max(0.0);
             let overflow_h = (node.text_size.height - node.bounds.height).max(0.0);
@@ -128,7 +149,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         // a bare child of a card — used to escape this check entirely).
         // Large text (WCAG: >= 18px, or >= 14px bold) requires only 3:1.
         if let Some(fg) = node.fg_color
-            && let Some(bg) = effective_background(arena, Some(id))
+            && let Some(bg) = driver::effective_background(arena, Some(id))
         {
             let large = node.font_size >= 18.0
                 || (node.font_size >= 14.0 && node.font_weight == FontWeight::Bold);
@@ -276,48 +297,31 @@ fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
     false
 }
 
-/// True when any ancestor clips its subtree (`overflow` other than
-/// `Visible`) — text past its box there is clipped by design.
-fn clipped_by_ancestor(arena: &Arena, mut current: Option<NodeId>) -> bool {
-    let mut depth = 0_usize;
-    while let Some(id) = current {
-        depth += 1;
-        if depth > 64 {
-            break;
-        }
-        let Some(node) = arena.get(id) else {
-            break;
-        };
-        if node.layout.overflow != zelo_core::Overflow::Visible {
-            return true;
-        }
-        current = node.parent;
+/// AccessKit action names a node advertises, mirroring the rule
+/// table in `zelo-paint`'s tree sync (`access.rs`).
+fn advertised_actions(node: &zelo_core::Node) -> Vec<String> {
+    let mut actions = Vec::new();
+    if node.focusable && !node.disabled {
+        actions.push("Focus".to_owned());
     }
-    false
-}
-
-/// The backdrop a node actually paints against: its own `bg_color`
-/// composited source-over through ancestor fills until opaque. `None` when
-/// no opaque ancestor exists (the backdrop is unknowable — contrast is then
-/// not judged rather than guessed).
-fn effective_background(arena: &Arena, mut current: Option<NodeId>) -> Option<Color> {
-    let mut accumulated = Color::TRANSPARENT;
-    let mut depth = 0_usize;
-    while let Some(id) = current {
-        depth += 1;
-        if depth > 64 {
-            break;
-        }
-        let node = arena.get(id)?;
-        if let Some(bg) = node.bg_color {
-            accumulated = accumulated.over(bg);
-            if accumulated.is_opaque() {
-                return Some(accumulated);
-            }
-        }
-        current = node.parent;
+    if node.role.is_control() && node.role != SemanticRole::TextInput && !node.disabled {
+        actions.push("Click".to_owned());
     }
-    None
+    if node.role == SemanticRole::Slider && !node.disabled {
+        actions.push("Increment".to_owned());
+        actions.push("Decrement".to_owned());
+    }
+    if node.role == SemanticRole::TextInput && !node.disabled && node.text.is_some() {
+        actions.push("SetTextSelection".to_owned());
+    }
+    if !node.disabled {
+        match node.expanded {
+            Some(true) => actions.push("Collapse".to_owned()),
+            Some(false) => actions.push("Expand".to_owned()),
+            None => {}
+        }
+    }
+    actions
 }
 
 /// Serializes the arena's semantic nodes to pretty-printed JSON.
@@ -331,6 +335,21 @@ pub fn dump_semantic_json(arena: &Arena) -> Result<String, HarnessError> {
             visible: n.visible,
             focusable: n.focusable,
             focused: n.focused,
+            checked: n.checked,
+            numeric_value: n.numeric.map(|value| value.value),
+            numeric_min: n.numeric.and_then(|value| value.min),
+            numeric_max: n.numeric.and_then(|value| value.max),
+            expanded: n.expanded,
+            disabled: n.disabled,
+            invalid: n.invalid,
+            required: n.required,
+            description: n.description.clone(),
+            live: n.live,
+            level: n.level,
+            value: matches!(n.role, SemanticRole::TextInput | SemanticRole::Slider)
+                .then(|| n.text.clone())
+                .flatten(),
+            actions: advertised_actions(n),
         })
         .collect();
     Ok(serde_json::to_string_pretty(&nodes)?)
