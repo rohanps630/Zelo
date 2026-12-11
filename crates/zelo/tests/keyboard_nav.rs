@@ -464,3 +464,64 @@ fn popover_does_not_trap_tab() {
         "a popover must not trap Tab like a dialog"
     );
 }
+
+// ---------- Popover dismisses on Escape without trapping (V6-23) ----------
+
+struct PopoverDismissApp {
+    dismissed: Vec<Option<NodeKey>>,
+}
+
+impl App for PopoverDismissApp {
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        col().w(300.0).h(200.0).children([
+            El::button("Before").key("before"),
+            El::new()
+                .role(SemanticRole::Popover)
+                .key("pop")
+                .child(El::button("PopBtn").key("pop-btn")),
+            El::button("After").key("after"),
+        ])
+    }
+    fn on_event(&mut self, e: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        if let AppEvent::Dismiss { key, .. } = e {
+            self.dismissed.push(key);
+            return Update::Rebuild;
+        }
+        Update::None
+    }
+}
+
+#[test]
+fn popover_escape_dismisses_without_trapping_tab() {
+    let mut rt = Runtime::new(
+        PopoverDismissApp { dismissed: vec![] },
+        Size::new(300.0, 200.0),
+    );
+    frame(&mut rt);
+    key(&mut rt, Key::Escape);
+    assert_eq!(
+        rt.app().dismissed.len(),
+        1,
+        "Escape inside a popover must emit one Dismiss"
+    );
+    // The dismissed scope is the popover (the PopBtn node's parent).
+    let popover_key = rt
+        .arena()
+        .iter()
+        .find(|(_, n)| n.label.as_deref() == Some("PopBtn"))
+        .and_then(|(_, n)| n.parent)
+        .and_then(|id| rt.arena().get(id))
+        .and_then(|n| n.key);
+    assert_eq!(rt.app().dismissed[0], popover_key);
+    // Tab still leaves the popover: it is dismissible, not modal.
+    tab(&mut rt);
+    assert_eq!(rt.focused_label(), Some("Before".to_owned()));
+    tab(&mut rt);
+    assert_eq!(rt.focused_label(), Some("PopBtn".to_owned()));
+    tab(&mut rt);
+    assert_eq!(
+        rt.focused_label(),
+        Some("After".to_owned()),
+        "a popover must not trap Tab like a dialog"
+    );
+}

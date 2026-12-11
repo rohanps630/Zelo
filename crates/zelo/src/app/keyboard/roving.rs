@@ -403,8 +403,10 @@ pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
     dialog.or(Some(root))
 }
 
-/// Topmost dismissible scope (Dialog/Menu in paint preorder) for
-/// Escape dismissal (T28): the last visible such node, if any.
+/// Topmost dismissible scope (Dialog/Menu/Popover in paint preorder)
+/// for Escape dismissal (T28): the last visible such node, if any.
+/// A popover is dismissible here but never becomes a Tab-trapping
+/// `focus_scope`, so Escape closes it while Tab still leaves it.
 #[must_use]
 pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> {
     let root = arena.root()?;
@@ -420,7 +422,10 @@ pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> 
         if !node.visible {
             continue;
         }
-        if matches!(node.role, SemanticRole::Dialog | SemanticRole::Menu) {
+        if matches!(
+            node.role,
+            SemanticRole::Dialog | SemanticRole::Menu | SemanticRole::Popover
+        ) {
             found = Some((id, node.key));
         }
         for &child in node.children.iter().rev() {
