@@ -337,42 +337,44 @@ impl Arena {
     ///
     /// Reordering marks `LAYOUT` only when the order really changed, so a
     /// rebuild that keeps every child in place costs no layout work.
+    ///
+    /// A cycle-forming order (the parent itself or one of its ancestors
+    /// listed as a child) or an order with duplicates is reported as
+    /// [`PhaseError::CycleOrDepthLimit`] and changes nothing: both would
+    /// corrupt the parent pointers every ancestor walk relies on.
     pub fn reorder_children(&mut self, parent: NodeId, order: &[NodeId]) -> Result<(), PhaseError> {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        // Reject cycle-forming orders (the parent itself or one of its
-        // ancestors listed as a child) and drop duplicates: both would
-        // corrupt the parent pointers every ancestor walk relies on.
+        {
+            let mut seen: SmallVec<[NodeId; 8]> = SmallVec::new();
+            for &child in order {
+                if seen.contains(&child) {
+                    return Err(PhaseError::CycleOrDepthLimit);
+                }
+                seen.push(child);
+            }
+        }
         {
             let mut cursor = Some(parent);
             let mut steps = 0usize;
             while let Some(id) = cursor {
                 steps += 1;
                 if steps > self.nodes.len() + 1 || order.contains(&id) {
-                    return Ok(());
+                    return Err(PhaseError::CycleOrDepthLimit);
                 }
                 cursor = self.nodes.get(id).and_then(|node| node.parent);
             }
         }
-        let order: SmallVec<[NodeId; 8]> = {
-            let mut deduped: SmallVec<[NodeId; 8]> = SmallVec::new();
-            for &child in order {
-                if !deduped.contains(&child) {
-                    deduped.push(child);
-                }
-            }
-            deduped
-        };
         let Some(parent_node) = self.nodes.get_mut(parent) else {
             return Ok(());
         };
-        if parent_node.children.as_slice() == order.as_slice() {
+        if parent_node.children.as_slice() == order {
             return Ok(());
         }
         parent_node.children.clear();
         parent_node.children.extend(order.iter().copied());
-        for &child in &order {
+        for &child in order {
             if let Some(child_node) = self.nodes.get_mut(child) {
                 child_node.parent = Some(parent);
             }
