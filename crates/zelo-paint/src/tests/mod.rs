@@ -368,6 +368,65 @@ fn gradient_nodes_emit_linear_gradient_commands() -> Result<(), zelo_core::Phase
     Ok(())
 }
 
+/// More than MAX_GRADIENT_STOPS stops resample uniformly to the cap,
+/// preserving both endpoints (V6-27): truncation used to drop the
+/// final colour of a directly constructed stops vector.
+#[test]
+fn many_stops_resample_preserving_both_endpoints() {
+    use zelo_core::{GradientStop, LinearGradient};
+
+    let first = Color::rgb(200, 30, 30);
+    let last_colour = Color::rgb(30, 30, 220);
+    let mut stops = Vec::with_capacity(40);
+    for index in 0..40_usize {
+        let offset = index as f32 / 39.0;
+        let colour = match index {
+            0 => first,
+            39 => last_colour,
+            _ => Color::rgb((index * 5) as u8, 90, 120),
+        };
+        stops.push(GradientStop::new(offset, colour));
+    }
+    let gradient = LinearGradient {
+        angle_degrees: 90.0,
+        stops: stops.into_iter().collect(),
+    };
+
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    list.push_linear_gradient(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0, &gradient);
+
+    let emitted = list.commands().iter().find_map(|command| match command {
+        PaintCommand::LinearGradient { stops, .. } => Some(*stops),
+        _ => None,
+    });
+    assert!(
+        emitted.is_some(),
+        "the gradient command is emitted: {:?}",
+        list.commands()
+    );
+    let emitted = emitted.unwrap_or_default();
+    assert_eq!(
+        emitted.len(),
+        MAX_GRADIENT_STOPS,
+        "resampled to the rasterizer cap"
+    );
+    assert_eq!(emitted.first().map(|stop| stop.color), Some(first));
+    assert_eq!(emitted.first().map(|stop| stop.offset), Some(0.0));
+    assert_eq!(
+        emitted.last().map(|stop| stop.color),
+        Some(last_colour),
+        "the true end colour survives resampling"
+    );
+    assert_eq!(emitted.last().map(|stop| stop.offset), Some(1.0));
+    assert!(
+        emitted
+            .windows(2)
+            .all(|pair| pair[1].offset > pair[0].offset),
+        "resampled offsets strictly increase: {emitted:?}"
+    );
+}
+
 /// The absolute, far-edge placement used by the moved-node test.
 fn position_style() -> LayoutStyle {
     LayoutStyle {

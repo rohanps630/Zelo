@@ -211,4 +211,55 @@ mod tests {
         ];
         assert_eq!(sample_gradient(&plain, 0.5), Color::rgb(128, 128, 128));
     }
+
+    /// V6-27 end-to-end: a directly constructed 40-stop gradient is
+    /// resampled at emission, and sampling clamps to the *true* last
+    /// colour (truncation used to end the ramp at stop 32).
+    #[test]
+    fn resampled_ramp_clamps_to_the_true_last_colour() {
+        use zelo_paint::PaintCommand;
+
+        let first = Core::rgb(200, 30, 30);
+        let last_colour = Core::rgb(30, 30, 220);
+        let stops: Vec<GradientStop> = (0..40_usize)
+            .map(|index| {
+                let colour = match index {
+                    0 => first,
+                    39 => last_colour,
+                    _ => Core::rgb((index * 5) as u8, 90, 120),
+                };
+                GradientStop::new(index as f32 / 39.0, colour)
+            })
+            .collect();
+        let gradient = LinearGradient {
+            angle_degrees: 90.0,
+            stops: stops.into_iter().collect(),
+        };
+
+        let mut arena = PaintArena::new();
+        let mut list = arena.begin_frame(1.0);
+        list.push_linear_gradient(Rect::new(0.0, 0.0, 40.0, 80.0), 0.0, &gradient);
+        let emitted = list.commands().iter().find_map(|command| match command {
+            PaintCommand::LinearGradient { stops, .. } => Some(*stops),
+            _ => None,
+        });
+        assert!(
+            emitted.is_some(),
+            "the gradient command is emitted: {:?}",
+            list.commands()
+        );
+        let emitted = emitted.unwrap_or_default();
+        assert_eq!(emitted.len(), 32, "resampled to the shared cap");
+        assert_eq!(sample_gradient(emitted, 0.0), first);
+        assert_eq!(
+            sample_gradient(emitted, 1.0),
+            last_colour,
+            "sampling at t=1 reaches the true end colour"
+        );
+        assert_eq!(
+            sample_gradient(emitted, 2.0),
+            last_colour,
+            "out-of-range t clamps to the resampled last stop"
+        );
+    }
 }

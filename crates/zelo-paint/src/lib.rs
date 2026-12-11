@@ -331,10 +331,12 @@ impl<'a> PaintList<'a> {
         });
     }
 
-    /// Records a linear-gradient fill; stops are clamped, sorted, capped at
-    /// [`MAX_GRADIENT_STOPS`], and copied into the bump arena (the rasterizer
-    /// budget). Sorting happens in the bump slice itself — no heap `Vec`
-    /// per gradient per frame.
+    /// Records a linear-gradient fill; stops are clamped, sorted, and
+    /// copied into the bump arena (the rasterizer budget). More than
+    /// [`MAX_GRADIENT_STOPS`] stops are resampled uniformly to the cap,
+    /// preserving the first and last stops exactly — truncating would
+    /// lose the end colour (V6-27). Sorting happens in the bump slice
+    /// itself — no heap `Vec` per gradient per frame.
     pub fn push_linear_gradient(&mut self, rect: Rect, radius: f32, gradient: &LinearGradient) {
         if !gradient.is_visible() {
             return;
@@ -347,7 +349,18 @@ impl<'a> PaintList<'a> {
                 .map(|stop| GradientStop::new(stop.offset, stop.color)),
         );
         stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-        let stops = &stops[..stops.len().min(MAX_GRADIENT_STOPS)];
+        let stops: &[GradientStop] = if stops.len() > MAX_GRADIENT_STOPS {
+            // Uniform resample (V6-27): pick evenly spaced stops so the
+            // first (index 0) and last (index len-1) survive verbatim.
+            // The step exceeds 1 whenever len > cap, so picked indices
+            // are strictly increasing.
+            let last = stops.len() - 1;
+            let picked: [GradientStop; MAX_GRADIENT_STOPS] =
+                std::array::from_fn(|index| stops[index * last / (MAX_GRADIENT_STOPS - 1)]);
+            self.bump.alloc_slice_copy(&picked)
+        } else {
+            stops
+        };
         self.commands.push(PaintCommand::LinearGradient {
             rect: snapped,
             radius,
