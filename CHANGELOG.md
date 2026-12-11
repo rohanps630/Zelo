@@ -7,6 +7,24 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Desktop platform maturity (Phase 9, `docs/PLATFORMS.md`): an honest
+  per-OS matrix replaces any broad "Windows/Linux supported" claim.
+  macOS is developed and tested locally (build, headless suite,
+  reference `--headless` journeys, and native launch/first render
+  PASS on Apple M4, 2026-12-11; everything past first render stays
+  NOT VERIFIED natively). Windows 11 and Linux (X11/Wayland) are
+  BUILD/CI CONFIG only — builds and headless-tests in CI, native
+  window behavior not verified here (no such host was available).
+  CI's 3-OS matrix now also runs the reference headless journeys
+  (PNGs on failure only). The menu bar is macOS-only by decision
+  (the Windows `muda` attach needs a denied `unsafe` call; Linux
+  attach is not implemented). Multi-monitor/DPI mapping is pinned
+  headlessly and fixed: a pure scale-factor change preserves the
+  logical size and replaces the scale (the old mapping divided the
+  not-yet-resized `inner_size()` by the new scale, transiently
+  resizing the surface on Windows/X11/Wayland); actual hot-plug
+  remains NOT VERIFIED everywhere. Phase 5 native IME/AltGr/dead-key
+  rows remain NOT VERIFIED.
 - GPU usefulness & lifecycle (Phase 8, `docs/GPU.md`): a measured
   CPU/GPU table on Apple M4/Metal (3-run medians, headless incl.
   readback; bench in `crates/zelo/examples/gpu_bench/`) decides the

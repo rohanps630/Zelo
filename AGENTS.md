@@ -19,7 +19,7 @@ Never invert or bypass these boundaries (enforced by `scripts/check_boundaries.p
 - `crates/zelo-web` — Opt-in `wasm32` Canvas 2D backend (experimental), never in desktop builds.
 - `crates/zelo-gpu` — Opt-in `wgpu` backend behind the facade `gpu` feature. The backend is chosen **once at startup**; there is no automatic CPU/GPU switching, ever.
 
-Machine-readable index: `docs/REPO_MAP.json`. Milestone & exit gates: `docs/ROADMAP.md`. Known limitations: `docs/LIMITATIONS.md`.
+Machine-readable index: `docs/REPO_MAP.json`. Milestone & exit gates: `docs/ROADMAP.md`. Known limitations: `docs/LIMITATIONS.md`. Platform matrix & exact support levels: `docs/PLATFORMS.md` (macOS developed/tested; Windows/Linux build+headless CI only, native NOT VERIFIED; menu bar attaches on macOS only).
 
 ## Non-Negotiable Invariants
 1. **Workspace lints are law:** `unsafe_code = "deny"`, `unwrap_used = "deny"`, `expect_used = "deny"`, `panic = "deny"`, `dbg_macro = "deny"` (including tests — use `Result` or `assert!`).

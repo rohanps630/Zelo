@@ -27,7 +27,13 @@ around three goals:
   IME anchor area, clipboard, dialogs, and `accesskit_winit` live here only). The
   `softbuffer` presenter sits behind a narrow `Presenter` trait; the native menu
   bar (`muda`) is an opt-in `menu-bar` feature driven by a declarative
-  `MenuBarSpec` on `WindowOptions`.
+  `MenuBarSpec` on `WindowOptions`, and attaches on macOS only (Windows/Linux:
+  built, not attached — the Windows attach would need a denied `unsafe` call;
+  decision in `docs/PLATFORMS.md`). Resize/DPI mapping is pure and
+  headless-pinned (`winit_backend/geometry.rs`): a pure scale-factor change
+  preserves the logical size (tracked by the backend, since `inner_size()`
+  is still the old physical size during that callback on
+  Windows/X11/Wayland) and replaces the scale outright.
 - `zelo-harness` — deterministic virtual-clock runner, `wait_until_quiescent()`, the
   scripted `Agent`, the JSON geometry-invariant checker (`ZeroSizedVisible`,
   `OffscreenFocus`, `OverlappingInteractiveTargets`, `ClippedByParent`, `LowContrast`),

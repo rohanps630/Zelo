@@ -53,6 +53,17 @@ public interface.
   and `libxdo-dev`.
 - **macOS / Windows:** no system packages.
 
+### Platform support
+
+- **macOS:** developed and tested locally (build, headless suite,
+  reference journeys, native launch/first render — evidence matrix in
+  [docs/PLATFORMS.md](docs/PLATFORMS.md)).
+- **Windows 11 / Linux (X11 and Wayland):** builds and headless-tests
+  in CI; native window behavior not verified here. No Windows/Linux
+  desktop was available to drive it, so no native claim is made —
+  see the matrix. The native menu bar attaches on macOS only
+  (decision: the Windows `muda` attach needs a denied `unsafe` call).
+
 ## Features
 
 `zelo` builds the framework alone by default; the component catalog and the headless bridge
