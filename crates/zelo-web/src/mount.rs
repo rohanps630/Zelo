@@ -5,13 +5,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen::{JsCast, closure::Closure};
-use web_sys::{Event, HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
+use web_sys::{Event, HtmlCanvasElement, KeyboardEvent};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
 use zelo_core::{KeyChord, Size};
 use zelo_cpu::CpuRenderer;
 
-use crate::listeners::{MountListeners, element_point, map_key, pointer_button, target_belongs};
+use crate::listeners::{MountListeners, map_key, register_pointer_bridge, target_belongs};
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{WebState, apply_canvas_size, physical_dims};
 use crate::{CANVAS_ID, WebHandle};
@@ -90,151 +90,9 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
             listeners.register("listener", (*target).clone(), kind, handler);
         };
 
-    // Pointer bridge.
-    {
-        let moved = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "pointermove",
-            Closure::wrap(Box::new(move |event: Event| {
-                let Ok(event) = event.dyn_into::<PointerEvent>() else {
-                    return;
-                };
-                let mut state = moved.borrow_mut();
-                let canvas = state.presenter.canvas().clone();
-                let point = element_point(
-                    &canvas,
-                    f64::from(event.client_x()),
-                    f64::from(event.client_y()),
-                );
-                state
-                    .runtime
-                    .handle_app_event(AppEvent::PointerMoved(point));
-                // Hover paints only through a frame; without this the
-                // pointermove path stalls until some other event frames.
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
-            }) as Box<dyn FnMut(Event)>),
-        );
-        let down = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "pointerdown",
-            Closure::wrap(Box::new(move |event: Event| {
-                let Ok(event) = event.dyn_into::<PointerEvent>() else {
-                    return;
-                };
-                event.prevent_default();
-                let mut state = down.borrow_mut();
-                let canvas = state.presenter.canvas().clone();
-                // Focus the canvas so keyboard/IME events target it (T36a).
-                let _ = canvas.focus();
-                // Capture so drags leaving the canvas still deliver their
-                // release instead of sticking mid-drag.
-                let _ = canvas
-                    .unchecked_ref::<web_sys::Element>()
-                    .set_pointer_capture(event.pointer_id());
-                let point = element_point(
-                    &canvas,
-                    f64::from(event.client_x()),
-                    f64::from(event.client_y()),
-                );
-                let button = pointer_button(event.button());
-                state.runtime.handle_app_event(AppEvent::PointerDown {
-                    button,
-                    position: point,
-                });
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
-            }) as Box<dyn FnMut(Event)>),
-        );
-        let up = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "pointerup",
-            Closure::wrap(Box::new(move |event: Event| {
-                let Ok(event) = event.dyn_into::<PointerEvent>() else {
-                    return;
-                };
-                let mut state = up.borrow_mut();
-                let canvas = state.presenter.canvas().clone();
-                let element = canvas.unchecked_ref::<web_sys::Element>();
-                if element.has_pointer_capture(event.pointer_id()) {
-                    let _ = element.release_pointer_capture(event.pointer_id());
-                }
-                let point = element_point(
-                    &canvas,
-                    f64::from(event.client_x()),
-                    f64::from(event.client_y()),
-                );
-                let button = pointer_button(event.button());
-                state.runtime.handle_app_event(AppEvent::PointerUp {
-                    button,
-                    position: point,
-                });
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
-            }) as Box<dyn FnMut(Event)>),
-        );
-        // A cancelled touch/pen gesture (browser takeover) still ends the
-        // press: route it through PointerUp so drags never stick.
-        let cancelled = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "pointercancel",
-            Closure::wrap(Box::new(move |event: Event| {
-                let Ok(event) = event.dyn_into::<PointerEvent>() else {
-                    return;
-                };
-                let mut state = cancelled.borrow_mut();
-                let canvas = state.presenter.canvas().clone();
-                let point = element_point(
-                    &canvas,
-                    f64::from(event.client_x()),
-                    f64::from(event.client_y()),
-                );
-                state.runtime.handle_app_event(AppEvent::PointerUp {
-                    button: pointer_button(event.button()),
-                    position: point,
-                });
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
-            }) as Box<dyn FnMut(Event)>),
-        );
-        let context = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "contextmenu",
-            Closure::wrap(Box::new(move |event: Event| {
-                event.prevent_default();
-                let _ = &context;
-            }) as Box<dyn FnMut(Event)>),
-        );
-        let wheel = Rc::clone(&state);
-        listen(
-            canvas.unchecked_ref::<web_sys::EventTarget>(),
-            "wheel",
-            Closure::wrap(Box::new(move |event: Event| {
-                let Ok(event) = event.dyn_into::<WheelEvent>() else {
-                    return;
-                };
-                event.prevent_default();
-                let factor = if event.delta_mode() == 1 { 16.0 } else { 1.0 };
-                let mut state = wheel.borrow_mut();
-                state.runtime.handle_app_event(AppEvent::Scroll {
-                    delta_x: (event.delta_x() * factor) as f32,
-                    delta_y: (event.delta_y() * factor) as f32,
-                });
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
-            }) as Box<dyn FnMut(Event)>),
-        );
-    }
+    // Pointer bridge (registration lives in `listeners` so this file
+    // stays under the per-file LOC ratchet).
+    register_pointer_bridge(&state, &canvas, &mut listen);
 
     // Keyboard bridge on the canvas (T36a): window-level listeners made
     // every mounted app receive every keystroke on the page. The canvas
@@ -464,6 +322,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::listeners::pointer_button;
     use crate::state::dirty_region;
     use zelo_core::Rect;
     use zelo_core::{Key, PointerButton};
