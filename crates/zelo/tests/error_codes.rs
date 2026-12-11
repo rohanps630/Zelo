@@ -73,9 +73,9 @@ fn mutation_during_paint_is_rejected_with_its_code() -> Result<(), Box<dyn std::
     arena.transition_phase(FramePhase::PaintReadOnly)?;
     let err = arena.clear_all_dirty();
     assert_eq!(err, Err(PhaseError::MutationDuringPaint));
-    match err {
-        Err(error) => assert_eq!(ErrorCode::from_phase_error(&error).code(), "ZELO-002"),
-        Ok(()) => assert!(false, "paint-phase mutation must be rejected"),
+    assert!(err.is_err(), "paint-phase mutation must be rejected");
+    if let Err(error) = err {
+        assert_eq!(ErrorCode::from_phase_error(&error).code(), "ZELO-002");
     }
     Ok(())
 }

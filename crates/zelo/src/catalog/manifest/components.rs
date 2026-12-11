@@ -5,6 +5,9 @@
 
 use super::ComponentRow;
 
+// Table-builder shorthand: nine positional fields keep each of the
+// 36 family rows to one readable line-group.
+#[allow(clippy::too_many_arguments)]
 const fn row(
     name: &'static str,
     constructors: &'static [&'static str],
