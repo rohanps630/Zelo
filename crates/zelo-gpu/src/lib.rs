@@ -30,6 +30,7 @@ mod present_policy;
 mod presenter;
 mod render;
 mod shader;
+mod shared_gpu;
 
 #[cfg(test)]
 mod tests;
@@ -38,7 +39,8 @@ mod tests_multiframe;
 
 use encode::{DrawUniforms, rgba};
 
-pub use presenter::{SharedGpu, WgpuPresenter};
+pub use presenter::WgpuPresenter;
+pub use shared_gpu::SharedGpu;
 
 use bytemuck::{Pod, Zeroable};
 use zelo_core::{Color, ImageId, PathData, PathId, Point, Rect};
@@ -352,7 +354,7 @@ fn build_gpu_device(
     );
     let dummy_view = dummy_texture.create_view(&wgpu::TextureViewDescriptor::default());
     let device_error = std::sync::Arc::new(std::sync::Mutex::new(None));
-    presenter::install_device_handlers(&device, device_error.clone());
+    shared_gpu::install_device_handlers(&device, device_error.clone());
     let target_size = (physical_width.max(1), physical_height.max(1));
     let target = make_target(&device, target_size.0, target_size.1, format);
     let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
