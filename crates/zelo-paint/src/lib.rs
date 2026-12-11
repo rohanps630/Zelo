@@ -1,6 +1,7 @@
 //! Backend-agnostic, bump-allocated PaintIR, physical-pixel snapping, and `Renderer` trait.
 
 pub mod access;
+mod dirty;
 mod emit;
 pub use emit::{emit_arena, emit_arena_regions, emit_arena_with_interaction};
 mod text_run;
@@ -8,7 +9,6 @@ mod text_run;
 pub use text_run::TextRunSpec;
 
 use bumpalo::Bump;
-use serde::{Deserialize, Serialize};
 use zelo_core::{
     BoxShadow, Color, FontStyle, FontWeight, GradientStop, IconKind, ImageFit, ImageId,
     LinearGradient, PathId, Point, Rect, Size, TextAlign, TextSpan,
@@ -129,123 +129,7 @@ pub fn snap_rect_to_physical(rect: Rect, scale_factor: f32) -> Rect {
 /// identically everywhere).
 pub const MAX_GRADIENT_STOPS: usize = 32;
 
-/// Dirty bounding regions tracked per frame to skip idle/unchanged pixels.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct DirtyRegions {
-    rects: Vec<Rect>,
-    /// Reusable merge buffer, so coalescing never allocates during a frame.
-    #[serde(skip)]
-    scratch: Vec<Rect>,
-}
-
-impl PartialEq for DirtyRegions {
-    fn eq(&self, other: &Self) -> bool {
-        self.rects == other.rects
-    }
-}
-
-impl DirtyRegions {
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            rects: Vec::new(),
-            scratch: Vec::new(),
-        }
-    }
-
-    pub fn push(&mut self, rect: Rect) {
-        if !rect.is_empty() {
-            self.rects.push(rect);
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.rects.clear();
-    }
-
-    /// Capacity of the tracked rect buffer (a reallocation shows up here).
-    #[must_use]
-    pub fn capacity(&self) -> usize {
-        self.rects.capacity()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rects.is_empty()
-    }
-
-    /// Number of tracked dirty rects after coalescing.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.rects.len()
-    }
-
-    /// Merges overlapping and touching rects so a frame repaints as few regions as possible.
-    ///
-    /// The merge runs into a reusable scratch buffer, so a dirty frame allocates
-    /// nothing at all instead of building a second vector every time.
-    pub fn coalesce(&mut self) {
-        if self.rects.len() <= 1 {
-            return;
-        }
-        let mut merged = std::mem::take(&mut self.scratch);
-        merged.clear();
-        for rect in self.rects.drain(..) {
-            let mut current = rect;
-            let mut index = 0;
-            while index < merged.len() {
-                if let Some(other) = merged.get(index).copied()
-                    && other.intersects(current)
-                {
-                    current = other.union(current);
-                    let _ = merged.swap_remove(index);
-                    index = 0;
-                    continue;
-                }
-                index += 1;
-            }
-            merged.push(current);
-        }
-        // Hand the merged regions back and keep the drained buffer as next
-        // frame's scratch, so the two vectors alternate without allocating.
-        self.scratch = std::mem::take(&mut self.rects);
-        self.rects = merged;
-    }
-
-    #[must_use]
-    pub fn as_slice(&self) -> &[Rect] {
-        &self.rects
-    }
-
-    /// Writes the coalesced (disjoint) merge of the tracked rects into a
-    /// caller-owned scratch buffer, for renderers that repaint region by
-    /// region. `out` is cleared first; its capacity is retained, so a
-    /// steady-state renderer allocates nothing here.
-    pub fn merged_into(&self, out: &mut Vec<Rect>) {
-        out.clear();
-        for &rect in &self.rects {
-            let mut current = rect;
-            let mut index = 0;
-            while index < out.len() {
-                if let Some(other) = out.get(index).copied()
-                    && other.intersects(current)
-                {
-                    current = other.union(current);
-                    let _ = out.swap_remove(index);
-                    index = 0;
-                    continue;
-                }
-                index += 1;
-            }
-            out.push(current);
-        }
-    }
-
-    #[must_use]
-    pub fn bounding_rect(&self) -> Rect {
-        self.rects.iter().copied().fold(Rect::ZERO, Rect::union)
-    }
-}
+pub use dirty::DirtyRegions;
 
 /// Reusable per-frame bump arena backing zero-allocation steady-state `PaintIR` emission.
 #[derive(Debug, Default)]

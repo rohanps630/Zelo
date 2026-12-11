@@ -12,5 +12,6 @@ workspace = true
 [dependencies]
 accesskit.workspace = true
 bumpalo.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
 zelo-core.workspace = true

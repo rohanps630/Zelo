@@ -402,3 +402,36 @@ fn view_plan_reconcile_split_at_10k() {
         median_ms(plan_samples)
     );
 }
+
+/// Dirty-rect coalescing at 10k disjoint rects (Phase 6): the grid
+/// merge stays linear (~0.6 ms measured); the pre-fix insertion scan
+/// was quadratic (~38 ms) and fails this budget.
+#[test]
+fn coalescing_10k_disjoint_rects_stays_linear() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    use zelo::paint::DirtyRegions;
+    use zelo_core::Rect;
+
+    let mut base = DirtyRegions::new();
+    for index in 0..10_000_usize {
+        let gx = (index % 100) as f32;
+        let gy = (index / 100) as f32;
+        base.push(Rect::new(gx * 20.0, gy * 20.0, 10.0, 10.0));
+    }
+    let mut samples = Vec::with_capacity(9);
+    for _ in 0..9 {
+        let mut dirty = base.clone();
+        let start = Instant::now();
+        dirty.coalesce();
+        samples.push(start.elapsed().as_secs_f64() * 1.0e3);
+        assert_eq!(dirty.len(), 10_000, "disjoint rects are never dropped");
+    }
+    let median = median_ms(samples);
+    println!("scale10k coalesce_disjoint_median_ms={median:.3}");
+    assert!(
+        median <= 5.0,
+        "coalescing 10k disjoint rects took {median:.3} ms (budget 5 ms)"
+    );
+}
