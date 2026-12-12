@@ -168,6 +168,7 @@ impl TextEngine {
     /// generic at only its own faces — the stack keeps every face, so
     /// parley picks the real bold/italic face per run. Clears the
     /// layout cache once, like `register_as`.
+    #[cfg(feature = "bundled-font")]
     pub(crate) fn register_sans_font_datas(&mut self, datas: &[&[u8]]) {
         self.layout_cache.clear();
         let mut families = Vec::new();

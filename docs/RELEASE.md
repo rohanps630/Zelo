@@ -12,7 +12,9 @@ observed.
 - [ ] `python3 scripts/check_boundaries.py`
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf`
-- [ ] `cargo check --lib -p zelo --no-default-features` (lean consumer build)
+- [ ] `RUSTFLAGS="-D warnings" cargo check --lib -p zelo --no-default-features`
+      (lean consumer build; the flag matches CI and catches feature-gated
+      dead code)
 - [ ] LOC ratchet: no `.rs` file over 550 lines
 - [ ] `cargo test --workspace --no-fail-fast`
 - [ ] `cargo +1.88 test --workspace --no-fail-fast` (MSRV)
