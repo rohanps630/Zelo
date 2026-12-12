@@ -20,6 +20,10 @@ rust-version = "1.88"
 license = "Apache-2.0 OR MIT"
 authors = ["Zelo Contributors"]
 description = "Lean, CPU-first native Rust UI framework with a GPU-ready paint IR and agent-first headless verification."
+repository = "https://github.com/rohanps630/Zelo"
+readme = "README.md"
+keywords = ["gui", "ui", "widgets", "accessibility", "desktop"]
+categories = ["gui"]
 
 [workspace.lints.rust]
 unsafe_code = "deny"

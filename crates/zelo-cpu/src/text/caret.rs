@@ -171,9 +171,13 @@ impl TextHitTest for TextEngine {
             return 0;
         };
         let range = cluster.text_range();
-        match side {
-            parley::ClusterSide::Left => range.start,
-            _ => range.end,
+        // Visual side is not logical order in RTL runs: the
+        // downstream edge of an RTL cluster is its visual LEFT edge,
+        // so a left-half hit lands after the cluster logically
+        // (Phase 5a bidi hit-test fix; LTR mapping unchanged).
+        match (cluster.is_rtl(), side) {
+            (false, parley::ClusterSide::Left) | (true, parley::ClusterSide::Right) => range.start,
+            (false, parley::ClusterSide::Right) | (true, parley::ClusterSide::Left) => range.end,
         }
     }
 

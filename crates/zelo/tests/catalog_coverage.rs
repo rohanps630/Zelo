@@ -12,6 +12,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use zelo_core::SemanticRole;
+use zelo_core::SemanticRole as R;
+
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
 const EXCEPTIONS: [(&str, &str); 18] = [
@@ -380,4 +383,142 @@ fn stripper_blanks_comments_and_literals() {
     let stripped2 = strip_comments_and_strings(src2);
     assert!(!stripped2.contains("widget_e("), "{stripped2}");
     assert!(stripped2.contains("call_thing"), "{stripped2}");
+}
+
+/// Per-page accessibility expectations (Phase 4, A3): page -> role ->
+/// name -> state for each page's key control, checked against the
+/// arena and the AccessKit tree. Tuple: (index into `PageId::ALL` in
+/// sidebar order, role, label, checked, expanded, disabled, numeric)
+/// with `""` label = any node of the role and `-1/0/1` state codes
+/// (unset/false/true; disabled and numeric are `1` = yes, `0` = no).
+const A11Y_EXPECTATIONS: &[(u8, SemanticRole, &str, i8, i8, i8, i8)] = &[
+    (0, R::Button, "Discard", -1, -1, 0, 0),
+    (1, R::Heading, "Text", -1, -1, 0, 0),
+    (2, R::Heading, "Badge", -1, -1, 0, 0),
+    (3, R::ProgressBar, "", -1, -1, 0, 1),
+    (4, R::Heading, "Image", -1, -1, 0, 0),
+    (5, R::Heading, "Divider", -1, -1, 0, 0),
+    (6, R::Button, "Primary", -1, -1, 0, 0),
+    (6, R::Button, "Disabled", -1, -1, 1, 0),
+    (7, R::Switch, "Toggle", 0, -1, 0, 0),
+    (7, R::Switch, "Switch", 0, -1, 0, 0),
+    (8, R::Checkbox, "Checkbox", 1, -1, 0, 0),
+    (8, R::Checkbox, "Disabled option", 0, -1, 1, 0),
+    (8, R::Radio, "Radio A", 1, -1, 0, 0),
+    (9, R::Slider, "Volume", -1, -1, 0, 1),
+    (9, R::Slider, "Volume · disabled", -1, -1, 1, 1),
+    (10, R::Slider, "Range · focused", -1, -1, 0, 1),
+    (10, R::Slider, "Range · disabled", -1, -1, 1, 1),
+    (11, R::TextInput, "", -1, -1, 0, 0),
+    (11, R::Button, "Fill sample", -1, -1, 0, 0),
+    (12, R::Button, "Quantity decrease", -1, -1, 0, 1),
+    (12, R::Container, "Quantity", -1, -1, 0, 0),
+    (13, R::ComboBox, "Choose an option", -1, 0, 0, 0),
+    (13, R::ComboBox, "Choose an option · disabled", -1, -1, 1, 0),
+    (14, R::ComboBox, "Pick a framework", -1, 0, 0, 0),
+    (15, R::Slider, "Hue", -1, -1, 0, 1),
+    (16, R::TableRow, "alpha.rs", 0, -1, 0, 0),
+    (17, R::Text, "List row 0", -1, -1, 0, 0),
+    (18, R::TreeItem, "src", -1, -1, 0, 0),
+    (19, R::Button, "Open dialog", -1, -1, 0, 0),
+    (20, R::Button, "Show toast", -1, -1, 0, 0),
+    (21, R::Button, "Open menu", -1, 0, 0, 0),
+    (22, R::Button, "Short hint", -1, -1, 0, 0),
+    (23, R::Button, "Open popover", -1, 0, 0, 0),
+    (24, R::Button, "Open drawer", -1, 0, 0, 0),
+    (25, R::Button, "Open context menu", -1, -1, 0, 0),
+    (26, R::Tab, "Notes", 0, -1, 0, 0),
+    (27, R::Button, "Scroll to top", -1, -1, 0, 0),
+    (28, R::Slider, "Outer split", -1, -1, 0, 1),
+    (29, R::Button, "Start worker", -1, -1, 0, 0),
+    (30, R::Button, "Section More details", -1, 1, 0, 0),
+    (31, R::Button, "Section Shipping", -1, 1, 0, 0),
+    (31, R::Button, "Section Returns", -1, 0, 0, 0),
+];
+
+#[test]
+fn every_catalog_page_announces_its_key_control() -> Result<(), Box<dyn std::error::Error>> {
+    use accesskit::Action;
+    use zelo::app::Runtime;
+    use zelo::catalog::{Catalog, PageId};
+    use zelo::paint::access::{access_node_id, access_role, build_tree_update};
+    use zelo_core::Size;
+    use zelo_harness::Agent;
+
+    for (index, page) in PageId::ALL.iter().enumerate() {
+        let expected: Vec<_> = A11Y_EXPECTATIONS
+            .iter()
+            .filter(|entry| usize::from(entry.0) == index)
+            .collect();
+        assert!(!expected.is_empty(), "{page:?} has no a11y expectation");
+        let mut agent = Agent::new(
+            Runtime::new(Catalog::with_page(*page, true), Size::new(1100.0, 760.0)),
+            1.0,
+        );
+        agent.wait_until_quiescent(8)?;
+        let arena = agent.arena();
+        let root = arena.root().ok_or("catalog arena has no root")?;
+        let update = build_tree_update(arena, root, 1.0, arena.focused());
+        for &&(_, role, label, checked, expanded, disabled, numeric) in &expected {
+            let label = (!label.is_empty()).then_some(label);
+            let checked = (checked >= 0).then_some(checked == 1);
+            let expanded = (expanded >= 0).then_some(expanded == 1);
+            let disabled = disabled == 1;
+            let found = arena.iter().find(|(_, node)| {
+                node.visible
+                    && node.role == role
+                    && label.is_none_or(|name| {
+                        node.label.as_deref() == Some(name)
+                            || (node.role == R::Text && node.text.as_deref() == Some(name))
+                    })
+            });
+            let (id, node) = found.ok_or_else(|| {
+                let present: Vec<String> = arena
+                    .iter()
+                    .filter(|(_, node)| node.visible && node.role == role)
+                    .filter_map(|(_, node)| node.label.clone().or_else(|| node.text.clone()))
+                    .take(8)
+                    .collect();
+                format!("{page:?}: no {role:?} labelled {label:?}; present: {present:?}")
+            })?;
+            if let Some(want) = checked {
+                assert_eq!(node.checked, Some(want), "{page:?} {label:?} checked");
+            }
+            if let Some(want) = expanded {
+                assert_eq!(node.expanded, Some(want), "{page:?} {label:?} expanded");
+            }
+            assert_eq!(node.disabled, disabled, "{page:?} {label:?} disabled");
+            assert_eq!(
+                node.numeric.is_some(),
+                numeric == 1,
+                "{page:?} {label:?} numeric"
+            );
+            let access = update
+                .nodes
+                .iter()
+                .find(|(node_id, _)| *node_id == access_node_id(id))
+                .map(|(_, node)| node)
+                .ok_or_else(|| format!("{page:?} {label:?} missing from access tree"))?;
+            assert_eq!(access.role(), access_role(role), "{page:?} {label:?} role");
+            if let Some(name) = label {
+                assert_eq!(access.label(), Some(name), "{page:?} name {label:?}");
+            }
+            if disabled {
+                assert!(
+                    !access.supports_action(Action::Click),
+                    "{page:?} {label:?} no Click"
+                );
+                assert!(
+                    !access.supports_action(Action::Focus),
+                    "{page:?} {label:?} no Focus"
+                );
+            } else if role.is_control() && role != R::TextInput {
+                assert!(
+                    access.supports_action(Action::Click),
+                    "{page:?} {label:?} Click"
+                );
+            }
+        }
+    }
+    Ok(())
 }

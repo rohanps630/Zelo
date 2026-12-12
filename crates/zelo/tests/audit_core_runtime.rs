@@ -1,10 +1,9 @@
 //! Audit regression tests (runtime): pointer buttons, frame retry, click clock,
 //! timer deadlines/order, and surface invalidation.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use zelo::cpu::{CpuRenderer, SurfaceBuffer};
-use zelo::platform::PlatformApp;
 use zelo::prelude::*;
 
 fn frame<A: App, R: RenderBackend>(rt: &mut Runtime<A, R>) {
@@ -212,10 +211,10 @@ fn e9_failed_frame_is_retried() {
     );
 }
 
-// ---------- E11: a timer scheduled while another is pending fires early ----------
+// ---------- E11: a timer scheduled while another is pending fires on time ----------
 struct Timed {
-    scheduled_b: Option<Instant>,
-    fired_b: Option<Instant>,
+    fired: Vec<&'static str>,
+    scheduled_b: bool,
 }
 impl App for Timed {
     fn init(&mut self, cx: &mut Cx<'_>) {
@@ -226,14 +225,14 @@ impl App for Timed {
     }
     fn on_event(&mut self, e: AppEvent, cx: &mut Cx<'_>) -> Update {
         if matches!(e, AppEvent::KeyDown { .. }) {
-            self.scheduled_b = Some(Instant::now());
+            self.scheduled_b = true;
             cx.after(Duration::from_secs(2), "B");
         }
         Update::None
     }
     fn on_message(&mut self, m: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
-        if m.downcast_ref::<&str>() == Some(&"B") {
-            self.fired_b = Some(Instant::now());
+        if let Some(s) = m.downcast_ref::<&'static str>() {
+            self.fired.push(s);
         }
         Update::None
     }
@@ -243,39 +242,36 @@ impl App for Timed {
 fn e11_timer_scheduled_later_fires_on_time() {
     let mut rt = Runtime::new(
         Timed {
-            scheduled_b: None,
-            fired_b: None,
+            fired: Vec::new(),
+            scheduled_b: false,
         },
         Size::new(100.0, 100.0),
     );
-    std::thread::sleep(Duration::from_millis(1000));
+    // A (10 s) is pending; advancing 5 virtual seconds must not fire it.
+    let _ = rt.advance_timers(Duration::from_secs(5));
+    assert!(
+        rt.app().fired.is_empty(),
+        "timer A fired early: {:?}",
+        rt.app().fired
+    );
+    // Schedule B (2 s) while A is still pending.
     let _ = rt.handle_app_event(AppEvent::KeyDown {
         key: KeyChord::with_modifiers(Key::Escape, Modifiers::NONE),
     });
-    let deadline_in = rt
-        .next_timer_deadline()
-        .map(|d| d.saturating_duration_since(Instant::now()));
-    let start = Instant::now();
-    while rt.app().fired_b.is_none() && start.elapsed() < Duration::from_secs(4) {
-        if rt
-            .next_timer_deadline()
-            .is_some_and(|d| d <= Instant::now())
-        {
-            let _ = PlatformApp::on_event(&mut rt, zelo::platform::PlatformEvent::TimerFired);
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let delay = match (rt.app().scheduled_b, rt.app().fired_b) {
-        (Some(s), Some(f)) => Some(f.duration_since(s)),
-        _ => None,
-    };
-    println!(
-        "E11 2s timer B: reported deadline in {deadline_in:?}, actually fired after {delay:?}"
-    );
+    assert!(rt.app().scheduled_b, "the key event must schedule timer B");
+    // 1.9 s later B is not yet due.
+    let _ = rt.advance_timers(Duration::from_millis(1900));
     assert!(
-        delay.is_some_and(|d| d >= Duration::from_millis(1950)),
-        "2 s timer fired early"
+        rt.app().fired.is_empty(),
+        "2 s timer B fired early: {:?}",
+        rt.app().fired
     );
+    // 0.1 s more: B fires exactly once, A still pending.
+    let _ = rt.advance_timers(Duration::from_millis(100));
+    assert_eq!(rt.app().fired, vec!["B"]);
+    // 5 s more (10 s total): A fires after B.
+    let _ = rt.advance_timers(Duration::from_secs(5));
+    assert_eq!(rt.app().fired, vec!["B", "A"]);
 }
 
 // ---------- E12: timers due in the same tick fire in deadline order ----------

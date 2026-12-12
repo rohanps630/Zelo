@@ -364,3 +364,141 @@ fn mount_into_overlay_is_removed_by_the_next_rebuild_as_documented() {
         "documented contract: mount_into overlay nodes are reconciled away"
     );
 }
+
+// ---------- Virtualized rows (matrix group 6): index-key identity ----------
+// Focus on a virtualized row follows its index key across data removal
+// and reorder; the row content under the key changes, the slot focus
+// does not (documented index-key semantics).
+
+// ---------- 7. Virtualized rows: focus, removal, reorder ----------
+
+struct VirtList {
+    items: Vec<String>,
+    list: VirtualList,
+}
+
+impl VirtList {
+    fn new() -> Self {
+        Self {
+            items: (0..100).map(|i| format!("Row {i}")).collect(),
+            list: VirtualList::new(100, 20.0),
+        }
+    }
+}
+
+impl App for VirtList {
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+        self.list.set_viewport_height(100.0);
+        let range = self.list.visible_range();
+        let lead = self.list.lead_offset();
+        let rows: Vec<El> = range
+            .map(|index| {
+                let label = self.items[index].clone();
+                El::new()
+                    .role(SemanticRole::ListItem)
+                    .key(index)
+                    .label(label)
+                    .focusable(true)
+                    .w(200.0)
+                    .h(20.0)
+            })
+            .collect();
+        let viewport = El::new()
+            .key("viewport")
+            .w(220.0)
+            .h(100.0)
+            .overflow(Overflow::Hidden);
+        col()
+            .key("root")
+            .w(300.0)
+            .h(200.0)
+            .child(viewport.child(col().scroll_offset(lead).children(rows)))
+    }
+    fn on_event(&mut self, e: AppEvent, _cx: &mut Cx<'_>) -> Update {
+        if let AppEvent::Text(text) = e {
+            match text.as_str() {
+                "jump80" => {
+                    self.list.scroll_to_index(80);
+                    return Update::Rebuild;
+                }
+                "remove81" => {
+                    if self.items.len() > 81 {
+                        self.items.remove(81);
+                        self.list.set_item_count(self.items.len());
+                    }
+                    return Update::Rebuild;
+                }
+                "reverse" => {
+                    self.items.reverse();
+                    return Update::Rebuild;
+                }
+                _ => {}
+            }
+        }
+        Update::None
+    }
+}
+
+#[test]
+fn virtualized_focus_survives_removal_and_reorder_by_index_key()
+-> Result<(), zelo_harness::HarnessError> {
+    let mut agent =
+        zelo_harness::Agent::new(Runtime::new(VirtList::new(), Size::new(300.0, 200.0)), 1.0);
+    agent.frame();
+    agent.type_text("jump80")?;
+    assert_eq!(agent.target().app().list.offset(), 1600.0);
+    let row80 = agent
+        .arena()
+        .iter()
+        .find(|(_, n)| n.label.as_deref() == Some("Row 80"))
+        .map(|(id, _)| id);
+    assert!(
+        row80.is_some(),
+        "Row 80 must be mounted after scrolling to it"
+    );
+    let row80 = row80.unwrap_or(zelo_core::NodeId::from_raw(0));
+    let bounds = zelo_core::effective_bounds(agent.arena(), row80).ok_or(
+        zelo_harness::HarnessError::MissingLabel {
+            label: "Row 80".to_owned(),
+        },
+    )?;
+    assert!(
+        bounds.y < 100.0,
+        "Row 80 must sit inside the 100px viewport, got y={}",
+        bounds.y
+    );
+    assert!(agent.access_action_on("Row 80", zelo_harness::AccessActionKind::Focus)?);
+    assert_eq!(agent.target().focused_label().as_deref(), Some("Row 80"));
+    agent.press_key(Key::ArrowDown)?;
+    assert_eq!(agent.target().focused_label().as_deref(), Some("Row 81"));
+    // Removing the focused row's data: no stale ring on the removed
+    // content; the index key now carries the next live row.
+    agent.type_text("remove81")?;
+    assert_ne!(
+        agent.target().focused_label().as_deref(),
+        Some("Row 81"),
+        "the removed row must not keep focus"
+    );
+    assert_eq!(
+        agent.target().focused_label().as_deref(),
+        Some("Row 82"),
+        "index-key identity keeps focus on live content"
+    );
+    assert!(
+        agent
+            .arena()
+            .iter()
+            .all(|(_, n)| n.label.as_deref() != Some("Row 81")),
+        "no mounted node claims the removed row"
+    );
+    // Reordering keeps focus with the index slot, not the label.
+    agent.type_text("reverse")?;
+    let slot_label = agent.target().app().items[81].clone();
+    assert_ne!(slot_label, "Row 82");
+    assert_eq!(
+        agent.target().focused_label().as_deref(),
+        Some(slot_label.as_str()),
+        "focus follows the index key across a reorder"
+    );
+    Ok(())
+}

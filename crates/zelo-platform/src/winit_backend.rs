@@ -11,6 +11,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 use zelo_core::{Point, Rect, Size};
 
+mod geometry;
 mod present;
 
 use present::theme_is_dark;
@@ -38,13 +39,14 @@ pub(crate) struct ActiveWindow {
     composing: bool,
     /// First-touch ownership (T37e).
     touch_tracker: crate::input_map::TouchTracker,
+    /// Last logical size sent to the app; the invariant a pure
+    /// scale-factor change must preserve (see `geometry`).
+    logical_size: Size,
 }
 
 impl PlatformWindow for ActiveWindow {
     fn logical_size(&self) -> Size {
-        let phys = self.window.inner_size();
-        let scale = self.scale_factor();
-        Size::new(phys.width as f32 / scale, phys.height as f32 / scale)
+        self.logical_size
     }
 
     fn scale_factor(&self) -> f32 {
@@ -193,11 +195,10 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
 
         let scale = window.scale_factor() as f32;
         let phys = window.inner_size();
-        let logical = Size::new(phys.width as f32 / scale, phys.height as f32 / scale);
-        let _ = self.app.on_event(PlatformEvent::Resized {
-            size: logical,
-            scale_factor: scale,
-        });
+        let logical = geometry::logical_size(phys.width, phys.height, scale);
+        let _ = self
+            .app
+            .on_event(geometry::resized_event(phys.width, phys.height, scale));
         // Initial OS theme (T34c): deliver once at startup so apps learn
         // the system preference without waiting for a change. Reduced
         // motion has no winit desktop API (deferred; `Cx::set_reduced_motion`
@@ -225,6 +226,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             last_ime_area: None,
             composing: false,
             touch_tracker: crate::input_map::TouchTracker::default(),
+            logical_size: logical,
         });
     }
 
@@ -265,23 +267,18 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                         active.live_resize = true;
                         events.push(PlatformEvent::LiveResizeChanged(true));
                     }
-                    let logical = Size::new(phys.width as f32 / scale, phys.height as f32 / scale);
-                    events.push(PlatformEvent::Resized {
-                        size: logical,
-                        scale_factor: scale,
-                    });
+                    active.logical_size = geometry::logical_size(phys.width, phys.height, scale);
+                    events.push(geometry::resized_event(phys.width, phys.height, scale));
                 }
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                    let phys = active.window.inner_size();
-                    let new_scale = *scale_factor as f32;
-                    let logical = Size::new(
-                        phys.width as f32 / new_scale,
-                        phys.height as f32 / new_scale,
-                    );
-                    events.push(PlatformEvent::Resized {
-                        size: logical,
-                        scale_factor: new_scale,
-                    });
+                    // `inner_size()` is still the old physical size here on
+                    // Windows/X11/Wayland, so the tracked logical size is
+                    // the only portable invariant; winit's following
+                    // `Resized` delivers the exact size at the new scale.
+                    events.push(geometry::scale_factor_changed_event(
+                        active.logical_size,
+                        *scale_factor as f32,
+                    ));
                 }
                 WindowEvent::CursorLeft { .. } => {
                     events.push(PlatformEvent::PointerLeft);

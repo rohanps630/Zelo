@@ -155,7 +155,7 @@ fn a11y_state_reuse_dirties_paint_only() {
 fn reorder_children_rejects_cycles() -> Result<(), PhaseError> {
     // A reorder that lists the parent (or an ancestor) as its own child
     // would create a parent cycle and hang every ancestor walk. The
-    // reorder must be a no-op in that case.
+    // reorder must be reported and leave the order untouched (V6-24).
     let mut arena = Arena::new();
     let root = arena.insert(Node::default())?;
     let parent = arena.insert(Node::default())?;
@@ -163,19 +163,27 @@ fn reorder_children_rejects_cycles() -> Result<(), PhaseError> {
     arena.append_child(root, parent)?;
     arena.append_child(parent, child)?;
 
-    arena.reorder_children(parent, &[root])?;
+    assert_eq!(
+        arena.reorder_children(parent, &[root]),
+        Err(PhaseError::CycleOrDepthLimit),
+        "cycle-forming reorder is reported"
+    );
     let kept = arena
         .get(parent)
         .map(|node| node.children.to_vec())
         .unwrap_or_default();
-    assert_eq!(kept, vec![child], "cycle-forming reorder is rejected");
+    assert_eq!(kept, vec![child], "cycle-forming reorder changes nothing");
 
-    arena.reorder_children(parent, &[parent])?;
+    assert_eq!(
+        arena.reorder_children(parent, &[parent]),
+        Err(PhaseError::CycleOrDepthLimit),
+        "self-reorder is reported"
+    );
     let kept = arena
         .get(parent)
         .map(|node| node.children.to_vec())
         .unwrap_or_default();
-    assert_eq!(kept, vec![child], "self-reorder is rejected");
+    assert_eq!(kept, vec![child], "self-reorder changes nothing");
     Ok(())
 }
 

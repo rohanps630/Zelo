@@ -102,7 +102,11 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             }
             PlatformEvent::Shutdown => {
                 let update = self.dispatch(AppEvent::Shutdown);
-                self.apply(update)
+                let applied = self.apply(update);
+                // Terminal: results queued before the final event must
+                // not deliver after it (Phase 7a lifecycle contract).
+                self.shutdown();
+                applied
             }
             PlatformEvent::CloseRequested => {
                 // Return value means ALLOW-CLOSE for this event only;

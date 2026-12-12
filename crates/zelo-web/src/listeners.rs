@@ -62,8 +62,15 @@ pub(crate) const fn event_target_belongs(is_canvas: bool, is_descendant: bool) -
     is_canvas || is_descendant
 }
 
-use web_sys::{Event, HtmlCanvasElement};
-use zelo_core::{Key, Point, PointerButton};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use wasm_bindgen::closure::Closure;
+use web_sys::{Event, HtmlCanvasElement, PointerEvent, WheelEvent};
+use zelo::app::{App, AppEvent};
+use zelo_core::{Arena, Key, Point, PointerButton};
+
+use crate::state::WebState;
 
 pub(crate) fn element_point(canvas: &HtmlCanvasElement, client_x: f64, client_y: f64) -> Point {
     let rect = canvas.get_bounding_client_rect();
@@ -79,6 +86,41 @@ pub(crate) fn pointer_button(button: i16) -> PointerButton {
         1 => PointerButton::Middle,
         _ => PointerButton::Primary,
     }
+}
+
+/// Logical pixels per wheel line/notch on web, matching the native
+/// adapter's fixed 24px line (`MouseScrollDelta::LineDelta` in
+/// `zelo-platform`'s winit bridge; see `docs/LIMITATIONS.md`).
+pub(crate) const WHEEL_LINE_PX: f64 = 24.0;
+
+/// Converts one DOM wheel-delta axis to logical pixels. Browsers report
+/// deltaY positive on scroll-down, which is already the runtime's sign
+/// convention (native negates winit's opposite-sign deltas before
+/// dispatching the same `AppEvent::Scroll`). `delta_mode` is the DOM
+/// `deltaMode`: 0 = pixels (CSS px are logical px here), 1 = lines,
+/// 2 = pages (one viewport extent, supplied as `page_extent`); unknown
+/// modes fall back to pixels.
+#[must_use]
+pub(crate) fn wheel_delta(delta: f64, delta_mode: u32, page_extent: f32) -> f32 {
+    let factor = match delta_mode {
+        1 => WHEEL_LINE_PX,
+        2 => f64::from(page_extent.max(0.0)),
+        _ => 1.0,
+    };
+    (delta * factor) as f32
+}
+
+/// The [`AppEvent::ContextMenu`] for a secondary press at `point`: the
+/// nearest keyed interactive target under the pointer, mirroring the
+/// native adapter's `hit_interactive_key` resolution. Empty space and
+/// disabled or unkeyed controls raise nothing, exactly as on native.
+#[must_use]
+pub(crate) fn context_menu_event(arena: &Arena, point: Point) -> Option<AppEvent> {
+    zelo_core::hit_interactive_key(arena, point).map(|(key, node)| AppEvent::ContextMenu {
+        position: point,
+        key,
+        node,
+    })
 }
 
 pub(crate) fn map_key(key: &str) -> Option<Key> {
@@ -112,7 +154,12 @@ pub(crate) fn map_key(key: &str) -> Option<Key> {
             if chars.next().is_some() {
                 return None;
             }
-            Key::Character(first)
+            // ASCII letters normalize to lowercase, matching the native
+            // adapter: Shift+'s' arrives as "S" and must equal
+            // Character('s') + SHIFT for chords to match. Non-ASCII
+            // characters keep their case. Text input is unaffected —
+            // the keydown handler sends the original key as `Text`.
+            Key::Character(first.to_ascii_lowercase())
         }
     })
 }
@@ -183,9 +230,199 @@ impl Drop for MountListeners {
     }
 }
 
+/// Registers the pointer/wheel bridge on `canvas` (extracted verbatim from
+/// `mount` to keep that file under the per-file LOC ratchet; behaviour is
+/// unchanged by the move).
+pub(crate) fn register_pointer_bridge<A: App>(
+    state: &Rc<RefCell<WebState<A>>>,
+    canvas: &HtmlCanvasElement,
+    listen: &mut impl FnMut(&web_sys::EventTarget, &str, Closure<dyn FnMut(Event)>),
+) {
+    let moved = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointermove",
+        Closure::wrap(Box::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<PointerEvent>() else {
+                return;
+            };
+            let mut state = moved.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            state
+                .runtime
+                .handle_app_event(AppEvent::PointerMoved(point));
+            // Hover paints only through a frame; without this the
+            // pointermove path stalls until some other event frames.
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    let down = Rc::clone(state);
+    let canvas_down = canvas.clone();
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointerdown",
+        Closure::wrap(Box::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<PointerEvent>() else {
+                return;
+            };
+            event.prevent_default();
+            // Focus the canvas so keyboard/IME events target it (T36a).
+            // Before borrowing the shared state: `focus()` may dispatch
+            // the canvas focus event synchronously, and that handler
+            // borrows the same state.
+            let _ = canvas_down.focus();
+            let mut state = down.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            // Capture so drags leaving the canvas still deliver their
+            // release instead of sticking mid-drag.
+            let _ = canvas
+                .unchecked_ref::<web_sys::Element>()
+                .set_pointer_capture(event.pointer_id());
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            let button = pointer_button(event.button());
+            state.runtime.handle_app_event(AppEvent::PointerDown {
+                button,
+                position: point,
+            });
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    let up = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointerup",
+        Closure::wrap(Box::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<PointerEvent>() else {
+                return;
+            };
+            let mut state = up.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            let element = canvas.unchecked_ref::<web_sys::Element>();
+            if element.has_pointer_capture(event.pointer_id()) {
+                let _ = element.release_pointer_capture(event.pointer_id());
+            }
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            let button = pointer_button(event.button());
+            state.runtime.handle_app_event(AppEvent::PointerUp {
+                button,
+                position: point,
+            });
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    // A cancelled touch/pen gesture (browser takeover) still ends the
+    // press: route it through PointerUp so drags never stick.
+    let cancelled = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointercancel",
+        Closure::wrap(Box::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<PointerEvent>() else {
+                return;
+            };
+            let mut state = cancelled.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            state.runtime.handle_app_event(AppEvent::PointerUp {
+                button: pointer_button(event.button()),
+                position: point,
+            });
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    // Leaving the canvas element clears hover/press through the
+    // runtime's PointerLeft path (the native CursorLeft edge). While a
+    // pointer capture is held the browser suppresses boundary events,
+    // so a drag outside still ends on its pointerup instead.
+    let left = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "pointerleave",
+        Closure::wrap(Box::new(move |_event: Event| {
+            let mut state = left.borrow_mut();
+            state.runtime.handle_app_event(AppEvent::PointerLeft);
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    let context = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "contextmenu",
+        Closure::wrap(Box::new(move |event: Event| {
+            event.prevent_default();
+            // `contextmenu` arrives as a MouseEvent (PointerEvent is a
+            // subclass, so pointer-sourced events match this cast too).
+            let Ok(event) = event.dyn_into::<web_sys::MouseEvent>() else {
+                return;
+            };
+            let mut state = context.borrow_mut();
+            let canvas = state.presenter.canvas().clone();
+            let point = element_point(
+                &canvas,
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+            );
+            if let Some(event) = context_menu_event(state.runtime.arena(), point) {
+                state.runtime.handle_app_event(event);
+            }
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+    let wheel = Rc::clone(state);
+    listen(
+        canvas.unchecked_ref::<web_sys::EventTarget>(),
+        "wheel",
+        Closure::wrap(Box::new(move |event: Event| {
+            let Ok(event) = event.dyn_into::<WheelEvent>() else {
+                return;
+            };
+            event.prevent_default();
+            let mut state = wheel.borrow_mut();
+            let viewport = state.runtime.viewport();
+            state.runtime.handle_app_event(AppEvent::Scroll {
+                delta_x: wheel_delta(event.delta_x(), event.delta_mode(), viewport.width),
+                delta_y: wheel_delta(event.delta_y(), event.delta_mode(), viewport.height),
+            });
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        }) as Box<dyn FnMut(Event)>),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zelo_core::PhaseError;
 
     #[test]
     fn registry_tracks_and_clears_every_record() {
@@ -199,6 +436,78 @@ mod tests {
         assert_eq!(registry.remove_all(), 3);
         assert!(registry.is_empty());
         assert_eq!(registry.remove_all(), 0, "second remove is a no-op");
+    }
+
+    #[test]
+    fn context_menu_targets_the_keyed_control_under_the_pointer() -> Result<(), PhaseError> {
+        use zelo_core::{
+            FlexDirection, FramePhase, LayoutStyle, Node, NodeKey, SemanticRole, Size,
+            compute_layout,
+        };
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            layout: LayoutStyle {
+                direction: FlexDirection::Row,
+                width: Some(300.0),
+                height: Some(40.0),
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        let button = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            key: Some(NodeKey::of("target")),
+            label: Some("Right-click this target".to_owned()),
+            layout: LayoutStyle {
+                width: Some(100.0),
+                height: Some(40.0),
+                flex_shrink: 0.0,
+                ..LayoutStyle::default()
+            },
+            ..Node::default()
+        })?;
+        arena.append_child(root, button)?;
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(300.0, 40.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+        let over_button = Point::new(50.0, 20.0);
+        assert_eq!(
+            context_menu_event(&arena, over_button),
+            Some(AppEvent::ContextMenu {
+                position: over_button,
+                key: NodeKey::of("target"),
+                node: button,
+            }),
+            "a right-click on a keyed control raises its ContextMenu"
+        );
+        assert_eq!(
+            context_menu_event(&arena, Point::new(250.0, 20.0)),
+            None,
+            "empty space inside the root raises nothing"
+        );
+        assert_eq!(
+            context_menu_event(&arena, Point::new(500.0, 20.0)),
+            None,
+            "outside the root raises nothing"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wheel_deltas_match_native_line_and_pixel_semantics() {
+        // Pixel mode passes CSS pixels through (already logical px).
+        assert_eq!(wheel_delta(120.0, 0, 600.0), 120.0);
+        assert_eq!(wheel_delta(-120.0, 0, 600.0), -120.0);
+        // Line mode uses the native fixed 24px line (not 16).
+        assert_eq!(wheel_delta(3.0, 1, 600.0), 72.0);
+        assert_eq!(wheel_delta(-1.0, 1, 600.0), -24.0);
+        // Page mode is one viewport extent per page.
+        assert_eq!(wheel_delta(1.0, 2, 600.0), 600.0);
+        assert_eq!(wheel_delta(-0.5, 2, 600.0), -300.0);
+        // Unknown modes fall back to pixels.
+        assert_eq!(wheel_delta(10.0, 99, 600.0), 10.0);
     }
 
     #[test]

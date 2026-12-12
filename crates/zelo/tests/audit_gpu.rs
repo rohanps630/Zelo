@@ -1,10 +1,13 @@
 //! Audit GPU-vs-CPU regression tests (G1..G6). Run with `--features gpu`.
 #![cfg(feature = "gpu")]
+use std::path::Path;
 use std::time::Instant;
 
+use zelo::catalog::{Catalog, PageId};
 use zelo::cpu::SurfaceBuffer;
 use zelo::gpu::GpuRenderer;
 use zelo::prelude::*;
+use zelo_harness::Agent;
 
 fn frame<A: App, R: RenderBackend>(rt: &mut Runtime<A, R>) {
     let s = rt.viewport();
@@ -495,3 +498,6 @@ fn image_downscale_uses_linear_sampling() {
     println!("downscale hard mismatches in 16x16 box: {hard}/256");
     assert!(hard <= 64, "image draws must sample linearly like the CPU");
 }
+
+#[path = "audit_gpu/parity.rs"]
+mod parity;

@@ -1,11 +1,13 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
 mod cx;
+pub mod errors;
 mod interaction;
 mod keyboard;
 mod platform;
 mod reconcile;
 mod runtime;
+mod tasks;
 mod timers;
 mod wakeup;
 
@@ -13,8 +15,10 @@ mod wakeup;
 mod tests;
 
 pub use cx::Cx;
+pub use errors::ErrorCode;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
+pub use tasks::{TaskSlot, TaskToken};
 pub use timers::TimerId;
 pub use wakeup::{WakeupSender, WorkerMessage};
 
@@ -68,6 +72,9 @@ pub enum AppEvent {
     },
     FocusChanged(bool),
     /// An assistive technology activated this node.
+    #[deprecated(
+        note = "never emitted; AccessKit clicks arrive as AppEvent::Activate (or on_action). Kept for source compatibility."
+    )]
     AccessClick {
         node: NodeId,
     },

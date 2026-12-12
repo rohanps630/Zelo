@@ -31,6 +31,12 @@ mod util;
 mod worker;
 
 pub use page::{Category, PageId};
+
+/// Machine-readable component/contract manifest (Phase 10, A1):
+/// generated from `PageId::ALL` + the curated family table, emitted
+/// by `zelo manifest`, pinned against `docs/component-manifest.json`
+/// by the drift test. See `docs/MANIFEST.md`.
+pub mod manifest;
 use playground::{BUTTON_VARIANT_NAMES, BUTTON_VARIANTS};
 pub use worker::CatalogJob;
 

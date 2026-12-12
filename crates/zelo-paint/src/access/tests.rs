@@ -477,3 +477,62 @@ fn advertised_actions_follow_the_role() -> Result<(), Box<dyn std::error::Error>
     }
     Ok(())
 }
+
+#[test]
+fn labelled_control_exposes_one_name_not_a_duplicate_text_child()
+-> Result<(), Box<dyn std::error::Error>> {
+    // V6-22: checkbox_auto/radio_auto rows carry the label on the row
+    // and paint the same words in a text child. The arena keeps both
+    // (the text paints); the tree must expose the name once.
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let labelled_row = |arena: &mut Arena,
+                        role: SemanticRole,
+                        label: &str|
+     -> Result<(NodeId, NodeId), Box<dyn std::error::Error>> {
+        let row = arena.insert(Node {
+            role,
+            focusable: true,
+            label: Some(label.to_owned()),
+            ..Node::default()
+        })?;
+        let box_node = arena.insert(Node::default())?;
+        arena.append_child(row, box_node)?;
+        let text = arena.insert(Node {
+            role: SemanticRole::Text,
+            text: Some(label.to_owned()),
+            label: Some(label.to_owned()),
+            ..Node::default()
+        })?;
+        arena.append_child(row, text)?;
+        Ok((row, text))
+    };
+    let (check_row, check_text) = labelled_row(&mut arena, SemanticRole::Checkbox, "Agree")?;
+    let (radio_row, radio_text) = labelled_row(&mut arena, SemanticRole::Radio, "Choice A")?;
+    for id in [check_row, radio_row] {
+        arena.append_child(root, id)?;
+    }
+
+    let update = build_tree_update(&arena, root, 1.0, None);
+    let find = |id: NodeId| {
+        update
+            .nodes
+            .iter()
+            .find(|(node_id, _)| *node_id == access_node_id(id))
+            .map(|(_, node)| node)
+    };
+    for (row, text, name) in [
+        (check_row, check_text, "Agree"),
+        (radio_row, radio_text, "Choice A"),
+    ] {
+        assert!(arena.get(text).is_some(), "{name}: text stays in the arena");
+        assert!(find(text).is_none(), "{name}: duplicate text not exposed");
+        let row_node = find(row).ok_or("row missing from tree")?;
+        assert_eq!(row_node.label(), Some(name), "{name}: one accessible name");
+        assert!(
+            !row_node.children().contains(&access_node_id(text)),
+            "{name}: duplicate text absent from the parent's children"
+        );
+    }
+    Ok(())
+}

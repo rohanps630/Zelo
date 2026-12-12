@@ -7,6 +7,8 @@ use zelo_core::{
 
 use super::*;
 
+mod scale;
+
 #[test]
 fn physical_pixel_snapping_aligns_fractional_dpr() {
     let logical = Rect::new(10.3, 20.4, 100.2, 50.1);

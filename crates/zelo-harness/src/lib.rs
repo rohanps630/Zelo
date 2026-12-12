@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use zelo_core::{Arena, Color, FontWeight, NodeId, Rect, SemanticRole, Size};
+use zelo_core::{Arena, Color, FontWeight, Live, NodeId, Rect, SemanticRole, Size};
 use zelo_cpu::CpuRenderer;
 use zelo_paint::{DirtyRegions, PaintArena, PaintList, Renderer, emit_arena};
 
@@ -69,7 +69,8 @@ pub enum InvariantViolation {
     },
 }
 
-/// Compact semantic node exported for agent inspection (mirrors AccessKit metadata).
+/// Compact semantic node for agent inspection (mirrors AccessKit
+/// metadata; additive state fields since Phase 4, V6-11).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticNode {
     pub role: SemanticRole,
@@ -78,9 +79,36 @@ pub struct SemanticNode {
     pub visible: bool,
     pub focusable: bool,
     pub focused: bool,
+    /// Checked or selected state, when the role carries one.
+    pub checked: Option<bool>,
+    /// Numeric value, when the role is a range or progress meter.
+    pub numeric_value: Option<f64>,
+    /// Lower numeric bound, when the role carries one.
+    pub numeric_min: Option<f64>,
+    /// Upper numeric bound, when the role carries one.
+    pub numeric_max: Option<f64>,
+    /// Expanded state, when the role can open or close.
+    pub expanded: Option<bool>,
+    /// Whether the control refuses input.
+    pub disabled: bool,
+    /// Whether the value currently fails validation.
+    pub invalid: bool,
+    /// Whether the field must be filled before submit.
+    pub required: bool,
+    /// Accessible description linked to the control.
+    pub description: Option<String>,
+    /// Live-region politeness, when the node announces changes.
+    pub live: Option<Live>,
+    /// Hierarchical level, when in a leveled structure.
+    pub level: Option<u32>,
+    /// String value of input-like roles (text inputs, sliders).
+    pub value: Option<String>,
+    /// Advertised AccessKit action names for this node.
+    pub actions: Vec<String>,
 }
 
 pub use audit::{SnapshotReport, ViewportSpec};
+pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
 
@@ -105,7 +133,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         // hidden), in visible-overflow contexts it paints outside.
         if node.text.is_some()
             && !node.bounds.is_empty()
-            && !clipped_by_ancestor(arena, node.parent)
+            && !driver::clipped_by_ancestor(arena, node.parent)
         {
             let overflow_w = (node.text_size.width - node.bounds.width).max(0.0);
             let overflow_h = (node.text_size.height - node.bounds.height).max(0.0);
@@ -128,7 +156,7 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         // a bare child of a card — used to escape this check entirely).
         // Large text (WCAG: >= 18px, or >= 14px bold) requires only 3:1.
         if let Some(fg) = node.fg_color
-            && let Some(bg) = effective_background(arena, Some(id))
+            && let Some(bg) = driver::effective_background(arena, Some(id))
         {
             let large = node.font_size >= 18.0
                 || (node.font_size >= 14.0 && node.font_weight == FontWeight::Bold);
@@ -170,15 +198,10 @@ pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation
         }
     }
 
-    // Overlap rule (T31a): flag focusable pairs that overlap by more
-    // than half of the smaller bounds, unless one contains the other
-    // (ancestor/descendant) or either lives inside an overlay scope
-    // (Dialog/Menu/Popover), where stacking is intentional. Only
-    // paint-order siblings count: the lowest common ancestor must be
-    // within two levels of both nodes (deeper cross-subtree pairs are
-    // usually scroll/shrink artefacts, not competing hit targets).
-    // (Half, not a quarter: adjacent scrolled/shrunk neighbours can
-    // share a few edge pixels without competing for clicks.)
+    // Overlap rule (T31a): flag focusable pairs overlapping by more
+    // than half the smaller bounds, excluding ancestor/descendant
+    // pairs, overlay scopes, and non-paint-order-sibling pairs
+    // (scroll/shrink neighbours share a few edge pixels legitimately).
     for i in 0..interactive.len() {
         for j in (i + 1)..interactive.len() {
             let (a_id, a_label, a_bounds) = &interactive[i];
@@ -250,8 +273,7 @@ fn inside_overlay_scope(arena: &Arena, node: NodeId) -> bool {
     false
 }
 
-/// True when `a` and `b` share a lowest common ancestor within two
-/// levels of both (paint-order siblings for overlap purposes).
+/// True when `a` and `b` are paint-order siblings (shared ancestor within two levels).
 fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
     fn chain(arena: &Arena, mut node: NodeId) -> Vec<NodeId> {
         let mut out = vec![node];
@@ -276,48 +298,30 @@ fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
     false
 }
 
-/// True when any ancestor clips its subtree (`overflow` other than
-/// `Visible`) — text past its box there is clipped by design.
-fn clipped_by_ancestor(arena: &Arena, mut current: Option<NodeId>) -> bool {
-    let mut depth = 0_usize;
-    while let Some(id) = current {
-        depth += 1;
-        if depth > 64 {
-            break;
-        }
-        let Some(node) = arena.get(id) else {
-            break;
-        };
-        if node.layout.overflow != zelo_core::Overflow::Visible {
-            return true;
-        }
-        current = node.parent;
+/// Advertised AccessKit action names, mirroring `zelo-paint`'s rule table.
+fn advertised_actions(node: &zelo_core::Node) -> Vec<String> {
+    let mut actions = Vec::new();
+    if node.focusable && !node.disabled {
+        actions.push("Focus".to_owned());
     }
-    false
-}
-
-/// The backdrop a node actually paints against: its own `bg_color`
-/// composited source-over through ancestor fills until opaque. `None` when
-/// no opaque ancestor exists (the backdrop is unknowable — contrast is then
-/// not judged rather than guessed).
-fn effective_background(arena: &Arena, mut current: Option<NodeId>) -> Option<Color> {
-    let mut accumulated = Color::TRANSPARENT;
-    let mut depth = 0_usize;
-    while let Some(id) = current {
-        depth += 1;
-        if depth > 64 {
-            break;
-        }
-        let node = arena.get(id)?;
-        if let Some(bg) = node.bg_color {
-            accumulated = accumulated.over(bg);
-            if accumulated.is_opaque() {
-                return Some(accumulated);
-            }
-        }
-        current = node.parent;
+    if node.role.is_control() && node.role != SemanticRole::TextInput && !node.disabled {
+        actions.push("Click".to_owned());
     }
-    None
+    if node.role == SemanticRole::Slider && !node.disabled {
+        actions.push("Increment".to_owned());
+        actions.push("Decrement".to_owned());
+    }
+    if node.role == SemanticRole::TextInput && !node.disabled && node.text.is_some() {
+        actions.push("SetTextSelection".to_owned());
+    }
+    if !node.disabled {
+        match node.expanded {
+            Some(true) => actions.push("Collapse".to_owned()),
+            Some(false) => actions.push("Expand".to_owned()),
+            None => {}
+        }
+    }
+    actions
 }
 
 /// Serializes the arena's semantic nodes to pretty-printed JSON.
@@ -331,6 +335,21 @@ pub fn dump_semantic_json(arena: &Arena) -> Result<String, HarnessError> {
             visible: n.visible,
             focusable: n.focusable,
             focused: n.focused,
+            checked: n.checked,
+            numeric_value: n.numeric.map(|value| value.value),
+            numeric_min: n.numeric.and_then(|value| value.min),
+            numeric_max: n.numeric.and_then(|value| value.max),
+            expanded: n.expanded,
+            disabled: n.disabled,
+            invalid: n.invalid,
+            required: n.required,
+            description: n.description.clone(),
+            live: n.live,
+            level: n.level,
+            value: matches!(n.role, SemanticRole::TextInput | SemanticRole::Slider)
+                .then(|| n.text.clone())
+                .flatten(),
+            actions: advertised_actions(n),
         })
         .collect();
     Ok(serde_json::to_string_pretty(&nodes)?)

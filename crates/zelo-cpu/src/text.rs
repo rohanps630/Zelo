@@ -15,7 +15,15 @@ mod tests;
 #[cfg(test)]
 mod tests_bold;
 #[cfg(test)]
+mod tests_dpr;
+#[cfg(test)]
+mod tests_faces;
+#[cfg(test)]
 mod tests_italic;
+#[cfg(test)]
+mod tests_scripts;
+#[cfg(test)]
+mod tests_span;
 #[cfg(test)]
 mod tests_subpixel;
 #[cfg(test)]
@@ -138,6 +146,12 @@ impl TextEngine {
         &self.atlas
     }
 
+    /// Number of cached shaped layouts (test-only oracle seam).
+    #[cfg(test)]
+    pub(crate) fn cached_layout_count(&self) -> usize {
+        self.layout_cache.len()
+    }
+
     /// Registers embedded font bytes and points system-ui/sans at them.
     pub fn register_font_data(&mut self, data: Vec<u8>) {
         self.register_as(data, [GenericFamily::SystemUi, GenericFamily::SansSerif]);
@@ -146,6 +160,33 @@ impl TextEngine {
     /// Registers embedded font bytes as the monospace generic family.
     pub fn register_mono_font_data(&mut self, data: Vec<u8>) {
         self.register_as(data, [GenericFamily::Monospace]);
+    }
+
+    /// Registers several faces as one sans generic stack (Phase 5b:
+    /// bundled Regular+Bold+Italic). Unlike repeated
+    /// [`Self::register_font_data`] calls — each of which re-points the
+    /// generic at only its own faces — the stack keeps every face, so
+    /// parley picks the real bold/italic face per run. Clears the
+    /// layout cache once, like `register_as`.
+    #[cfg(feature = "bundled-font")]
+    pub(crate) fn register_sans_font_datas(&mut self, datas: &[&[u8]]) {
+        self.layout_cache.clear();
+        let mut families = Vec::new();
+        for data in datas {
+            let ids: Vec<_> = self
+                .font_cx
+                .collection
+                .register_fonts(parley::fontique::Blob::from((*data).to_vec()), None)
+                .iter()
+                .map(|(id, _fonts)| *id)
+                .collect();
+            families.extend(ids);
+        }
+        for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
+            self.font_cx
+                .collection
+                .set_generic_families(generic, families.iter().copied());
+        }
     }
 
     fn register_as(&mut self, data: Vec<u8>, generics: impl IntoIterator<Item = GenericFamily>) {
@@ -261,7 +302,20 @@ impl TextEngine {
             }
         }
         let mut layout = builder.build(text);
-        layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0)));
+        // Fractional-DPR line-break slack (Phase 5 review fix): at
+        // non-integer scales the shaped physical width can land a
+        // sub-pixel epsilon (~0.01px) over the scaled break width for
+        // exact-fit text (catalog helper at 1.5x), wrapping it and
+        // exposing stale flex-column heights. Add 0.05 physical px
+        // of slack to the break width at fractional scales only;
+        // integer scales (1.0, 2.0, ...) are unchanged. Measure and
+        // paint share this builder, so they stay consistent.
+        let break_slack = if (scale - scale.round()).abs() > 1e-6 {
+            0.05
+        } else {
+            0.0
+        };
+        layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0) + break_slack));
         self.layout_cache.insert(key, std::sync::Arc::new(layout))
     }
 

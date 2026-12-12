@@ -36,7 +36,13 @@ pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
             (theme.border_hairline, theme.border),
         )
     };
-    let (hover, active) = if on {
+    // Disabled controls paint no interaction fills: hover/active
+    // pairings must stay on the rest fill or the muted disabled label
+    // lands on the accent hover fill (Phase 7a gap G10, caught by the
+    // reference app's contrast invariants).
+    let (hover, active) = if !enabled {
+        (theme.surface, theme.surface)
+    } else if on {
         (theme.accent_hover, theme.accent_active)
     } else {
         (theme.surface_hover, theme.surface_active)
@@ -193,7 +199,10 @@ pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bo
     } else {
         theme.input_bg
     };
-    let (hover, active) = if on {
+    // Disabled: no interaction fills (same G10 pattern as toggle_auto).
+    let (hover, active) = if !enabled {
+        (theme.surface_active, theme.surface_active)
+    } else if on {
         (theme.accent_hover, theme.accent_active)
     } else {
         (theme.surface_hover, theme.surface_active)

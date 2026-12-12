@@ -13,13 +13,28 @@ edition = "2024"
 
 [dependencies]
 # Framework only — no catalog, harness bridge, or GPU in the binary.
-# (Locally: swap `version` for `path = "../zelo/crates/zelo"`.)
-zelo = { version = "0.10.0", default-features = false }
+# The crate is not published yet, so use a path dependency on a checkout.
+zelo = { path = "../zelo/crates/zelo", default-features = false }
+# When published:
+# zelo = { version = "0.10.0", default-features = false }
 
 [dev-dependencies]
 # Dev-only: enables `zelo::harness` + the Runtime bridge. Not in releases.
-zelo = { version = "0.10.0", default-features = false, features = ["harness"] }
+zelo = { path = "../zelo/crates/zelo", default-features = false, features = ["harness"] }
+# When published:
+# zelo = { version = "0.10.0", default-features = false, features = ["harness"] }
 ```
+
+Both shapes are valid; pick by what the crate is. The two-line form
+above keeps the harness bridge (and its PNG/arboard-adjacent stack)
+out of release binaries — use it for a shipped app whose tests drive
+the runtime headlessly. A single dependency with the feature on,
+`zelo = { path = "../zelo/crates/zelo", features = ["harness"] }`, is
+the simpler skeleton for a binary or test-harness crate that *is* the
+verification driver (it is what the Phase 10 build-off scratch app
+used): one line, `zelo::harness` always available, at the cost of
+linking the harness into that binary. Do not enable `catalog` the
+same way unless you actually want the 32-page demo app linked.
 
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce
 
@@ -128,6 +143,15 @@ topmost dialog/menu scope — no per-widget key code. Held keys repeat as
 `AppEvent::KeyRepeat` (activation never fires on repeats; editing and
 traversal treat repeats like presses via `Cx::edit_text`).
 
+Combobox precision (Phase 10 build-off): opening the panel is not
+enough for arrow navigation — arrows act on the roving `MenuItem`
+rows **once focus is inside the panel** (a row holds the roving stop),
+not while focus sits on the trigger alone. Journey scripts must
+therefore open the panel *and* move focus into it (click/Tab into a
+row, per the runtime's roving stop) before pressing arrows;
+`docs/COMPONENT_CONTRACTS.md` §Select/combobox states the same
+contract.
+
 ## 3. The visual self-review loop (5 lines)
 
 After any layout/paint/widget change, audit every viewport, assert clean,
@@ -149,6 +173,13 @@ for report in &reports {
 }
 ```
 
+Rustdoc note: `zelo::harness` is a re-export of the separate
+`zelo-harness` crate, so the `Agent` page does **not** appear in a
+`cargo doc -p zelo` tree alone. Build the harness docs explicitly —
+`cargo doc -p zelo-harness` (or `cargo doc --workspace`) — and read
+`Agent`/`ViewportSpec`/`check_invariants` there; the facade docs
+cover `App`/`Cx`/widgets/prelude.
+
 That writes `notes-home-desktop.png/.json` and `notes-home-compact.png/.json`
 (1100×740 and 360×640, both @2.0). Each JSON sidecar carries the violations
 plus the full semantic tree (roles, labels, bounds) — read it when a
@@ -158,8 +189,181 @@ width. Fix, re-run, re-view until clean *and* boring.
 
 Loop notes:
 
+- **Pump frames first.** `Agent::new` mounts the runtime but the
+  arena is not laid out until frames run, so `check_invariants()`
+  (and label lookups) are meaningless on a fresh agent. Step 0 of
+  every journey is `agent.frame()` — or `agent.wait_until_quiescent(n)`
+  / `agent.settle(...)` where available — then assert/audit, then
+  interact and re-pump after each state-changing step.
 - Looping animation never goes quiescent: `agent.set_paused(true)` first.
 - Script interactions on the same agent (`click_label`, `type_text`, ...)
   and audit the *resulting* state — error/empty states break layout first.
   `agent.check_invariants()` gives the same violations without files.
+- **`click_label` needs an unambiguous label.** When a label row and
+  its control (or two same-label controls) share a name,
+  `click_label` fails as ambiguous by design. In verification
+  scripts, target by identity instead: give the control `.key(..)`
+  and drive it through key-based routing/focus
+  (`cx.focused_key()` patterns in the app under test), or use
+  `click_label_nth(label, n)` / role-aware targeting when exactly
+  one visible row carries the label you mean. Do not script
+  journeys that depend on label-clicking an ambiguous label.
 - Custom sweeps: pass your own `&[ViewportSpec::new("tablet", Size::new(768.0, 1024.0), 2.0)]`.
+
+## 4. Background work with ownership: slots, tokens, cancellation
+
+Full decision record: `docs/APP_LIFECYCLE.md`. The recipe fits on one
+screen: one `TaskSlot` per owner, tagged delivery, cancel by dropping
+or cancelling the slot. The runtime drops stale results *before*
+`on_message`, so a late worker result can never mutate an unmounted
+screen or a shut-down app — no hand-rolled token checks.
+
+```rust
+use std::time::Duration;
+use zelo::prelude::*;
+
+// Progress/error payloads are plain app types; the runtime unwraps
+// the token envelope, so on_message sees exactly these.
+enum ExportMsg { Progress(u8), Failed(String), Done }
+
+struct Panel {
+    slot: TaskSlot,                 // owned by the panel
+    token: Option<TaskToken>,       // kept for chaining ticks
+    progress: u8,
+    error: Option<String>,
+}
+
+impl Panel {
+    fn start(&mut self, cx: &mut Cx<'_>) {
+        let token = self.slot.begin();       // supersedes any previous run
+        self.token = Some(token.clone());
+        cx.after_tagged(&token, Duration::from_millis(120), ExportMsg::Progress(20));
+    }
+    fn cancel(&mut self) { self.slot.cancel(); }  // idempotent; double-cancel is safe
+    fn tick(&mut self, cx: &mut Cx<'_>, next: ExportMsg) {
+        // Chain the next step with the same live token. If the panel
+        // was cancelled meanwhile, after_tagged is inert and nothing
+        // is queued — and any already-queued message is dropped at
+        // delivery instead.
+        if let Some(token) = &self.token {
+            cx.after_tagged(token, Duration::from_millis(120), next);
+        }
+    }
+}
+
+// In the app:
+// - on_message: downcast ExportMsg, update progress/error, chain tick.
+// - leaving the screen: `self.panel = None` — dropping the slot
+//   cancels it. *That* is cancel-on-unmount; there is no teardown
+//   hook to remember.
+// - AppEvent::Shutdown: `self.panel.slot.cancel()` to flush before
+//   the runtime gate closes (the platform closes it right after
+//   dispatching Shutdown; queued results never deliver afterwards).
+// - Worker threads: clone the WakeupSender + token, then
+//   `sender.send_tagged(&token, msg)`; poll token.is_current() in the
+//   worker only as an optimisation — delivery is rechecked anyway.
+```
+
+Key discipline that makes identity routing work in forms (also see
+`docs/COMPONENT_CONTRACTS.md`): `field_with` wraps its control in a
+column it owns, so a control's `NodeKey` path runs through that
+wrapper. Key **every** ancestor — root, screen, the wrapper
+(`field_with(...).key("name-field")`), and the control
+(`.key("name")`) — then route with
+`cx.focused_key() == Some(NodeKey::path(&["app", "settings", "name-field", "name"]))`.
+An unkeyed ancestor inserts a positional segment and the path stops
+matching.
+
+## 5. The reference app: the patterns, assembled
+
+`crates/zelo/examples/reference/` is a complete multi-screen app on
+the public API only (no catalog imports): a validated settings form,
+a 1,000-row keyed table, a confirm dialog, a command palette, a task
+panel, and a toast — run it windowed, or script it headlessly:
+
+```bash
+cargo run -p zelo --example reference                              # windowed (manual smoke)
+cargo run -p zelo --example reference -- --headless all            # journeys + PNGs
+cargo run -p zelo --example reference -- --headless records --png-dir artifacts/reference
+```
+
+Per-pattern pointers (full contracts: `docs/COMPONENT_CONTRACTS.md`):
+
+- **Settings form** (`screens.rs::settings_view`): `field_with`
+  around `TextEdit::view_auto` controls keyed at every ancestor (the
+  §4 key note), pure validators (`required`/`email_basic` via
+  `first_error`) gated on a `save_attempted` flag so errors appear on
+  submit and then clear live. A success writes a summary line and
+  raises the toast. At ≥720px the form splits from a live summary
+  pane (`split_pane_auto`, handle stepped by keyboard or dragged);
+  below that the summary collapses away.
+- **Validation errors are semantics, not just paint**: `field_with`
+  marks the control `invalid`/`required` and links the error as its
+  description; the error line is a polite live region.
+- **1,000-row table** (`screens.rs::records_view`): don't feed
+  `table_auto` 1,000 rows — sort your own keyed records, mount only
+  `VirtualList::visible_range()` rows keyed by **data id**, keep
+  selection by id, and let roving dispatch `Step` (or handle arrows
+  in the reducer) when focus walks rows. Column set follows
+  `cx.viewport` (Kind drops below 560px). Arena size stays
+  viewport-bound: the journey asserts it.
+- **VirtualList minimal shape**: `VirtualList` owns the range and
+  the clamping; the app mounts only the visible rows inside a
+  clipped viewport and offsets them by the lead:
+
+  ```rust
+  let mut list = VirtualList::new(total_rows, ROW_H);
+  list.set_viewport_height(viewport_h);
+  let range = list.visible_range();
+  let lead = list.lead_offset();
+  let rows: Vec<El> = range.map(|i| row_for(&records[i]).key(i)).collect();
+  col().h(viewport_h).overflow(Overflow::Hidden)
+      .child(col().scroll_offset(lead).children(rows))
+  ```
+
+  Wheel/keys update state with `list.scroll_by(..)` /
+  `scroll_to_offset(..)` / `scroll_to_index(..)`; the trailing
+  extent is `list.total_height()` — no trailing spacer element is
+  mounted (the catalog's 100k-row page uses exactly this shape).
+- **Confirm dialog with focus return**: dialog content in the view
+  plan (`dialog(...)`, Dialog role traps Tab, Escape arrives as
+  `AppEvent::Dismiss`). On every close path (Escape, Cancel,
+  Confirm — one shared `close_confirm`) restore focus to the
+  trigger it was opened from: locate the trigger's `NodeId` by
+  scanning the public `cx.arena` for the visible, focusable,
+  enabled node carrying the key you recorded at open time, then
+  call `cx.focus_node(Some(id))` — the exact recipe the reference
+  app's `focus_label` helper (`state.rs`) uses. (`focus_node` also
+  dirties the previous holder `PAINT`, so the old ring clears.)
+  Keep the trigger enabled after confirm (selection moves to the
+  successor record) or focus has nowhere allowed to land.
+- **Command palette** (`screens.rs::palette_view`): `init` binds
+  `KeyChord::primary(Key::Character('k'))`; opening sets a
+  pending-focus flag retried at the top of `on_event`/`on_tick`
+  until the field mounts and takes focus (a sleeping frontend never
+  pumps the mounting frame otherwise). Arrows/Enter are the app's
+  (the field keeps focus; rows are non-focusable), Escape is the
+  runtime's `Dismiss` — both close paths restore the trigger.
+- **Toast**: `toast_auto` plus an untagged `Cx::after` expiry; the
+  pill dismisses by its fixed `"Dismiss toast"` label (single-toast
+  pattern — see the contract table's toast row). It never steals
+  focus.
+- **Theme switch**: one `dark: bool` in app state; `theme()` picks
+  `Theme::dark()/light()` per frame and `background()` returns the
+  same theme's `bg` (forgetting the override clears the canvas to
+  the dark colour under a light UI).
+- **Responsive shell**: breakpoints are pure functions of
+  `cx.viewport` in `view()` (resize already rebuilds): <560px stacks
+  the header, wraps its controls, drops table columns, and drops
+  the summary pane; ≥720px allows the split. Verify with the §3
+  loop at 320 and 1280 in both themes — the reference journeys do
+  exactly this and assert zero invariant violations at each stop.
+- **Clicks focus**: a primary press focuses the pressed control in
+  the runtime (Phase 7a), so click-then-type and click-then-arrow
+  journeys need no Tab preamble; caret placement inside a field on
+  press is still the app's `TextEdit::pointer_down` recipe.
+
+A windowed run of the reference app is a manual smoke check; the
+headless journeys are the automated evidence (state/focus/semantics
+assertions plus PNGs a human reviews). Screen-reader behaviour of
+all of the above is NOT VERIFIED — see `docs/ACCESSIBILITY.md`.

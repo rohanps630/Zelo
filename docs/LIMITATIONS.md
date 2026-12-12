@@ -9,37 +9,59 @@ updated in the same change.
 
 | Surface | Status |
 |---|---|
-| macOS native window (CPU `run` and GPU `run_gpu`) | Developed and tested locally (Apple M4 / Metal). GPU parity tests require an adapter there. |
-| Linux / Windows native | CI builds and softbuffer paths only; not driven end-to-end by the maintainers. Menu bar is macOS-only (built but not attached elsewhere). |
-| Web (`zelo-web`, wasm32 Canvas 2D) | Experimental. Compile-checked in CI (native + wasm32); browser behaviour not exercised in CI. Keyboard/IME listeners are canvas-scoped and `WebHandle::unmount`/drop removes listeners and disconnects the resize observer, but no browser run has verified the focus/composition paths yet. |
-| GPU backend (`zelo-gpu`) | Optional facade feature. Parity exercised on Metal only; Linux/Windows runners skip without an adapter. |
+| macOS native window (CPU `run` and GPU `run_gpu`) | Developed and tested locally (Apple M4 / Metal): build, headless suite, reference headless journeys, and native launch/first render PASS (2026-12-11 — full evidence matrix in [PLATFORMS.md](PLATFORMS.md)). Native resize/DPI/monitor/close/menu/dialog/clipboard/IME/touch beyond first render are NOT VERIFIED. GPU parity tests require an adapter there. |
+| Linux / Windows native | Builds and headless-tests in CI; native window behavior not verified here. No Windows/Linux desktop was available to drive launch, resize, DPR, monitor change, focus, clipboard, dialog, menu, IME or touch — every such cell is NOT VERIFIED in [PLATFORMS.md](PLATFORMS.md). The menu bar is macOS-only by decision (built but not attached elsewhere; Windows attach would need a denied `unsafe` muda call). |
+| Web (`zelo-web`, wasm32 Canvas 2D) | Experimental — not production-ready. Phase 4b added a hidden semantic mirror (`#zelo-a11y`, synced per frame from the arena with roles/names/states and focus marking; Click/Focus forwarded by synthesised pointer/tab paths, other advertised actions not forwarded) with the pure mapping host-tested (`cargo test -p zelo-web`); browser mirror steps 13–15 pass in Chromium (2026-12-11) and step 16 remains **NOT VERIFIED**. The canvas keeps a generic label and remains the keyboard/IME host. Compile-checked in CI (native + wasm32). Phase 3 brought input to native parity in the bridge code (context-menu dispatch, pointer-leave and window/canvas blur clearing hover/press, lowercase ASCII chords, native 24px wheel lines + page deltas) with the pure mapping logic host-tested (`cargo test -p zelo-web`), the demo bundle budget-gated (≤1.5 MiB gz in `scripts/build_web.sh`; measured 1.29 MiB gz on 2026-12-11), and a browser checklist in [WEB_CHECKLIST.md](WEB_CHECKLIST.md). Checklist steps 1–9, 3b (command-palette chord) and 12 were **run in the in-app Chromium (macOS, 1056×971, dpr 1, 2026-12-11) and pass** — load, navigation, caret typing with case preserved, IME `é` committed once, context menu + Escape/focus restore, pointer-leave hover clearing, blur press-clearing, virtual-list wheel at 24 px/line, CSS resize, and the bundle budget (run record in the checklist). Two steps remain **NOT VERIFIED**: step 10 (DPR 1.5/2.0) — that browser reported `devicePixelRatio` 1 and offers no emulation, so fractional-DPR rendering and hit accuracy are unverified; and step 11 (host-app unmount teardown) — the catalog `start()` forgets its handle and no minimal host page was built, so only the native `MountListeners` registry tests cover listener removal, not the browser teardown. Keyboard/IME listeners are canvas-scoped and `WebHandle::unmount`/drop removes listeners and disconnects the resize observer. |
+| GPU backend (`zelo-gpu`) | Optional facade feature, chosen once at startup (`run_gpu`); never auto-switched. Measured scope (Phase 8a, Apple M4/Metal, headless incl. readback): full-repaint gradients/shadows/large windows are faster on GPU; text-heavy and dirty-rect incremental frames are faster on CPU — see [GPU.md](GPU.md) for the table and the accelerated/CPU-owned subset decision. Parity exercised on Metal only: the `audit_gpu` suite (incl. the all-32-pages × DPR × theme matrix, worst full-block diff 5/6 measured) runs on macOS CI with an adapter (`ZELO_REQUIRE_GPU_TESTS=1`) and skips elsewhere; Linux/Windows software adapters (lavapipe/WARP) were evaluated and not added to PR CI (see GPU.md). |
 | Native IME / dead keys / AltGr | Text-commit policy is pureLogic-tested (`input_map::should_commit_text`); native composition itself was not exercised during development — manual checks: Option+e e on macOS, AltGr+Q on a German Windows layout. |
-| Screen readers | AccessKit trees are unit-tested; no screen-reader session was driven. Device/surface loss is **reported, not recovered** (uncaptured errors and device-lost callbacks surface as frame errors; the app does not recreate the device). |
-| Window close/resize/monitor change, menu bar | Close veto and pointer-leave are implemented and headless-tested; native window behaviour itself is not exercised in CI. |
+| Screen readers | AccessKit trees are machine-checked (roles/names/states/actions per component and per catalog page, semantic JSON state, one-name rule for labelled controls — see [ACCESSIBILITY.md](ACCESSIBILITY.md)); **no screen-reader session was driven**, so the VoiceOver/NVDA/Orca checklist there is entirely NOT VERIFIED. Device/surface loss gets **one rebuild attempt, then a latched CPU fallback or a clear present error** (Phase 8: renderer rebuild+retry, presenter surface/device rebuild, shared generation re-adoption; policy and sink-injected forcing tests pass). A *real* forced device loss on a windowed Metal surface is **NOT VERIFIED** — no safe in-process forcing exists; see [GPU.md](GPU.md). |
+| Window close/resize/monitor change, menu bar | Close veto and pointer-leave are implemented and headless-tested; resize and scale-factor mapping are headless-pinned too (Phase 9: pure `geometry` tests + `platform_events` runtime pins — a pure scale change preserves the logical size and replaces the scale, never combining it with the not-yet-resized physical size). Native window behaviour itself is not exercised in CI, and actual monitor hot-plug is NOT VERIFIED on every OS. The menu bar attaches on macOS only (decision). See [PLATFORMS.md](PLATFORMS.md). |
 
 ## Capability limits
 
-- **Text:** bundled-font builds ship Regular-only faces (Inter + Plex Mono), so
-  weights beyond Regular use a real bold face when the platform provides
-  one and synthetic embolden (integer mask dilation, T33e) on static
-  faces otherwise; synthesized weight never changes advances or line
-  breaks.
+- **Text:** bundled-font builds ship Inter Regular (full) plus
+  Latin-subset real Bold/Italic faces (Phase 5b; subset ranges and
+  fallback in [TYPOGRAPHY.md](TYPOGRAPHY.md)) and Plex Mono Regular.
+  Bold/italic glyphs outside the subset ranges, and monospace bold,
+  use synthetic embolden (integer mask dilation, T33e) on static
+  faces; synthesized weight never changes advances or line breaks.
+  There is no bundled BoldItalic face (one axis synthesizes).
   No colour emoji or bitmap glyphs (`sbix`/`CBDT`/`COLR`
-  draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic fonts are bundled —
-  non-Latin text falls back to platform fonts in default native builds and is
-  missing in bundled-font (harness/catalog/web) builds. No OpenType feature
+  draw blank in the CPU atlas); no CJK/Arabic/Hebrew/Indic/Thai or emoji
+  fonts are bundled — in bundled-font (harness/catalog/web) builds those
+  scripts shape to `.notdef` box advances (emoji/ZWJ/flag runs advance as
+  a single blank cluster in system builds), so geometry, carets and hit
+  testing stay correct but the glyphs are boxes, not letterforms; default
+  native builds fall back to platform fonts and paint real glyphs
+  (colour emoji still blank). Thai/CJK line segmentation falls back with
+  parley-data `ICU4X` model errors printed. Script/IME coverage details
+  and the manual session steps are in [TYPOGRAPHY.md](TYPOGRAPHY.md) and
+  [TYPOGRAPHY_CHECKLIST.md](TYPOGRAPHY_CHECKLIST.md) (native IME/dead-key
+  rows NOT VERIFIED). No OpenType feature
   settings. Per-node line height, letter spacing, single-line ellipsis
   (`text_overflow`), and italic (`font_style`, T33d) are supported in
   measure and paint: italic uses a real italic face when the font
-  database has one (native builds) and a synthetic oblique skew
-  otherwise (bundled-font builds ship Regular-only faces — synthesizing
-  was chosen over bundling italic binary assets).
+  database has one (native builds, and bundled builds for glyphs in
+  the subset ranges) and a synthetic oblique skew otherwise.
 - **Sub-pixel text:** glyph advances are placed at quarter-pixel
   phases at 1.0 DPR (integer redistributed coverage, deterministic
   across OSes). At fractional DPRs glyphs are integer-placed, because
   shaped advances differ by tiny amounts across compilers there and
   flipped quarter phases, breaking the cross-OS pixel goldens. Only
   the bundled deterministic fonts are covered by this guarantee.
+  Phase 5a re-measured this (V6-16): aarch64/x86_64 macOS advances
+  are bit-identical at 1.5/2.0, but ~4–9% of glyph positions sit
+  within 0.01 px of a quarter boundary, so the integer decision
+  stands until Linux/Windows CI proves phase stability — see the
+  ADR in [TYPOGRAPHY.md](TYPOGRAPHY.md), pinned by
+  `fractional_dpr_paints_integer_phases_only`. Line *breaking* at
+  fractional scales gets 0.05 physical px of slack (exact-boundary
+  text, Phase 5 review fix), but a pre-existing core-layout defect
+  remains open: nested flex columns whose text wraps at a boundary
+  may expose a stale parent height at fractional DPR (found via the
+  catalog "Full name" field at 1.5x — that field is fixed by the
+  slack, general flex columns are not). See
+  [TYPOGRAPHY.md](TYPOGRAPHY.md#review-addendum-fractional-dpr-line-break-slack-2026-12-11).
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
   border width never affects layout (focus rings swap inside the box; use
@@ -54,6 +76,11 @@ updated in the same change.
 - **Identity:** unkeyed children inherit positional identity (documented):
   inserting/removing unkeyed siblings shifts focus/state by slot. Key dynamic
   lists. Duplicate sibling keys are reported and deterministically re-keyed.
+  `table`/`table_auto` rows are positional by construction (rows carry no
+  ids): for data-keyed identity at scale use the `VirtualList` composition
+  (rows keyed by data id) shown by the reference app. Toast dismissal is
+  routed by the pill's fixed "Dismiss toast" label, so the supported
+  pattern is a single toast at a time.
 - **View purity:** `view()` must be pure; debug builds report arena mutation
   through `Cx` during `view`. `Cx::arena`/`Cx::keymap` remain mutable in
   event handlers (legitimate), but mutating during `view` corrupts the plan
@@ -61,7 +88,11 @@ updated in the same change.
 - **Overlays:** `OverlayHost` is stack/focus bookkeeping. Content mounted with
   `mount_into` lives outside reconcile and is removed by the next rebuild —
   persistent overlays keep their content in the view plan (the catalog
-  pattern). Popovers use the non-trapping `Popover` role. View-placed
+  pattern). Popovers use the non-trapping `Popover` role: Escape dismisses
+  them (`AppEvent::Dismiss`) while Tab still leaves them. Invisible
+  subtrees own no focus or dismiss scope — a dialog under a
+  `visible(false)` wrapper neither traps Tab nor swallows Escape.
+  View-placed
   overlays come in anchor-only and viewport forms (T28g): context menus
   clamp inside the viewport by their exact panel size (`menu_size`), while
   popovers and tooltips take a caller-supplied size/width because view
@@ -72,6 +103,32 @@ updated in the same change.
   group: overlapping children inside an `opacity` subtree each blend at the
   group alpha (double-blend). Avoid fading overlapping content; offscreen
   group layers are deliberately not built.
+- **GPU workload scope (measured, Phase 8a):** on an Apple M4 the
+  headless GPU backend (full-frame render + per-frame readback)
+  beats the CPU rasterizer on full-repaint gradient (~6×), shadow
+  (~6×), and large-window scenes, and loses on text-heavy and
+  dirty-rect incremental frames (hover/scroll/tick: GPU renders the
+  whole frame, CPU repaints only dirty rects). Steady 10k-text
+  frames measure ~79 ms GPU vs ~1.2 ms CPU; roughly half is the
+  texture cache's O(n) recency scan per lookup (temporary-probe
+  attribution, reverted), the rest per-command draws and readback.
+  Text shaping/masks, path masks, and image decode stay CPU-owned
+  in both backends. Full table, method, and revisit conditions:
+  [GPU.md](GPU.md). The reference app was not GPU-timed as a binary
+  (CPU-headless journeys); the catalog scenes measure the same
+  widget/paint paths it composes.
+- **GPU present/loss lifecycle (Phase 8):** a `Suboptimal` surface
+  presents its acquired frame first and reconfigures for the next
+  (never discarding the frame). Device loss gets one rebuild+retry
+  (headless renderer; presenter surface/device in windowed mode),
+  then a latched CPU fallback in the renderer or a clear present
+  error from the presenter — no retry loops. A *real* forced
+  windowed device loss is **NOT VERIFIED** (no safe forcing path on
+  Metal; sink-injected policy tests only). The page parity matrix
+  excludes partial blocks at the surface's right/bottom edge from
+  its block worst (both rasterisers' coverage diverges by a few
+  pixels at the clipped stage corner there; still bounded by the
+  global strong-diff limit). Details and tolerances: [GPU.md](GPU.md).
 - **GPU text masks:** glyph masks are white ink tinted at draw time;
   selection and caret are separate rect draws from the shared parley
   geometry (`TextEngine::selection_rects`), so a caret blink or a
@@ -103,10 +160,25 @@ updated in the same change.
   approximation behaviour for engine-less callers. Caret/selection
   *painting* is alignment- and bidi-correct via parley
   cursor/selection geometry (T35b).
-- **Timers/tasks:** there is no task-spawn runtime by design. `Cx::after`
-  returns a `TimerId` for cancellation; stale worker results are suppressed
-  with the documented token recipe (tag each request, compare in
-  `on_message`). Drops at the 1024 caps are reported via `last_error`.
+- **Timers/tasks:** there is no task-spawn runtime by design (no spawn
+  API, priorities, or persistence — `docs/APP_LIFECYCLE.md`). `Cx::after`
+  returns a `TimerId` for cancellation; owned work uses the Phase 7a
+  token seam (`TaskSlot`/`TaskToken`, `Cx::after_tagged`,
+  `WakeupSender::send_tagged`): cancelled, superseded, dropped-owner,
+  and post-shutdown results are dropped by the runtime at delivery.
+  Untagged timers/workers keep the older behaviour while running and
+  are dropped after shutdown. Drops at the 1024 caps are reported via
+  `last_error`.
+- **Lifecycle:** there are no suspend/resume events. `PlatformEvent`
+  has no `Suspended`/`Resumed` variants, the winit backend does not
+  forward them, and `zelo-web` has no `visibilitychange` listener, so
+  apps cannot pause work on OS suspend (timers keep their deadlines;
+  `FocusChanged(false)` is only a window-focus hint). The Phase 7
+  reference app is verified headlessly (journeys + PNGs) and its
+  macOS launch/first render **PASS** (2026-12-11, screenshot
+  reviewed — see `docs/PLATFORMS.md`); its Windows/Linux native runs
+  and any browser run of it are **NOT VERIFIED** (no such host here —
+  see `docs/APP_LIFECYCLE.md` for the exact missing seams).
 - **Reduced motion** has no OS query (winit exposes none on desktop);
   `Cx::set_reduced_motion` is the documented switch. The initial OS
   theme, by contrast, is delivered once at startup (T34c).
@@ -114,7 +186,55 @@ updated in the same change.
   simultaneous touches are ignored. Back/Forward mouse buttons, multi-char
   `Character` keys beyond the first char, and the fixed 24px wheel line are
   documented platform-surface limits.
-- **Performance claims:** README perf numbers are measured locally on an
-  Apple M4; release perf budgets now run in CI on one macOS runner, but
-  "0% idle CPU" describes the sleep-until-deadline event loop design, not a
-  guarantee on every platform.
+- **Web input surface (remaining gaps):** `KeyUp` chords from the web
+  bridge carry no modifiers (the keydown path sets ctrl/meta/shift/alt;
+  keyup does not — found in Phase 3, outside its enumerated scope).
+  Right-click raises `ContextMenu` only on the keyed interactive target
+  under the pointer, matching native. During a pointer-captured drag
+  the browser suppresses `pointerleave` until release, so hover clears
+  on the outside `pointerup` rather than at the canvas boundary.
+  The semantic mirror forwards only Click (press/release at the
+  node's centre) and Focus (tabbing the runtime ring to the node);
+  Increment/Decrement/Expand/Collapse/SetTextSelection are not
+  forwarded on web, DOM focus stays on the canvas (the focused
+  mirror node is marked with `data-zelo-focused` instead), and
+  there are no full ARIA widget patterns (roving tabindex,
+  composite keyboard handling) yet.
+  Browser-verified behaviour is whatever `docs/WEB_CHECKLIST.md`'s run
+  record says — nothing more.
+- **Performance claims:** README perf numbers are medians of five
+  `cargo run --release -p zelo-cli -- bench --json` runs on an Apple M4
+  (2026-12-11), with scaling rows from
+  `cargo test --release -p zelo --test perf_scale -- --nocapture`
+  (see `docs/PERFORMANCE.md` for method, the rebuild decision, and the
+  pre-Phase-6 curve); release perf budgets (idle 5 µs, catalog hover
+  100 µs, 4k rebuild 12 ms, 10k rebuild-path hover 16.6 ms, 100k scroll
+  5 ms, declarative scaling 1/2/3 ms; `perf_budgets`, `perf_scaling`,
+  `perf_scale` and `scale_large_scenes`) run in CI on one macOS runner,
+  but "0% idle CPU" describes the sleep-until-deadline event loop
+  design, not a guarantee on every platform. Idle uses the median of
+  100 frames because parallel full-suite load spikes the mean.
+- **Allocations/RSS (measured, Phase 6):** idle frames allocate 0;
+  declarative hover ~97 allocs/21.8 KB per frame at 10k rows; rebuild
+  frames ~19.5k allocs/37.8 MB at 10k (freed the same frame) — the
+  rebuild path is not zero-allocation. One residual: `merged_into`
+  on >64 rects allocates a temporary grid scratch per call (the
+  runtime coalesces first, so this is the renderer's defensive
+  path; `coalesce` reuses retained scratch). RSS is flat over 60 s
+  headless (counter-shaped 15.4 MiB, notes-shaped list 25.0 MiB,
+  10k-row grid 82-84 MiB; no window/presenter included). Method and
+  cache inventory: `docs/PERFORMANCE.md`.
+- **Gradient stops over the cap:** directly constructed gradients
+  with more than 32 stops are resampled uniformly to 32 at paint
+  emission, preserving first and last colours exactly (V6-27);
+  builder `with_stop` still ignores additions beyond 32.
+- **Icon-mask cache bound:** count-bounded (64 entries, clear-all on
+  exceed), not byte-bounded — aggregate bytes are 64 × one icon's
+  mask at paint size; image/path stores bound per-item size, with
+  item count owned by the app's explicit uploads/releases.
+- **Sweep viewport:** `zelo_harness::sweep`/`sweep_items` resize the agent
+  to each `ViewportSpec` (size and scale) before settling, so a factory
+  that ignores the spec cannot pass a viewport it never rendered.
+- **Harness scale:** `Agent::try_new`/`Agent::resize` clamp device-pixel
+  ratios below 1.0 to 1.0 (the renderer requires scale ≥ 1.0);
+  non-finite or non-positive scales are rejected.

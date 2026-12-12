@@ -20,8 +20,8 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-harness` | Virtual-clock `HeadlessSession`, scripted `Agent`, geometry/contrast invariants, semantic JSON, PNG export. |
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 30+ widget suite. |
 | `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
-| `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, and `zelo bench`. |
-| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. Accessibility on web is canvas labelling only — there is no DOM/AccessKit mirror yet. |
+| `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, `zelo bench`, `zelo manifest` (machine-readable component/contract manifest, see [docs/MANIFEST.md](docs/MANIFEST.md)), and `zelo inspect` (read-only tree/layout/paint/focus/a11y/theme/frame/cache dumps). |
+| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, context menu, pointer-leave/focus-loss clearing, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. **Experimental:** compile-checked and pure-logic tested; browser checklist steps 1–9, 3b (palette chord) and 12 are run and passing in Chromium (2026-12-11 — see [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md)), while step 10 (DPR 1.5/2.0 emulation) and step 11 (host-app unmount teardown) are not verified; the demo bundle is budget-gated in `scripts/build_web.sh` (≤1.5 MiB gz). Accessibility on web is a hidden semantic mirror (`#zelo-a11y`, synced from the arena per frame; Click/Focus forwarded by synthesised pointer/tab paths) with the pure mapping host-tested and its browser steps not yet verified — see [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) and [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md). |
 | `zelo-gpu` | Opt-in `wgpu` backend (feature `gpu`): WGSL SDF paint shaders with CPU-rasterized mask textures for text/paths/icons, mirrored readback, surface presenter, and `zelo::run_gpu` CPU fallback. |
 
 `Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering
@@ -53,10 +53,29 @@ public interface.
   and `libxdo-dev`.
 - **macOS / Windows:** no system packages.
 
+### Platform support
+
+- **macOS:** developed and tested locally (build, headless suite,
+  reference journeys, native launch/first render — evidence matrix in
+  [docs/PLATFORMS.md](docs/PLATFORMS.md)).
+- **Windows 11 / Linux (X11 and Wayland):** builds and headless-tests
+  in CI; native window behavior not verified here. No Windows/Linux
+  desktop was available to drive it, so no native claim is made —
+  see the matrix. The native menu bar attaches on macOS only
+  (decision: the Windows `muda` attach needs a denied `unsafe` call).
+
 ## Features
 
 `zelo` builds the framework alone by default; the component catalog and the headless bridge
-are opt-in, so a consumer never links demo or verification code:
+are opt-in, so a consumer never links demo or verification code. The crate is not
+published yet (explicit Phase 10 decision: **not published for 1.0** — see
+[docs/PUBLISH.md](docs/PUBLISH.md) for metadata and dry-run evidence), so depend on a local checkout:
+
+```toml
+zelo = { path = "../zelo/crates/zelo", features = ["catalog", "harness"] }
+```
+
+When published, the equivalent version form will be:
 
 ```toml
 zelo = { version = "0.10.0", features = ["catalog", "harness"] }
@@ -173,15 +192,16 @@ catalog style from those tokens instead of ad-hoc literals.
 
 ## Measured performance
 
-Measured on this machine (Apple silicon, `--release`) with
-`cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR:
+Measured on this machine (Apple silicon M4, `--release`, 2026-12-11) with
+`cargo run --release -p zelo-cli -- bench --json`, catalog at 1280×800 logical, 2.0 DPR
+(five runs; medians below, cold range across the five runs):
 
 | Frame | Result |
 |---|---|
-| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 109 ms |
-| Hover frame | 0.06 ms, 0.25% of the viewport dirtied |
-| 100k-row virtual list scroll frame | 1.0 ms, 41 mounted nodes |
-| Idle frame | 0.4 µs, 0 dirty regions, 0 paint commands |
+| Cold catalog frame (construction + mount + layout + glyph atlas + paint at 2.0 DPR) | 7.30 ms median (range 7.22–9.03 ms) |
+| Hover frame | 0.022 ms, 0.26% of the viewport dirtied |
+| 100k-row virtual list scroll frame | 0.85 ms median, 41 mounted nodes |
+| Idle frame | 0.82 µs median, 0 dirty regions, 0 paint commands |
 
 The hover row is the catalog's Button page (~30 nodes). Hover, press, and
 focus transitions are *repaints, not rebuilds*, for every control the
@@ -192,17 +212,25 @@ the nodes whose state changed — no `view()`, no reconcile, and layout
 is skipped when nothing geometric changed. The fast path is per
 control: a control whose state the view *did* read via
 `Cx::state_of`/`hovered_*`/`focused_*` still rebuilds on its own
-transitions, and nothing else pays for it. Measured full hover frames (`--release`, 1.0 DPR,
-same machine, a column of N buttons):
+transitions, and nothing else pays for it. Measured hover frames
+(headless, `--release`, 1.0 DPR grid, 400×800, same machine and date;
+rows are medians of five runs of
+`cargo test --release -p zelo --test perf_scale -- --nocapture`, each a
+median of 15 alternating hover frames; `zelo bench` prints the 1k/10k
+rows of the same grid):
 
-| Nodes | Declarative styles (no rebuild) | View reads hover state (rebuild) |
+| Rows | Declarative styles (no rebuild) | View reads hover state (rebuild) |
 |---|---|---|
-| 100 | 0.03 ms | 0.07 ms |
-| 1,000 | 0.08 ms | 0.42 ms |
-| 4,000 | 0.25 ms | 1.6 ms |
-| 10,000 | 0.6 ms | 6.0 ms |
+| 1,000 | 0.098 ms | 0.50 ms |
+| 2,000 | 0.180 ms | 0.96 ms |
+| 5,000 | 0.430 ms | 3.63 ms |
+| 10,000 | 0.921 ms | 6.74 ms |
+| 20,000 | 1.928 ms | 12.06 ms |
 
-The remaining growth on the declarative path is the tree walk and hit-test.
+The rebuild path is linear in tree size (Phase 6 removed a quadratic
+child-order validation pass; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+for the curve, the options considered, and the budgets). The remaining
+growth on the declarative path is the tree walk and hit-test.
 
 These measure the headless surface path (render, not window presentation):
 the earlier cold/scroll rows were measured at 1.0 paint scale with mount
@@ -223,11 +251,20 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
   swapchain on the live `run_gpu` path (one shared device, GPU-side blit, RGBA/BGRA
   negotiated); its headless/offscreen mode still mirrors via readback for
   `surface()`/parity, and text/path/icon commands still rasterize on the CPU into
-  cached masks.
-- Per-frame allocation counts are **not** measured: a counting global allocator needs
-  `unsafe impl GlobalAlloc`, which this workspace denies. The steady state is asserted
-  instead (reused nodes, 0 dirty regions, 0 paint commands on an idle frame).
-- The glyph atlas and clip stacks are bounded, but the crate is not `no_std` and the CPU
+  cached masks. Measured scope and lifecycle (Phase 8): gradients, shadows, and
+  large-window full repaints are faster on Metal; text-heavy and incremental
+  frames stay faster on CPU — table, parity matrix (all 32 pages × DPR × theme),
+  Suboptimal ordering, and one-rebuild device-loss recovery in
+  [docs/GPU.md](docs/GPU.md); a real forced windowed device loss is NOT VERIFIED.
+- Per-frame allocation counts (measured Phase 6 with a counting allocator in a
+  scratch crate outside the workspace, which the `unsafe` deny requires): idle
+  frames allocate 0; a declarative hover frame allocates ~97 small blocks
+  (21.8 KB at 10k rows); a rebuild frame allocates ~2 blocks and ~3.8 KB per
+  node (freed the same frame). "Zero-alloc" therefore holds for idle frames
+  only — see [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- Renderer caches are byte/entry-bounded (glyph atlas 64 MiB, shaping cache
+  8 MiB of keys, path masks 64 MiB, GPU textures 64 MiB — full inventory in
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md)); the crate is not `no_std` and the CPU
   renderer allocates its framebuffer per window (`width × height × dpr² × 4` bytes).
 - `deny.toml` is enforced in CI with `cargo deny` (advisories, bans,
   licenses, and sources) as well as locally; a weekly `cargo audit` sweep
@@ -244,7 +281,13 @@ fonts and no colour emoji: such text is missing there by design, for
 deterministic rendering (see T35d in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
 
 See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the platform support
-matrix and honest capability limits (fonts, IME, GPU recovery, web).
+matrix and honest capability limits (fonts, IME, GPU recovery, web),
+and [docs/1.0-READINESS.md](docs/1.0-READINESS.md) for the frozen
+surface, structured error codes ([docs/ERRORS.md](docs/ERRORS.md)),
+component manifest ([docs/MANIFEST.md](docs/MANIFEST.md)), and the
+cells that remain NOT VERIFIED (human AT, native IME, real device
+loss, native Windows/Linux). The zero-source agent build-off
+passed — see [docs/BUILD-OFF.md](docs/BUILD-OFF.md).
 
 ## License
 

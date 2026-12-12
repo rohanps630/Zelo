@@ -2,14 +2,16 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
-use zelo::kit::{El, Theme, VirtualList, col, text};
 use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, check_invariants};
+
+mod bench;
+mod inspect;
+mod manifest;
 
 #[derive(Debug, Parser)]
 #[command(name = "zelo", version, about = "Zelo native Rust UI CLI")]
@@ -31,6 +33,21 @@ enum Command {
     },
     /// Print workspace, toolchain, and pipeline diagnostics.
     Doctor,
+    /// Emit the machine-readable component/contract manifest as JSON
+    /// (schema v1; see docs/MANIFEST.md).
+    Manifest,
+    /// Read-only JSON inspection of one settled catalog page (or the
+    /// manifest/theme topics, which need no page).
+    Inspect {
+        /// What to dump.
+        topic: inspect::Topic,
+        /// Catalog page title to inspect (default: Overview).
+        #[arg(long)]
+        page: Option<String>,
+        /// Device-pixel ratio to mount at.
+        #[arg(long, default_value_t = 2.0)]
+        dpr: f32,
+    },
     /// Measure the catalog's cold, hover, scroll, and idle frame budgets.
     Bench {
         /// Device-pixel ratio to measure at.
@@ -47,187 +64,6 @@ const CATALOG_VIEWPORT: Size = Size::new(1280.0, 800.0);
 /// Rows in the benchmarked virtualized list.
 const BENCH_ROWS: usize = 100_000;
 const BENCH_ROW_HEIGHT: f32 = 24.0;
-
-/// A 100,000-row virtualized list: the hardest scroll case in the docs.
-struct ListBench {
-    list: zelo_kit::VirtualList,
-}
-
-impl App for ListBench {
-    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
-        let theme = Theme::dark();
-        self.list.set_viewport_height(CATALOG_VIEWPORT.height);
-        let list = &self.list;
-        let range = list.visible_range();
-        let lead = list.lead_offset();
-        let trailing = list.trailing_height();
-        let rows: Vec<El> = range
-            .map(|index| {
-                text(format!("Row {index}"))
-                    .font_size(13.0)
-                    .fg(theme.text)
-                    .px(12.0, 6.0)
-                    .h(BENCH_ROW_HEIGHT)
-            })
-            .collect();
-        col()
-            .w(CATALOG_VIEWPORT.width)
-            .h(CATALOG_VIEWPORT.height)
-            .p(0.0)
-            .gap(0.0)
-            .bg(theme.bg)
-            .overflow(zelo_core::Overflow::Hidden)
-            .child(
-                col()
-                    .p(0.0)
-                    .gap(0.0)
-                    .scroll_offset(lead)
-                    .children(rows)
-                    .child(col().p(0.0).gap(0.0).h(trailing)),
-            )
-    }
-
-    fn on_event(&mut self, event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        if let AppEvent::Scroll { delta_y, .. } = event {
-            let before = self.list.offset();
-            self.list.wheel(delta_y / BENCH_ROW_HEIGHT);
-            if self.list.offset() != before {
-                return Update::Rebuild;
-            }
-        }
-        Update::None
-    }
-}
-
-/// Fraction of the viewport the last frame repainted, in `0.0..=1.0`.
-fn dirty_fraction<A: App>(runtime: &Runtime<A>) -> f32 {
-    let viewport = runtime.viewport();
-    let area = viewport.width * viewport.height;
-    if area <= 0.0 {
-        return 1.0;
-    }
-    let dirtied: f32 = runtime
-        .last_dirty()
-        .as_slice()
-        .iter()
-        .map(|rect| rect.width * rect.height)
-        .sum();
-    (dirtied / area).clamp(0.0, 1.0)
-}
-
-fn millis(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1.0e3
-}
-
-/// Measures the four headline frames and prints a reproducible report.
-fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let dpr = dpr.max(1.0);
-    // Cold frame: construction (init + mount) plus the first frame at the
-    // real DPR, measured end to end through the harness Agent.
-    let start = Instant::now();
-    let mut cold_agent = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
-    let _ = cold_agent.frame();
-    let cold = start.elapsed();
-
-    // Hover frame: leave and re-enter the same control, so only it repaints.
-    let mut agent = Agent::new(
-        Runtime::new(Catalog::with_page(PageId::Button, true), CATALOG_VIEWPORT),
-        dpr,
-    );
-    agent.wait_until_quiescent(8)?;
-    let primary = agent
-        .label_center("Primary")
-        .ok_or("the catalog's Button page has a Primary button")?;
-    for _ in 0..3 {
-        agent.target_mut().pointer_move(primary);
-        let _ = agent.frame();
-        agent
-            .target_mut()
-            .pointer_move(zelo_core::Point::new(4.0, 4.0));
-        let _ = agent.frame();
-    }
-    let samples = 30u32;
-    let start = Instant::now();
-    for _ in 0..samples {
-        agent.target_mut().pointer_move(primary);
-        let _ = agent.frame();
-        agent
-            .target_mut()
-            .pointer_move(zelo_core::Point::new(4.0, 4.0));
-        let _ = agent.frame();
-    }
-    let hover = start.elapsed() / (samples * 2);
-    let hover_dirty = dirty_fraction(agent.target());
-
-    // 100k-row list: 50 wheel scrolls at the real DPR, mean frame time.
-    let mut list = Agent::new(
-        Runtime::new(
-            ListBench {
-                list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
-            },
-            CATALOG_VIEWPORT,
-        ),
-        dpr,
-    );
-    let _ = list.frame();
-    let scrolls = 50u32;
-    let mut scroll = Duration::ZERO;
-    for _ in 0..scrolls {
-        HarnessTarget::scroll(list.target_mut(), 0.0, BENCH_ROW_HEIGHT * 3.0);
-        let start = Instant::now();
-        let _ = list.frame();
-        scroll += start.elapsed();
-    }
-    let virtual_list_scroll = scroll / scrolls;
-    let list_nodes = list.target().arena().len();
-
-    // Idle frame: a settled catalog repaints nothing.
-    let mut idle = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
-    idle.wait_until_quiescent(8)?;
-    let idles = 100u32;
-    let start = Instant::now();
-    for _ in 0..idles {
-        assert!(!idle.frame(), "an idle frame repaints nothing");
-    }
-    let idle_frame = start.elapsed() / idles;
-
-    let report = serde_json::json!({
-        "status": "ok",
-        "dpr": dpr,
-        "viewport": {"width": CATALOG_VIEWPORT.width, "height": CATALOG_VIEWPORT.height},
-        "catalog_cold_frame_ms": millis(cold),
-        "catalog_hover_frame_ms": millis(hover),
-        "catalog_hover_dirty_percent": f64::from(hover_dirty) * 100.0,
-        "virtual_list_100k_scroll_ms": millis(virtual_list_scroll),
-        "virtual_list_100k_nodes": list_nodes,
-        "idle_frame_us": idle_frame.as_secs_f64() * 1.0e6,
-    });
-
-    if json {
-        println!("{report}");
-        return Ok(());
-    }
-    println!(
-        "zelo bench ({} dpr, {}x{} logical)",
-        dpr, CATALOG_VIEWPORT.width, CATALOG_VIEWPORT.height
-    );
-    println!("  catalog cold frame      {:8.3} ms", millis(cold));
-    println!(
-        "  catalog hover frame     {:8.3} ms  ({:.2}% dirty)",
-        millis(hover),
-        f64::from(hover_dirty) * 100.0
-    );
-    println!(
-        "  virtual list 100k scroll{:8.3} ms  ({} mounted nodes)",
-        millis(virtual_list_scroll),
-        list_nodes
-    );
-    println!(
-        "  idle frame              {:8.3} us  (0 dirty regions)",
-        idle_frame.as_secs_f64() * 1.0e6
-    );
-    Ok(())
-}
 
 /// Window widths the responsive sweep covers, from a phone to a desktop.
 const WIDTHS: [f32; 3] = [320.0, 800.0, 1280.0];
@@ -375,8 +211,8 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
     }
 }
 
-/// Workspace crates, as compiled into this CLI's dependency graph.
-const DOCTOR_CRATES: [&str; 10] = [
+/// Crates linked into this CLI's dependency graph (only these).
+const DOCTOR_CRATES: [&str; 8] = [
     "zelo-core",
     "zelo-paint",
     "zelo-cpu",
@@ -385,8 +221,6 @@ const DOCTOR_CRATES: [&str; 10] = [
     "zelo-kit",
     "zelo",
     "zelo-cli",
-    "zelo-gpu",
-    "zelo-web",
 ];
 
 /// Diagnostics snapshot: facts derived from the live probe, never
@@ -441,8 +275,8 @@ fn run_doctor() -> DoctorReport {
     };
     println!("zelo-cli {} ({pipeline})", report.version);
     println!("  crates: {}", report.crates.join(" "));
-    println!("  layout: taffy 0.16 (flexbox + grid)  text: parley 0.9 / skrifa 0.49 / zeno 0.3");
-    println!("  accessibility: accesskit 0.25  clipboard: arboard  dialogs: rfd");
+    println!("  layout: taffy (flexbox + grid)  text: parley / skrifa / zeno");
+    println!("  accessibility: accesskit  clipboard: arboard  dialogs: rfd");
     println!("  sweep: zelo::catalog::Catalog at {WIDTHS:?} px x 1.0/1.5/2.0 dpr x dark+light");
     println!("  gpu: optional facade feature (probe with zelo::gpu::GpuRenderer::probe_adapter)");
     println!(
@@ -472,6 +306,22 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Inspect { topic, page, dpr } => {
+            match inspect::run_inspect(topic, page.as_deref(), dpr) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("zelo inspect failed: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Manifest => match manifest::run_manifest() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("zelo manifest failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Doctor => {
             let report = run_doctor();
             if doctor_exit_ok(&report) {
@@ -480,7 +330,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        Command::Bench { dpr, json } => match run_bench(dpr, json) {
+        Command::Bench { dpr, json } => match bench::run_bench(dpr, json) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zelo bench failed: {err}");
@@ -506,6 +356,31 @@ mod tests {
             access_numeric: 0,
             access_expanded: 0,
             access_disabled: 0,
+        }
+    }
+
+    #[test]
+    fn doctor_lists_only_linked_crates() {
+        for unlinked in ["zelo-gpu", "zelo-web"] {
+            assert!(
+                !DOCTOR_CRATES.contains(&unlinked),
+                "{unlinked} is not linked into the CLI and must not be listed"
+            );
+        }
+        for linked in [
+            "zelo-core",
+            "zelo-paint",
+            "zelo-cpu",
+            "zelo-platform",
+            "zelo-harness",
+            "zelo-kit",
+            "zelo",
+            "zelo-cli",
+        ] {
+            assert!(
+                DOCTOR_CRATES.contains(&linked),
+                "{linked} is linked into the CLI and must be listed"
+            );
         }
     }
 

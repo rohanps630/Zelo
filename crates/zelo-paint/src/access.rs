@@ -88,12 +88,13 @@ pub fn build_tree_update(
         // Name: the node's own label, or (for unlabeled controls wrapping
         // text children) a synthesis of descendant text, so a screen reader
         // never announces an empty name for a visible control.
-        if let Some(ref label) = node.label {
-            access.set_label(label.clone());
-        } else if node.role.is_control()
-            && let Some(synthesised) = descendant_text(arena, id)
-        {
-            access.set_label(synthesised);
+        let accessible_name = match &node.label {
+            Some(label) => Some(label.clone()),
+            None if node.role.is_control() => descendant_text(arena, id),
+            None => None,
+        };
+        if let Some(ref name) = accessible_name {
+            access.set_label(name.clone());
         }
         // Value: only input-like roles carry a *value*; for buttons and
         // labels the same string is already the name, and announcing it
@@ -124,10 +125,26 @@ pub fn build_tree_update(
         }
         access.set_bounds(access_bounds(node.bounds, scale_factor));
 
-        let children: Vec<AccessNodeId> = node
+        // One name per labelled control (V6-22): a `Text` child whose
+        // text/label equals its parent control's accessible name is
+        // not exposed at all — the arena keeps the node (it paints),
+        // but assistive technology announced it twice ("Agree,
+        // checkbox, Agree"). The same rule covers an unlabeled
+        // control whose synthesised name came from that child.
+        let dup_name = node
+            .role
+            .is_control()
+            .then_some(accessible_name.as_deref())
+            .flatten();
+        let effective: Vec<NodeId> = node
             .children
             .iter()
-            .filter(|child| arena.get(**child).is_some_and(|child| child.visible))
+            .copied()
+            .filter(|child| arena.get(*child).is_some_and(|child| child.visible))
+            .filter(|child| !is_duplicate_name_child(arena, *child, dup_name))
+            .collect();
+        let children: Vec<AccessNodeId> = effective
+            .iter()
             .map(|child| access_node_id(*child))
             .collect();
         if !children.is_empty() {
@@ -207,7 +224,7 @@ pub fn build_tree_update(
         }
 
         nodes.push((access_node_id(id), access));
-        for &child in node.children.iter().rev() {
+        for &child in effective.iter().rev() {
             stack.push(child);
         }
     }
@@ -222,6 +239,19 @@ pub fn build_tree_update(
         tree_id: TreeId::ROOT,
         focus: access_node_id(focus.unwrap_or(root)),
     }
+}
+
+/// True when `child` is a `Text` node repeating its parent control's
+/// accessible name (the labelled checkbox/radio row shape: the row
+/// carries the label, a text child paints the same words).
+fn is_duplicate_name_child(arena: &Arena, child: NodeId, parent_name: Option<&str>) -> bool {
+    let Some(name) = parent_name else {
+        return false;
+    };
+    arena.get(child).is_some_and(|child| {
+        child.role == SemanticRole::Text
+            && (child.text.as_deref() == Some(name) || child.label.as_deref() == Some(name))
+    })
 }
 
 /// Converts a byte offset in `text` to a character index, flooring a

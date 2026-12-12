@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use zelo_core::{
     Arena, NodeId, NodeKey, Point, PointerButton, SemanticRole, hit_interactive_key, hit_test,
+    set_focus,
 };
 use zelo_platform::CursorIcon;
 
@@ -244,6 +245,30 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let old_pressed = old_pressed_target.as_ref().map(|target| target.node);
         let old_focused = self.arena.focused();
         let changed = self.sync_interaction(&event);
+        // A primary press focuses the pressed control (ARCHITECTURE
+        // interaction model §2, Phase 7a gap G9): before this, apps had
+        // to reimplement click-focus per control (the catalog did).
+        // Secondary presses never steal focus, disabled/invisible
+        // controls are unreachable via hit_interactive_key, and a press
+        // on empty space leaves focus where it is (apps may clear it).
+        if let AppEvent::PointerDown {
+            button: PointerButton::Primary,
+            position,
+        } = &event
+            && let Some(target) = Target::at(&self.arena, *position)
+            && self
+                .arena
+                .get(target.node)
+                .is_some_and(|node| node.visible && node.focusable && !node.disabled)
+            && self.arena.focused() != Some(target.node)
+        {
+            let previous = self.arena.focused();
+            let _ = set_focus(&mut self.arena, Some(target.node));
+            if let Some(previous) = previous {
+                let _ = self.arena.mark_dirty(previous, DirtyFlags::PAINT);
+            }
+            let _ = self.arena.mark_dirty(target.node, DirtyFlags::PAINT);
+        }
         let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
         if let Some((pressed_key, position)) = release_target
             && let Some((key, node)) = hit_interactive_key(&self.arena, position)

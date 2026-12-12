@@ -14,8 +14,16 @@ fn doctor_exits_zero_on_healthy_probe() -> Result<(), Box<dyn std::error::Error>
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("widget probe: ok"), "stdout: {stdout}");
-    assert!(stdout.contains("zelo-gpu"), "crate list includes zelo-gpu");
-    assert!(stdout.contains("zelo-web"), "crate list includes zelo-web");
+    // Only crates linked into the CLI are listed (V6-26); the optional
+    // gpu/web backends are not CLI dependencies.
+    assert!(
+        !stdout.contains("zelo-gpu"),
+        "crate list excludes zelo-gpu: {stdout}"
+    );
+    assert!(
+        !stdout.contains("zelo-web"),
+        "crate list excludes zelo-web: {stdout}"
+    );
     Ok(())
 }
 

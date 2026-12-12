@@ -4734,6 +4734,7 @@ version = "0.10.0"
 dependencies = [
  "accesskit",
  "bumpalo",
+ "rustc-hash 2.1.4",
  "serde",
  "zelo-core",
 ]

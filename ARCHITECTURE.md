@@ -27,7 +27,13 @@ around three goals:
   IME anchor area, clipboard, dialogs, and `accesskit_winit` live here only). The
   `softbuffer` presenter sits behind a narrow `Presenter` trait; the native menu
   bar (`muda`) is an opt-in `menu-bar` feature driven by a declarative
-  `MenuBarSpec` on `WindowOptions`.
+  `MenuBarSpec` on `WindowOptions`, and attaches on macOS only (Windows/Linux:
+  built, not attached — the Windows attach would need a denied `unsafe` call;
+  decision in `docs/PLATFORMS.md`). Resize/DPI mapping is pure and
+  headless-pinned (`winit_backend/geometry.rs`): a pure scale-factor change
+  preserves the logical size (tracked by the backend, since `inner_size()`
+  is still the old physical size during that callback on
+  Windows/X11/Wayland) and replaces the scale outright.
 - `zelo-harness` — deterministic virtual-clock runner, `wait_until_quiescent()`, the
   scripted `Agent`, the JSON geometry-invariant checker (`ZeroSizedVisible`,
   `OffscreenFocus`, `OverlappingInteractiveTargets`, `ClippedByParent`, `LowContrast`),
@@ -50,6 +56,10 @@ around three goals:
   CPU-rasterized cached masks for text/paths/icons, image textures, a
   mirrored CPU readback surface behind the `RenderBackend` seam, a
   `WgpuPresenter` surface presenter, and `zelo::run_gpu` with CPU fallback.
+  Lifecycle (Phase 8, `docs/GPU.md`): suboptimal surfaces present the
+  acquired frame before reconfiguring; device loss gets one
+  rebuild+retry (`LossRecovery`), then a latched CPU fallback (renderer)
+  or a clear present error (presenter) — never automatic switching.
 - `zelo-cli` — `zelo check` (every catalog page at 320/800/1280 px × both themes ×
   1.0/1.5/2.0 DPR, plus 320px overlay probes, with optional PNG export), `zelo doctor`,
   and `zelo bench`.
@@ -83,9 +93,12 @@ around three goals:
    pixel buffers and presenter scratch are pooled, gradient stops sort inside the
    arena, and an idle frame emits 0 dirty regions and 0 commands (the emit walk
    itself is skipped). View-building and reconciliation still allocate (hash maps,
-   label strings) — "zero-alloc" is claimed only for the paint/present path.
-   Per-frame *allocation counts* are not claimed: a counting allocator needs
-   `unsafe impl`.
+   label strings). Measured per-frame allocation counts (Phase 6, counting
+   allocator in a scratch crate outside the workspace — the workspace denies
+   `unsafe`; see `docs/PERFORMANCE.md`): idle frames allocate 0; a declarative
+   hover frame allocates ~97 small blocks (21.8 KB at 10k rows); a rebuild frame
+   allocates ~2 blocks and ~3.8 KB per node (19.5k allocs / 37.8 MB at 10k,
+   freed the same frame). "Zero-alloc" therefore holds for idle frames only.
 6. **Paint-only pixel snapping:** layout computes in logical `f32`; only `zelo-paint` snaps
    stationary edges to physical pixels (`round(x * dpr) / dpr`).
 7. **Single semantic source of truth:** hit-testing, keyboard focus, `AccessKit`, and
@@ -93,3 +106,29 @@ around three goals:
 8. **Zero forks:** dependencies are ordinary `crates.io` releases, never `[patch.crates-io]`.
    Where two versions of one crate resolve (`skrifa` 0.42 for `parley`'s shaping and 0.49 for
    this rasterizer's outline API), the split is upstream and `deny.toml` records it.
+
+## Stabilization surface (Phase 10)
+
+The public surface is frozen for 1.0 and machine-checkable:
+
+- **Manifest:** `docs/component-manifest.json` is generated from
+  `PageId::ALL` + the curated family table in
+  `zelo::catalog::manifest`, emitted by `zelo manifest`, and
+  byte-pinned by the drift test (`docs/MANIFEST.md`).
+- **Error codes:** `ZELO-001`…`013` (`zelo::app::ErrorCode`,
+  `docs/ERRORS.md`) classify the common mistakes without changing
+  existing error types or messages.
+- **Doc ratchet:** `scripts/check_docs_ratchet.py` baselines the
+  `missing_docs` counts for core/paint/kit/facade and fails CI on
+  growth; the prelude export list is pinned at 205 names.
+- **Decisions:** `docs/adr/` indexes the accepted ADRs (CPU-first,
+  keyed identity, paint IR, LOC ratchet, catalog home) over the
+  long-form phase docs.
+- **Publish:** metadata is workspace-inherited; the recorded
+  decision is **not published for 1.0** (`docs/PUBLISH.md`), with
+  dry-run evidence per crate.
+- **Readiness:** `docs/1.0-READINESS.md` keeps every unverified
+  cell (human AT, native IME, real device loss, native
+  Windows/Linux) explicitly NOT VERIFIED; the agent build-off
+  **PASSED** (2026-12-12, fresh agent, zero source reads, app
+  compiled + headless journey passed — `docs/BUILD-OFF.md`).

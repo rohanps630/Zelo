@@ -387,7 +387,13 @@ pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
         let Some(node) = arena.get(id) else {
             continue;
         };
-        if node.visible && node.role == SemanticRole::Dialog {
+        // An invisible subtree owns no scope: do not descend into it, so a
+        // dialog under a hidden wrapper cannot trap Tab (matching
+        // `collect_tab_stops` and the AccessKit tree).
+        if !node.visible {
+            continue;
+        }
+        if node.role == SemanticRole::Dialog {
             dialog = Some(id);
         }
         for &child in node.children.iter().rev() {
@@ -397,8 +403,10 @@ pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
     dialog.or(Some(root))
 }
 
-/// Topmost dismissible scope (Dialog/Menu in paint preorder) for
-/// Escape dismissal (T28): the last visible such node, if any.
+/// Topmost dismissible scope (Dialog/Menu/Popover in paint preorder)
+/// for Escape dismissal (T28): the last visible such node, if any.
+/// A popover is dismissible here but never becomes a Tab-trapping
+/// `focus_scope`, so Escape closes it while Tab still leaves it.
 #[must_use]
 pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> {
     let root = arena.root()?;
@@ -408,7 +416,16 @@ pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> 
         let Some(node) = arena.get(id) else {
             continue;
         };
-        if node.visible && matches!(node.role, SemanticRole::Dialog | SemanticRole::Menu) {
+        // As in `focus_scope`: never descend into an invisible subtree, so
+        // a hidden dialog/menu cannot swallow Escape meant for a visible
+        // scope.
+        if !node.visible {
+            continue;
+        }
+        if matches!(
+            node.role,
+            SemanticRole::Dialog | SemanticRole::Menu | SemanticRole::Popover
+        ) {
             found = Some((id, node.key));
         }
         for &child in node.children.iter().rev() {
