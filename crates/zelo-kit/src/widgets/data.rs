@@ -4,14 +4,17 @@ use zelo_core::{
     AlignItems, FlexDirection, FontWeight, Overflow, Point, Rect, SemanticRole, TextAlign,
 };
 
-use crate::{El, InteractionState, ScrollState, Theme, divider, scroll_view_stateful};
+use super::containers::scroll_view_stateful_padded;
+use crate::{El, InteractionState, ScrollState, Theme, divider};
 
-/// Thickness of a draggable split-pane divider handle in logical pixels.
-pub(super) const HANDLE_THICKNESS: f32 = 6.0;
-/// Height of a table header row.
-pub(super) const TABLE_HEADER_HEIGHT: f32 = 32.0;
-/// Height of a table body row.
-pub(super) const TABLE_ROW_HEIGHT: f32 = 28.0;
+/// Hit thickness of a draggable split-pane handle in logical pixels
+/// (Phase 4, C4): the painted divider is a 1px hairline
+/// (`theme.border_hairline`) centred in this strip; the strip is the
+/// slider's hit and focus target, so dragging and keyboard stepping
+/// keep a generous target while the visual stays a hairline.
+pub(super) const HANDLE_HIT_THICKNESS: f32 = 12.0;
+// Table heights come from the shared metric scale (Phase 4, H11):
+// `theme.header_h` for the header row, `theme.row_h` for body rows.
 
 /// Split axis of a [`split_pane`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -126,14 +129,18 @@ pub fn split_pane(
 ) -> El {
     let ratio = state.ratio();
     let active = state.is_dragging() || handle_state.is_pressed();
-    let handle_color = if active {
+    // Phase 4 (C4): the visible divider is a 1px hairline in a strong
+    // tone (the old `border` tone vanished at 1px); hover/focus/drag
+    // deepen it. Focus also draws the inset ring on the hit strip —
+    // an outer ring would be painted over by the following pane.
+    let line_color = if active {
         theme.accent
     } else if handle_state.is_focused() {
         theme.focus_ring
     } else if handle_state.is_hovered() {
-        theme.border_strong
+        theme.text_secondary
     } else {
-        theme.border
+        theme.border_strong
     };
 
     let pane_a = crate::col()
@@ -151,24 +158,46 @@ pub fn split_pane(
         .overflow(Overflow::Hidden)
         .child(second);
 
-    let handle = match orientation {
+    let line = match orientation {
+        SplitOrientation::Horizontal => El::new()
+            .w(theme.border_hairline)
+            .flex_grow(1.0)
+            .flex_basis(0.0)
+            .min_h(0.0)
+            .bg(line_color)
+            .pointer_events(false),
+        SplitOrientation::Vertical => El::new()
+            .h(theme.border_hairline)
+            .flex_grow(1.0)
+            .flex_basis(0.0)
+            .min_w(0.0)
+            .bg(line_color)
+            .pointer_events(false),
+    };
+    let mut handle = match orientation {
         SplitOrientation::Horizontal => El::new()
             .role(SemanticRole::Slider)
             .focusable(true)
             .label(label)
             .numeric(f64::from(ratio), 0.0, 1.0)
-            .w(HANDLE_THICKNESS)
+            .w(HANDLE_HIT_THICKNESS)
             .flex_shrink(0.0)
-            .bg(handle_color),
+            .align(AlignItems::Center)
+            .child(line),
         SplitOrientation::Vertical => El::new()
             .role(SemanticRole::Slider)
             .focusable(true)
             .label(label)
             .numeric(f64::from(ratio), 0.0, 1.0)
-            .h(HANDLE_THICKNESS)
+            .direction(FlexDirection::Row)
+            .h(HANDLE_HIT_THICKNESS)
             .flex_shrink(0.0)
-            .bg(handle_color),
+            .align(AlignItems::Center)
+            .child(line),
     };
+    if handle_state.is_focused() {
+        handle = handle.border(theme.border_thick, theme.focus_ring);
+    }
 
     let direction = match orientation {
         SplitOrientation::Horizontal => FlexDirection::Row,
@@ -274,6 +303,8 @@ impl TableState {
 }
 
 /// Scrollable, sortable multi-column data table built on [`Theme`] tokens.
+/// The laid-out width is the column widths plus `theme.scroll_pad` on
+/// each side (Phase 4, C5): header and body inset together.
 #[must_use]
 pub fn table(
     theme: &Theme,
@@ -295,7 +326,7 @@ pub fn table(
             let title = format!("{}{indicator}", column.title);
             let mut cell = crate::text(title)
                 .w(column.width)
-                .h(TABLE_HEADER_HEIGHT)
+                .h(theme.header_h)
                 .px(theme.space_sm, 0.0)
                 .font_size(theme.font_xs)
                 .font_weight(FontWeight::SemiBold)
@@ -327,12 +358,12 @@ pub fn table(
         .collect();
 
     let header = crate::row()
-        .h(TABLE_HEADER_HEIGHT)
+        .h(theme.header_h)
         .align(AlignItems::Center)
         .bg(theme.surface)
         .children(header_cells);
 
-    let content_height = rows.len() as f32 * TABLE_ROW_HEIGHT;
+    let content_height = rows.len() as f32 * theme.row_h;
     state.scroll.set_viewport_height(body_height);
     state.scroll.set_content_height(content_height);
 
@@ -361,7 +392,7 @@ pub fn table(
                     crate::text(value)
                         .role(SemanticRole::Cell)
                         .w(column.width)
-                        .h(TABLE_ROW_HEIGHT)
+                        .h(theme.row_h)
                         .px(theme.space_sm, 0.0)
                         .font_size(theme.font_sm)
                         .fg(theme.text)
@@ -382,7 +413,7 @@ pub fn table(
                         .cloned()
                         .unwrap_or_else(|| format!("Table row {row_index}")),
                 )
-                .h(TABLE_ROW_HEIGHT)
+                .h(theme.row_h)
                 .align(AlignItems::Center)
                 .bg(bg)
                 .children(cell_els);
@@ -393,15 +424,20 @@ pub fn table(
         })
         .collect();
 
-    let body = scroll_view_stateful(
+    // The table container pads header and body by `scroll_pad` itself
+    // (Phase 4, C5), so the body scroll view takes no inset of its own
+    // and the columns stay aligned with the header.
+    let body = scroll_view_stateful_padded(
         theme,
         body_height,
         &state.scroll,
         crate::col().gap(0.0).children(row_els),
+        0.0,
     );
 
     crate::col()
         .role(SemanticRole::Table)
+        .p(theme.scroll_pad)
         .gap(0.0)
         .bg(theme.surface)
         .border(theme.border_hairline, theme.border)
@@ -456,93 +492,5 @@ pub fn scrollbar_interactive(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use zelo_core::{Arena, FramePhase, Size, compute_layout};
-
-    #[test]
-    fn split_state_drags_clamps_and_lays_out_both_panes() -> Result<(), zelo_core::PhaseError> {
-        let mut split = SplitState::new(0.4).with_bounds(0.2, 0.8);
-        let bounds = Rect::new(0.0, 0.0, 500.0, 300.0);
-        split.pointer_down();
-        assert!(split.pointer_move(
-            SplitOrientation::Horizontal,
-            bounds,
-            Point::new(350.0, 100.0)
-        ));
-        assert!((split.ratio() - 0.7).abs() < 0.001);
-        // Clamping past max_ratio holds at 0.8.
-        assert!(split.pointer_move(
-            SplitOrientation::Horizontal,
-            bounds,
-            Point::new(490.0, 100.0)
-        ));
-        assert!((split.ratio() - 0.8).abs() < 0.001);
-        assert!(split.pointer_up());
-
-        let theme = Theme::dark();
-        let mut arena = Arena::new();
-        let root = split_pane(
-            &theme,
-            SplitOrientation::Horizontal,
-            "Split handle",
-            &split,
-            crate::text("Left"),
-            crate::text("Right"),
-            InteractionState::IDLE,
-        )
-        .w(500.0)
-        .h(300.0)
-        .mount(&mut arena)?;
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, Size::new(500.0, 300.0))?;
-        let children = arena
-            .get(root)
-            .map(|n| n.children.clone())
-            .unwrap_or_default();
-        assert_eq!(children.len(), 3);
-        let left_w = arena.get(children[0]).map_or(0.0, |n| n.bounds.width);
-        let right_w = arena.get(children[2]).map_or(0.0, |n| n.bounds.width);
-        assert!(
-            left_w > right_w * 3.0,
-            "0.8 split allocates ~4x to left pane"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn table_state_toggles_sort_navigates_selection_and_mounts() -> Result<(), zelo_core::PhaseError>
-    {
-        let mut state = TableState::new();
-        state.toggle_sort(1);
-        assert_eq!(state.sort, Some((1, SortOrder::Ascending)));
-        state.toggle_sort(1);
-        assert_eq!(state.sort, Some((1, SortOrder::Descending)));
-        assert!(state.select_next(3));
-        assert_eq!(state.selected, Some(0));
-        assert!(state.select_next(3));
-        assert_eq!(state.selected, Some(1));
-        assert!(state.select_prev(3));
-        assert_eq!(state.selected, Some(0));
-
-        let theme = Theme::dark();
-        let columns = [
-            TableColumn::new("Name", 160.0).sortable(),
-            TableColumn::new("Size", 80.0).align(TextAlign::End),
-        ];
-        let rows = vec![
-            vec!["alpha.rs".to_owned(), "12 KB".to_owned()],
-            vec!["beta.rs".to_owned(), "4 KB".to_owned()],
-        ];
-        let mut arena = Arena::new();
-        let root = table(&theme, &columns, &rows, &mut state, 120.0, |_| {
-            InteractionState::IDLE
-        })
-        .w(260.0)
-        .mount(&mut arena)?;
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, Size::new(260.0, 200.0))?;
-        assert!(arena.get(root).is_some_and(|n| n.bounds.height > 120.0));
-        Ok(())
-    }
-}
+#[path = "data/tests.rs"]
+mod tests;

@@ -79,6 +79,12 @@ pub struct Node {
     pub pointer_events: bool,
     pub focusable: bool,
     pub focused: bool,
+    /// Paint the outer focus ring at emission even when this node is not
+    /// the arena's focused node — the styled-widget specimen path, where
+    /// an `InteractionState::focus()` snapshot is baked into the plan
+    /// (several focused specimens can coexist on one page, and only one
+    /// node can hold arena focus). Live focus never needs this flag.
+    pub paint_focus_ring: bool,
     /// When `true`, the control refuses pointer, keyboard, and assistive input.
     pub disabled: bool,
     pub role: SemanticRole,
@@ -166,6 +172,7 @@ impl Default for Node {
             pointer_events: true,
             focusable: false,
             focused: false,
+            paint_focus_ring: false,
             disabled: false,
             role: SemanticRole::Container,
             checked: None,

@@ -20,7 +20,10 @@ fn checksum(bytes: &[u8]) -> u64 {
 // Regenerated deliberately for T35c sub-pixel glyph positioning:
 // restoring integer snapping reproduces the original hash exactly, so
 // the change is fractional placement, not a lost font registration.
-const BUNDLED_TEXT_HASH: u64 = 16_431_120_811_393_226_466;
+// Regenerated again for fix-batch P1 (A1 outline-phase X + snapped Y,
+// A3 coverage curve): same bundled Inter registration (verified by
+// ink/bbox probe), new rasterization pixels.
+const BUNDLED_TEXT_HASH: u64 = 5_992_954_709_964_674_352;
 
 #[test]
 fn headless_text_renders_with_the_bundled_font() {

@@ -185,6 +185,7 @@ pub fn build_tree_update(
                 SemanticRole::Tab
                 | SemanticRole::MenuItem
                 | SemanticRole::TableRow
+                | SemanticRole::ListItem
                 | SemanticRole::TreeItem => access.set_selected(checked),
                 _ => access.set_toggled(Toggled::from(checked)),
             }
@@ -351,3 +352,7 @@ mod tests_selection;
 #[cfg(test)]
 #[path = "access/tests_level.rs"]
 mod tests_level;
+
+#[cfg(test)]
+#[path = "access/tests_list.rs"]
+mod tests_list;

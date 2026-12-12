@@ -8,7 +8,8 @@
 
 use zelo_core::{AlignItems, FontWeight, JustifyContent, Overflow, SemanticRole};
 use zelo_kit::{
-    ButtonVariant, El, Theme, badge, button_auto, button_styled, col, divider, row, text,
+    ButtonVariant, CollapsibleState, El, Theme, badge, button_auto, button_styled, col,
+    collapsible_auto, divider, row, text,
 };
 
 use super::page::PageId;
@@ -89,6 +90,10 @@ pub(super) struct A11yPanel {
     pub stale: bool,
     /// The armed recompute already spent its first (pre-rebuild) frame.
     pub second: bool,
+    /// Developer-info disclosure state (Phase 5, F2): the Accessibility
+    /// and Keyboard panels live inside one collapsed-by-default
+    /// disclosure instead of repeating in bold on every page.
+    pub dev_info: CollapsibleState,
 }
 
 impl A11yPanel {
@@ -162,15 +167,23 @@ pub(super) fn page(
         "Code",
         code_body(theme, &spec.snippet, code),
     ))
-    .child(panel_el(
+    .child(collapsible_auto(
         theme,
-        "Accessibility",
-        a11y_body(theme, &spec.preview_label, panel),
-    ))
-    .child(panel_el(
-        theme,
-        "Keyboard",
-        keyboard_body(theme, spec.keyboard),
+        "Developer info",
+        col()
+            .gap(theme.space_lg)
+            .child(panel_el(
+                theme,
+                "Accessibility",
+                a11y_body(theme, &spec.preview_label, panel),
+            ))
+            .child(panel_el(
+                theme,
+                "Keyboard",
+                keyboard_body(theme, spec.keyboard),
+            )),
+        panel.dev_info,
+        true,
     ))
 }
 

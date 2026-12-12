@@ -58,9 +58,12 @@ fn table_and_tree_rows_declare_hover_styles() -> Result<(), PhaseError> {
     let mut state = TableState::new();
     state.select(Some(1));
     let (arena, root) = mount(table_auto(&theme, &columns, &rows, &mut state, 120.0))?;
-    // root -> [header, divider, body scroll view -> col -> rows]
+    // root -> [header, divider, body scroll view -> pad wrapper -> col -> rows]
+    // (Phase 4, C5: the scroll view wraps its content in a pad wrapper;
+    // the table passes pad 0 and pads at the container instead.)
     let body = child(&arena, root, 2);
-    let list = child(&arena, body, 0);
+    let wrapper = child(&arena, body, 0);
+    let list = child(&arena, wrapper, 0);
     let row0 = node_at(&arena, child(&arena, list, 0));
     let row1 = node_at(&arena, child(&arena, list, 1));
     assert_eq!(row0.bg_color, Some(theme.surface), "even row zebra");
@@ -107,10 +110,21 @@ fn split_handle_and_scrollbar_thumb_declare_styles() -> Result<(), PhaseError> {
     assert!(arena.get(handle_id).is_some(), "handle mounted");
     let _ = root;
     let handle = node_at(&arena, handle_id);
-    assert_eq!(handle.bg_color, Some(theme.border), "resting handle");
-    assert_eq!(styles(&handle).hover_bg, Some(theme.border_strong));
-    assert_eq!(styles(&handle).active_bg, Some(theme.accent));
-    assert_eq!(styles(&handle).focus_bg, Some(theme.focus_ring));
+    // Phase 4 (C4): the handle is a transparent 12px hit strip; the 1px
+    // line child carries the state colours, and focus is the inset
+    // border on the strip (visible, never painted over by the next pane).
+    assert_eq!(handle.bg_color, None, "hit strip paints no fill");
+    assert_eq!(
+        styles(&handle).focus_border_color,
+        Some(theme.focus_ring),
+        "splitter focus is the inset ring"
+    );
+    assert_eq!(styles(&handle).focus_border_width, Some(theme.border_thick));
+    let line = node_at(&arena, child(&arena, handle_id, 0));
+    assert_eq!(line.bg_color, Some(theme.border_strong), "resting hairline");
+    assert_eq!(styles(&line).hover_bg, Some(theme.text_secondary));
+    assert_eq!(styles(&line).active_bg, Some(theme.accent));
+    assert_eq!(styles(&line).focus_bg, Some(theme.focus_ring));
 
     let mut scroll = ScrollState::new(1000.0);
     scroll.set_viewport_height(200.0);
@@ -136,9 +150,9 @@ fn disclosure_number_range_and_color_autos() -> Result<(), PhaseError> {
     assert_eq!(header.bg_color, Some(theme.surface));
     assert_eq!(styles(&header).hover_bg, Some(theme.surface_hover));
     assert_eq!(
-        styles(&header).focus_border_color,
+        styles(&header).focus_ring_color,
         Some(theme.focus_ring),
-        "header ring"
+        "header outer ring"
     );
 
     let sections = vec![("One".to_owned(), text("a")), ("Two".to_owned(), text("b"))];
@@ -159,9 +173,9 @@ fn disclosure_number_range_and_color_autos() -> Result<(), PhaseError> {
     let field = node_at(&arena, child(&arena, root, 1));
     assert_eq!(field.role, SemanticRole::TextInput);
     assert_eq!(
-        styles(&field).focus_border_color,
+        styles(&field).focus_ring_color,
         Some(theme.focus_ring),
-        "field ring is declarative"
+        "field outer ring is declarative"
     );
 
     let range = RangeSliderState::new(50.0, 0.0, 100.0, 5.0);
@@ -225,9 +239,9 @@ fn toast_auto_pill_declares_its_focus_ring() -> Result<(), PhaseError> {
     let pill = node_at(&arena, child(&arena, root, 0));
     assert_eq!(pill.role, SemanticRole::Button);
     assert_eq!(
-        styles(&pill).focus_border_color,
+        styles(&pill).focus_ring_color,
         Some(theme.focus_ring),
-        "dismiss pill ring is declarative"
+        "dismiss pill outer ring is declarative"
     );
     assert_eq!(pill.border_color, theme.border, "resting hairline");
     Ok(())

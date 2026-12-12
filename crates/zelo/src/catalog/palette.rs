@@ -191,7 +191,9 @@ pub(super) fn brand(theme: &Theme) -> El {
         .child(brand_mark(theme))
         .child(
             col()
-                .gap(0.0)
+                // Phase 5 (F1): breathing room under the title — the
+                // subtitle used to sit 2px below it across every shell.
+                .gap(theme.space_xs)
                 .overflow(Overflow::Hidden)
                 .child(
                     text("Zelo Catalog")
@@ -239,13 +241,12 @@ pub(super) fn search_trigger(theme: &Theme, window_w: f32, mac_primary: bool) ->
         .gap(theme.space_sm)
         .align(AlignItems::Center)
         .bg(theme.input_bg)
-        .border(theme.border_hairline, theme.border)
+        .border(theme.border_hairline, theme.border_strong)
         .radius(theme.radius_md)
         .hover_bg(theme.surface_hover)
-        .hover_border_width(theme.border_thick)
-        .hover_border_color(theme.border_strong)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(theme.focus_ring)
+        .focus_ring_width(theme.border_thick)
+        .focus_ring_gap(theme.focus_gap)
+        .focus_ring_color(theme.focus_ring)
         .overflow(Overflow::Hidden)
         .child(
             text(labels::PALETTE_FIELD)

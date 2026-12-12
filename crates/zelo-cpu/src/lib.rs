@@ -30,13 +30,28 @@ use crate::shapes::{IconCache, draw_icon, draw_rounded_rect};
 pub use resources::{RenderBackend, RenderResources};
 pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1};
 pub use surface::{SurfaceBuffer, SurfaceError};
-pub use text::{DecorationRect, EngineMeasure, GlyphAtlas, MeasureStyle, TextDraw, TextEngine};
+pub use text::{
+    DecorationRect, EngineMeasure, FallbackScript, FontPolicy, GlyphAtlas, MeasureStyle, TextDraw,
+    TextEngine,
+};
 
 /// Bundled Inter font bytes (SIL OFL 1.1; see `assets/Inter-OFL.txt` in this
 /// crate), available with the `bundled-font` feature. Registering it makes
 /// text shaping/rendering identical on every machine and OS.
 #[cfg(feature = "bundled-font")]
 pub const BUNDLED_SANS: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+/// Bundled Inter Medium (SIL OFL 1.1, same license file as Regular):
+/// a narrower Latin-subset face built from the Inter 3.19 desktop
+/// OTF (see `docs/TYPOGRAPHY.md` for ranges, provenance and the web
+/// size budget), so weight 500 shapes with a real face instead of
+/// a dilated Regular (fix-batch P1/A2).
+#[cfg(feature = "bundled-font")]
+pub const BUNDLED_SANS_MEDIUM: &[u8] = include_bytes!("../assets/Inter-Medium.otf");
+/// Bundled Inter SemiBold (SIL OFL 1.1): same subset provenance as
+/// [`BUNDLED_SANS_MEDIUM`]; weight 600 shapes with its real face
+/// instead of resolving to Bold 700.
+#[cfg(feature = "bundled-font")]
+pub const BUNDLED_SANS_SEMIBOLD: &[u8] = include_bytes!("../assets/Inter-SemiBold.otf");
 /// Bundled Inter Bold (SIL OFL 1.1, same license file as Regular):
 /// a Latin-subset face built from the Inter 3.19 desktop OTF (see
 /// `docs/TYPOGRAPHY.md` for the subset ranges and command), so
@@ -50,6 +65,11 @@ pub const BUNDLED_SANS_ITALIC: &[u8] = include_bytes!("../assets/Inter-Italic.ot
 /// Embedded IBM Plex Mono (OFL, see `assets/IBMPlexMono-OFL.txt`), registered
 /// as the monospace generic so code renders identically on every OS.
 pub const BUNDLED_MONO: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
+
+/// Desktop-only monochrome emoji fallback: Noto Emoji subset (OFL, byte-identical to web `emoji.ttf`).
+/// Host colour emoji rasterizes blank in the CPU atlas; never compiled into wasm (P2).
+#[cfg(all(feature = "bundled-font", not(target_arch = "wasm32")))]
+pub const FALLBACK_EMOJI: &[u8] = include_bytes!("../assets/NotoEmoji-Regular-subset.ttf");
 
 /// One clip-stack entry: (rect clip, innermost rounded box + radius,
 /// parent rounded box + radius) in physical pixels (T37a).
@@ -114,11 +134,10 @@ impl CpuRenderer {
             .ok_or_else(|| "decoded PNG had invalid dimensions".to_owned())
     }
 
-    /// Registers the bundled Inter font as the sans/generic family and
-    /// IBM Plex Mono as the monospace generic, so text renders
-    /// identically everywhere (headless verification, web). Requires
-    /// the `bundled-font` feature; without it this method does not exist and
-    /// host system fonts are used.
+    /// Registers the bundled Inter stack + Plex Mono as the generics
+    /// (idempotent; engines already do this under `bundled-font`).
+    /// System/lazy fallback behind the bundled faces is NOT disabled:
+    /// Latin resolves to Inter, other scripts fall through (P2).
     #[cfg(feature = "bundled-font")]
     pub fn use_bundled_font(&mut self) {
         register_bundled_fonts(self.resources.text_engine_mut());
@@ -514,10 +533,17 @@ impl Renderer for CpuRenderer {
 
 /// Registers the bundled sans + monospace faces on `engine` (idempotent:
 /// re-registering the same faces just re-points the generics). The sans
-/// generic carries Regular+Bold+Italic together so parley resolves real
-/// faces per weight/style; the monospace generic stays Regular-only.
+/// generic carries Regular+Medium+SemiBold+Bold+Italic together so
+/// parley resolves real faces per weight/style (fix-batch P1/A2);
+/// the monospace generic stays Regular-only.
 #[cfg(feature = "bundled-font")]
 pub(crate) fn register_bundled_fonts(engine: &mut TextEngine) {
-    engine.register_sans_font_datas(&[BUNDLED_SANS, BUNDLED_SANS_BOLD, BUNDLED_SANS_ITALIC]);
+    engine.register_sans_font_datas(&[
+        BUNDLED_SANS,
+        BUNDLED_SANS_MEDIUM,
+        BUNDLED_SANS_SEMIBOLD,
+        BUNDLED_SANS_BOLD,
+        BUNDLED_SANS_ITALIC,
+    ]);
     engine.register_mono_font_data(BUNDLED_MONO.to_vec());
 }

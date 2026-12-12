@@ -88,9 +88,10 @@ Conventions used below:
 
 ## Buttons
 
-- **States**: rest / hover / pressed / focused (ring in the variant
-  ring colour, tactile border thickening) / disabled (muted fill,
-  `pointer_events(false)`).
+- **States**: rest / hover / pressed / focused / disabled. Hover and
+  press are fill-only (no border thickening — that read as focus);
+  focus is the shared outer ring (`docs/INTERACTION.md`). Ghost rests
+  with a hairline `border_strong` border so it reads as a control.
 - **Input**: pointer press+release on the same node activates;
   Enter/Space on the focused button activates; AT Click activates.
   One reducer per button: `.action(ID)` → `on_action`, *or*
@@ -101,7 +102,8 @@ Conventions used below:
   the same words is not re-exposed — the one-name rule). Actions:
   Click, Focus (absent when disabled).
 - **Theme**: Primary = `accent*`, Secondary = `surface*`, Ghost =
-  transparent; ring = `accent_text` (Primary) / `focus_ring`.
+  transparent with a `border_strong` hairline; outer ring =
+  `focus_ring` on every variant (past a `focus_gap` of page).
 - **Responsive**: fixed height (`control_h`); width is app-given;
   labels never wrap.
 - **Errors**: none owned; disabled is the failure state.
@@ -112,9 +114,11 @@ Conventions used below:
 ## Toggle and switch
 
 - **States**: on/off × hover/pressed/focused/disabled.
-  `toggle_auto` is a pill whose fill flips; `switch_auto` is a track
-  + knob whose `thumb` (0.0–1.0) is an app-supplied animation
+  `toggle_auto` is a pill whose knob (check trailing when on, minus
+  leading when off) states on/off beyond the fill; `switch_auto` is a
+  track + knob whose `thumb` (0.0–1.0) is an app-supplied animation
   position (typically a spring) on top of the logical `on` state.
+  The off track is the mid-grey `switch_off` in both themes.
 - **Input**: pointer click, Enter/Space, AT Click — all funnel to
   the app's one reducer, which flips `on`. Holding Space does not
   repeat-activate.
@@ -122,8 +126,8 @@ Conventions used below:
   in `*_auto` forms.
 - **A11y**: Switch role; name = label; value = `checked` (on/off).
   Actions: Click, Focus.
-- **Theme**: on = `accent*`, off = `surface`/`input_bg`; border
-  `accent` vs `border_strong`.
+- **Theme**: on = `accent*`, off = `surface` (toggle) / `switch_off`
+  (switch track); border `accent` vs `border_strong`.
 - **Responsive**: fixed control size; rows around them wrap by the
   app layout.
 - **Errors**: none owned.
@@ -156,8 +160,10 @@ Conventions used below:
 - **Theme**: trigger `input_bg`/`border`/`focus_ring`; panel
   `surface_elevated` + `shadow_md`; active row `accent_subtle`.
 - **Responsive**: trigger width is app-given; panel width follows
-  the trigger (clamp ≥120). Panels are overlays — a 320px viewport
-  keeps the trigger full-width and the panel inside it.
+  the trigger (clamp ≥120, via `dropdown_panel_width(trigger,
+  viewport)`; the combobox trigger and panel share one width).
+  Panels are overlays — a 320px viewport keeps the trigger
+  full-width and the panel inside it.
 - **Errors**: none owned; a required-but-empty select is app
   validation rendered as field error text.
 - **Lifecycle**: stateless; open/closed is an app bool (or
@@ -170,7 +176,9 @@ Conventions used below:
 - **States**: modal (`dialog()`) scrim + elevated card; content
   states are the children's own. There is no drawer-specific state
   in the kit fn; `drawer` reuses the Dialog role with modal
-  semantics.
+  semantics, floats on the strong scrim, and its header carries a
+  34px close-icon button labelled "Close drawer" (Phase 5, D1)
+  that the app routes like any labelled action (or Escape).
 - **Input**: buttons inside (`.action(..)`), Escape →
   `AppEvent::Dismiss` for the topmost Dialog scope (runtime-owned),
   scrim clicks are the app's policy (the kit scrim absorbs presses;
@@ -200,7 +208,11 @@ Conventions used below:
 
 - **States**: rows idle/hover/pressed/focused; disabled rows
   skipped by focus and pointer; destructive label in danger colour;
-  dividers are plain separators.
+  dividers are plain separators. An item marked `.selected()`
+  paints the leading check column and holds the `accent_subtle`
+  fill in every state (Phase 5, D4, mirroring the select dropdown);
+  a focused row additionally fills at hover level behind its inset
+  focus border.
 - **Input**: pointer click selects; arrows/Home/End roving;
   typeahead jumps by first letter (runtime list behaviour); Escape
   dismisses the Menu scope. Shortcut hints are painted text.
@@ -210,7 +222,9 @@ Conventions used below:
   `disabled` where applicable; checked on the active item where the
   app marks one. Actions: Click, Focus on rows.
 - **Theme**: `surface_elevated`, `radius_md`, `shadow_md`, hover
-  `surface_hover`, pressed `surface_active`, ring `focus_ring`.
+  `surface_hover`, pressed `surface_active`, selected
+  `accent_subtle` + check, focus fill `surface_hover`, ring
+  `focus_ring`.
 - **Responsive**: fixed panel width (`MENU_WIDTH`) placed by the
   app (`*_in_viewport` variants clamp inside the window).
 - **Errors**: none owned.
@@ -324,7 +338,9 @@ Two honoured shapes, both controlled:
 - **A11y**: Label role carrying the hint text itself. (AT exposure
   of hover-only hints is NOT VERIFIED; do not put essential
   information only in a tooltip.)
-- **Theme**: elevated surface, `text_muted` caption text.
+- **Theme**: dark pill in both themes (Phase 5, D2: `text` surface
+  with `surface` text in light mode, `surface_active` with `text`
+  in dark), Regular 12px text, 12x6 padding, `shadow_md`.
 - **Responsive**: `*_in_viewport` clamps inside the window.
 - **Errors**: none owned.
 - **Lifecycle**: app mounts/unmounts per frame from interaction
@@ -346,10 +362,10 @@ Two honoured shapes, both controlled:
   while present.
 - **A11y**: Button + `live=polite`; the message is body text; name
   is always "Dismiss toast". Live announcement NOT VERIFIED.
-- **Theme**: `surface_elevated`, `radius_full`, `shadow_md`,
+- **Theme**: `surface_elevated`, `radius_full`, `shadow_lg`,
   `accent` dot.
-- **Responsive**: bottom-centred overlay pill; long messages wrap
-  in the app-provided width.
+- **Responsive**: bottom-end corner pill at a `space_xl` safe-area
+  inset (Phase 5, D3); long messages wrap in the app-provided width.
 - **Errors**: a toast *is* the error surface for app failures
   (reference task errors also land in the task panel text).
 - **Lifecycle**: app-owned presence + auto-dismiss timer if wanted
@@ -402,8 +418,10 @@ for the composition:
 - **Focus**: handle is a Tab stop.
 - **A11y**: Slider role, name = handle label, numeric 0.0–1.0 =
   ratio. Actions: Click, Focus, Increment, Decrement.
-- **Theme**: handle `border` rest, `border_strong` hover, `accent`
-  active/dragging, `focus_ring` focused.
+- **Theme**: a 1px hairline centred in a 12px hit strip (Phase 4,
+  C4) — `border_strong` rest, `text_secondary` hover, `accent`
+  active/dragging, `focus_ring` focused, with an inset `focus_ring`
+  border on the strip while focused (see `docs/INTERACTION.md`).
 - **Responsive**: orientation is app-chosen per viewport (reference
   uses a horizontal split only at wide widths; at 320px the summary
   pane collapses away entirely rather than stacking past the

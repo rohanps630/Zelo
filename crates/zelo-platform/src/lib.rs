@@ -76,12 +76,21 @@ pub enum PlatformError {
 pub struct WindowOptions {
     pub title: String,
     pub size: Size,
-    /// Native menu bar to install.
-    ///
-    /// Requires the `menu-bar` feature on the facade/platform crate; without
-    /// it (or on Windows/Linux and wasm, where the menu cannot attach yet —
-    /// see `menu_bar::init_platform`) the spec is silently ignored. Events
-    /// from an attached menu route to `App::on_menu_action`.
+    /// Human display name for the application menu and About/Quit items
+    /// (Phase 7/J3/J14). `None` falls back to `title`. For a `.app`
+    /// bundle, `CFBundleDisplayName`/`CFBundleName` in Info.plist is what
+    /// AppKit shows as the menu-bar/Dock name; keep the two in sync.
+    pub app_name: Option<String>,
+    /// Minimum inner size enforced by the OS window (Phase 7/J9):
+    /// `Some(Size::new(480.0, 360.0))` by default, so a 200×150 resize is
+    /// rejected by the window manager instead of clipping content.
+    /// `None` imposes no minimum.
+    pub min_size: Option<Size>,
+    /// Native menu bar to install, replacing the default App/Edit/Window
+    /// menu. Events from an attached menu route to `App::on_menu_action`.
+    /// On Windows/Linux and wasm the menu cannot attach yet — see
+    /// `menu_bar::init_platform` — and keyboard accelerators still apply
+    /// through the text-edit path.
     pub menu_bar: Option<MenuBarSpec>,
 }
 
@@ -90,9 +99,25 @@ impl Default for WindowOptions {
         Self {
             title: "Zelo".to_owned(),
             size: Size::new(800.0, 600.0),
+            app_name: None,
+            min_size: Some(Size::new(480.0, 360.0)),
             menu_bar: None,
         }
     }
+}
+
+/// OS accessibility display settings (Phase 7/J7), read at startup and
+/// re-delivered when they change. All-false on platforms without a probe
+/// (Windows/Linux wasm desktop sources; web reduced-motion arrives via
+/// the web frontend's own `Runtime::set_reduced_motion`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DisplaySettings {
+    /// `NSWorkspace.accessibilityDisplayShouldReduceMotion` on macOS.
+    pub reduce_motion: bool,
+    /// `NSWorkspace.accessibilityDisplayShouldIncreaseContrast` on macOS.
+    pub increase_contrast: bool,
+    /// `NSWorkspace.accessibilityDisplayShouldReduceTransparency` on macOS.
+    pub reduce_transparency: bool,
 }
 
 pub use zelo_core::PointerButton;
@@ -154,6 +179,14 @@ pub enum PlatformEvent {
     ThemeChanged(bool),
     /// A file was dropped onto the window.
     FileDropped(PathBuf),
+    /// A drag carrying a file entered/hovered the window (Phase 7/J13);
+    /// pair with a visible drop-target cue in the app.
+    HoveredFile(PathBuf),
+    /// The file drag left the window without a drop (Phase 7/J13).
+    HoveredFileCancelled,
+    /// OS accessibility display settings changed (Phase 7/J7); carries
+    /// the full new snapshot, delivered once at startup too.
+    AccessibilityChanged(DisplaySettings),
     /// The pointer left the window surface.
     PointerLeft,
     /// The runner is exiting (final callback).

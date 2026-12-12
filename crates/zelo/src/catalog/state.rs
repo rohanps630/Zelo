@@ -68,6 +68,8 @@ impl Catalog {
         }
         if matches!(label, labels::THEME_DARK | labels::THEME_LIGHT) {
             self.dark = !self.dark;
+            // J6: an explicit choice overrides the OS theme from here on.
+            self.theme_override = Some(self.dark);
             return Update::Rebuild;
         }
         // Playground controls on template pages: page-gated so the same
@@ -91,19 +93,18 @@ impl Catalog {
                 } else {
                     self.show_toast("Settings saved");
                 }
+                // Same fallthrough trap as the overlay arms below.
+                return Update::Rebuild;
             }
-            labels::OPEN_POPOVER => {
-                self.popover.toggle();
-            }
-            labels::CLOSE_POPOVER => {
-                self.popover.close();
-            }
-            labels::OPEN_DRAWER => {
-                self.drawer.toggle();
-            }
-            labels::CLOSE_DRAWER => {
-                self.drawer.close();
-            }
+            // Phase 6 (AX spot check): these arms must return the rebuild,
+            // not fall through to `Update::None` below — the pointer path
+            // masked the missing rebuild (its press queued one), but an
+            // AccessKit Click toggled the state with no frame ever
+            // rebuilding to show it (the drawer never appeared via AX).
+            labels::OPEN_POPOVER => return rebuild_if(self.popover.toggle()),
+            labels::CLOSE_POPOVER => return rebuild_if(self.popover.close()),
+            labels::OPEN_DRAWER => return rebuild_if(self.drawer.toggle()),
+            labels::CLOSE_DRAWER => return rebuild_if(self.drawer.close()),
             labels::OPEN_CONTEXT => {
                 let point = if self.context_anchor.is_empty() {
                     // No recorded press yet: anchor under the sidebar target
@@ -115,7 +116,7 @@ impl Catalog {
                 } else {
                     zelo_core::Point::new(self.context_anchor.x, self.context_anchor.bottom() + 4.0)
                 };
-                self.context_menu.open_at(point);
+                return rebuild_if(self.context_menu.open_at(point));
             }
             _ => {}
         }
@@ -149,6 +150,8 @@ impl Catalog {
                 "More details" => {
                     return rebuild_if(self.stateful_collapsible.toggle());
                 }
+                // Phase 5 (F2): the template's collapsed Developer info.
+                "Developer info" => return rebuild_if(self.a11y.dev_info.toggle()),
                 "Shipping" => return rebuild_if(self.stateful_accordion.toggle(0)),
                 "Returns" => return rebuild_if(self.stateful_accordion.toggle(1)),
                 _ => {}
@@ -348,6 +351,10 @@ impl Catalog {
             }
             labels::SCROLL_VIEW_BAR => {
                 self.scroll_view.scroll_to_start();
+            }
+            labels::LIST_SCROLLBAR => {
+                self.list_scroll.scroll_to_start();
+                self.list.scroll_to_offset(0.0);
             }
             labels::PAGE_SCROLLBAR => {
                 self.stage_scroll.scroll_to_start();

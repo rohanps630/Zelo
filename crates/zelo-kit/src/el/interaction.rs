@@ -100,4 +100,28 @@ impl El {
         self.styles().focus_border_color = Some(color);
         self
     }
+
+    /// Width of the outer focus ring painted while keyboard-focused: a
+    /// 2px ring outside the node's bounds (Phase 3 focus system,
+    /// `docs/INTERACTION.md`). Needs [`Self::focus_ring_color`] to paint.
+    #[must_use]
+    pub fn focus_ring_width(mut self, width: f32) -> Self {
+        self.styles().focus_ring_width = Some(width);
+        self
+    }
+
+    /// Colour of the outer focus ring painted while keyboard-focused.
+    #[must_use]
+    pub fn focus_ring_color(mut self, color: Color) -> Self {
+        self.styles().focus_ring_color = Some(color);
+        self
+    }
+
+    /// Clear space between the node's edge and its outer focus ring
+    /// (`None` at emission defaults to 2px; widgets pass `Theme::focus_gap`).
+    #[must_use]
+    pub fn focus_ring_gap(mut self, gap: f32) -> Self {
+        self.styles().focus_ring_gap = Some(gap);
+        self
+    }
 }

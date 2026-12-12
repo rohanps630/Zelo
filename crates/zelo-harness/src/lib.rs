@@ -60,8 +60,7 @@ pub enum InvariantViolation {
         ratio: f32,
         min_required: f32,
     },
-    /// Measured text extent exceeds the node's own bounds (a label that
-    /// wrapped or squeezed past its pill/box, painting outside it).
+    /// Measured text extent exceeds the node's own bounds.
     TextOverflow {
         label: Option<String>,
         overflow_w: f32,
@@ -69,8 +68,7 @@ pub enum InvariantViolation {
     },
 }
 
-/// Compact semantic node for agent inspection (mirrors AccessKit
-/// metadata; additive state fields since Phase 4, V6-11).
+/// Compact semantic node for agent inspection (mirrors AccessKit metadata).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SemanticNode {
     pub role: SemanticRole,
@@ -366,26 +364,34 @@ pub struct HeadlessSession {
 }
 
 impl HeadlessSession {
-    /// Creates a session with the bundled deterministic font registered
-    /// before the first frame, so text renders identically everywhere.
+    /// Default-policy session (P2): bundled primaries + system fallback.
     #[must_use]
     pub fn new(logical_size: Size, scale_factor: f32) -> Self {
-        Self::with_fonts(logical_size, scale_factor, true)
+        Self::with_fonts(logical_size, scale_factor, zelo_cpu::FontPolicy::default())
     }
 
-    /// Like [`HeadlessSession::new`] but keeps host system fonts (see
-    /// `Agent::with_system_fonts` for when that is ever what you want).
+    /// System-fonts-only session (`FontPolicy::SystemOnly`).
     #[must_use]
     pub fn with_system_fonts(logical_size: Size, scale_factor: f32) -> Self {
-        Self::with_fonts(logical_size, scale_factor, false)
+        Self::with_fonts(logical_size, scale_factor, zelo_cpu::FontPolicy::SystemOnly)
     }
 
-    fn with_fonts(logical_size: Size, scale_factor: f32, bundled: bool) -> Self {
+    /// Bundled-only session (`FontPolicy::BundledOnly`): no host scan.
+    #[must_use]
+    pub fn with_bundled_only(logical_size: Size, scale_factor: f32) -> Self {
+        Self::with_fonts(
+            logical_size,
+            scale_factor,
+            zelo_cpu::FontPolicy::BundledOnly,
+        )
+    }
+
+    fn with_fonts(logical_size: Size, scale_factor: f32, policy: zelo_cpu::FontPolicy) -> Self {
         let dpr = scale_factor.max(1.0);
         let phys_w = (logical_size.width * dpr).round().clamp(1.0, 16_384.0) as u32;
         let phys_h = (logical_size.height * dpr).round().clamp(1.0, 16_384.0) as u32;
-        let mut renderer = CpuRenderer::new(phys_w, phys_h);
-        if bundled {
+        let mut renderer = CpuRenderer::with_policy(phys_w, phys_h, policy);
+        if policy.uses_bundled() {
             renderer.use_bundled_font();
         }
         Self {
@@ -491,59 +497,4 @@ impl HeadlessSession {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use zelo_core::{Edges, FlexDirection, FramePhase, LayoutStyle, Node, compute_layout};
-
-    #[test]
-    fn full_three_phase_pipeline_passes_invariants_across_dprs()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut arena = Arena::new();
-        let root = arena.insert(Node {
-            layout: LayoutStyle {
-                direction: FlexDirection::Column,
-                padding: Edges::all(20.0),
-                gap: 12.0,
-                ..LayoutStyle::default()
-            },
-            bg_color: Some(Color::rgb(24, 26, 32)),
-            radius: 12.0,
-            ..Node::default()
-        })?;
-        let btn = arena.insert(Node {
-            role: SemanticRole::Button,
-            focusable: true,
-            focused: true,
-            label: Some("SAVE".to_owned()),
-            text: Some("SAVE".to_owned()),
-            bg_color: Some(Color::rgb(24, 72, 168)),
-            fg_color: Some(Color::WHITE),
-            radius: 8.0,
-            layout: LayoutStyle {
-                width: Some(120.0),
-                height: Some(40.0),
-                padding: Edges::xy(14.0, 12.0),
-                ..LayoutStyle::default()
-            },
-            ..Node::default()
-        })?;
-        arena.append_child(root, btn)?;
-
-        let viewport = Size::new(320.0, 200.0);
-        arena.transition_phase(FramePhase::LayoutFlush)?;
-        compute_layout(&mut arena, root, viewport)?;
-        arena.transition_phase(FramePhase::PaintReadOnly)?;
-
-        for dpr in [1.0_f32, 1.5, 2.0] {
-            let mut session = HeadlessSession::new(viewport, dpr);
-            let violations = check_invariants(&arena, session.viewport_rect());
-            assert!(violations.is_empty());
-            session.render_arena(&arena, root, Color::rgb(16, 17, 20));
-            let png_bytes = session.encode_png()?;
-            assert!(png_bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
-        }
-
-        arena.transition_phase(FramePhase::InputMutation)?;
-        Ok(())
-    }
-}
+mod tests;

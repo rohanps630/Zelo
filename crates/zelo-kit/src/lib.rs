@@ -148,34 +148,41 @@ mod tests {
     }
 
     #[test]
-    fn button_hover_and_press_have_tactile_border_response() {
+    fn button_hover_and_press_are_fill_only_and_focus_is_the_outer_ring() {
+        // Phase 3 (B2/B3): hover/press must never thicken a border — that
+        // read as focus/pressed — and focus is the shared outer ring.
         let theme = Theme::dark();
-        // Declarative path: hover/press borders are set.
         let auto = button_auto(&theme, "Save", ButtonVariant::Secondary, true);
-        let styles = auto.node().interaction_styles.as_deref();
+        let styles = auto.node().interaction_styles.clone();
         assert!(
-            styles.is_some_and(|s| s
-                .hover_border_width
-                .is_some_and(|w| w >= theme.border_thick)),
-            "button_auto hover thickens the border"
+            styles
+                .as_deref()
+                .is_some_and(|s| s.hover_border_width.is_none()
+                    && s.hover_border_color.is_none()
+                    && s.active_border_width.is_none()
+                    && s.active_border_color.is_none()),
+            "button_auto hover/press carry no border response"
         );
         assert!(
-            styles.is_some_and(|s| s
-                .active_border_width
-                .is_some_and(|w| w >= theme.border_thick)),
-            "button_auto press thickens the border"
+            styles
+                .as_deref()
+                .is_some_and(|s| s.focus_ring_color == Some(theme.focus_ring)
+                    && s.focus_ring_width == Some(theme.border_thick)
+                    && s.focus_ring_gap == Some(theme.focus_gap)),
+            "button_auto focus is the outer ring"
         );
-        // Stateful path: a hovered/pressed styled button carries the
-        // thick border too, not just a fill nudge.
+        // Stateful path: hovered/pressed styled buttons keep the resting
+        // hairline; a focused one carries the specimen ring instead.
         let hovered = button_styled(
             &theme,
             "Save",
             ButtonVariant::Secondary,
             InteractionState::IDLE.hover(),
         );
-        assert!(
-            hovered.node().border_width >= theme.border_thick,
-            "button_styled hover thickens the border"
+        assert_eq!(
+            hovered.node().border_width,
+            theme.border_hairline,
+            "button_styled hover is fill-only"
         );
         let pressed = button_styled(
             &theme,
@@ -183,9 +190,38 @@ mod tests {
             ButtonVariant::Primary,
             InteractionState::IDLE.press(),
         );
-        assert!(
-            pressed.node().border_width >= theme.border_thick,
-            "button_styled press thickens the border"
+        assert_eq!(
+            pressed.node().border_width,
+            0.0,
+            "button_styled press is fill-only"
         );
+        let focused = button_styled(
+            &theme,
+            "Save",
+            ButtonVariant::Primary,
+            InteractionState::IDLE.focus(),
+        );
+        assert!(
+            focused.node().paint_focus_ring,
+            "focused specimen paints its ring"
+        );
+        assert_eq!(
+            focused
+                .node()
+                .interaction_styles
+                .as_deref()
+                .and_then(|s| s.focus_ring_color),
+            Some(theme.focus_ring),
+            "focused primary rings in focus_ring (outer, past the gap)"
+        );
+        // Ghost rests bordered (B7), primary rests borderless.
+        let ghost = button_styled(
+            &theme,
+            "Later",
+            ButtonVariant::Ghost,
+            InteractionState::IDLE,
+        );
+        assert_eq!(ghost.node().border_width, theme.border_hairline);
+        assert_eq!(ghost.node().border_color, theme.border_strong);
     }
 }

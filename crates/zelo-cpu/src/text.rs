@@ -5,19 +5,26 @@ pub mod atlas;
 mod cache;
 mod caret;
 mod clip;
+mod contrast;
 mod decoration;
 mod ellipsis;
+mod fallback;
 mod measure;
 
+pub use fallback::{FallbackScript, FontPolicy};
 pub use measure::EngineMeasure;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bold;
 #[cfg(test)]
+mod tests_contrast;
+#[cfg(test)]
 mod tests_dpr;
 #[cfg(test)]
 mod tests_faces;
+#[cfg(test)]
+mod tests_fallback;
 #[cfg(test)]
 mod tests_italic;
 #[cfg(test)]
@@ -28,6 +35,8 @@ mod tests_span;
 mod tests_subpixel;
 #[cfg(test)]
 mod tests_t21;
+#[cfg(test)]
+mod tests_weights;
 
 use std::fmt;
 
@@ -94,6 +103,8 @@ pub struct TextEngine {
     layout_cx: LayoutContext<[u8; 4]>,
     atlas: GlyphAtlas,
     layout_cache: cache::LayoutCache,
+    policy: FontPolicy,
+    pending_fallbacks: Vec<FallbackScript>,
 }
 
 impl fmt::Debug for TextEngine {
@@ -111,34 +122,13 @@ impl Default for TextEngine {
     }
 }
 
-/// Fresh font context per engine; system scan skipped under
-/// `bundled-font`. Not shared: registration mutates generics.
-fn fresh_font_context() -> FontContext {
-    FontContext {
-        collection: parley::fontique::Collection::new(parley::fontique::CollectionOptions {
-            shared: false,
-            system_fonts: !cfg!(feature = "bundled-font"),
-        }),
-        source_cache: parley::fontique::SourceCache::default(),
-    }
-}
-
 impl TextEngine {
+    /// Engine with the default [`FontPolicy`] (bundled primaries +
+    /// system fallback under `bundled-font`; system-only without).
+    /// See `fallback.rs` for the policy and the cached system scan.
     #[must_use]
-    #[allow(unused_mut)]
     pub fn new() -> Self {
-        let mut engine = Self {
-            font_cx: fresh_font_context(),
-            layout_cx: LayoutContext::new(),
-            atlas: GlyphAtlas::new(),
-            layout_cache: cache::LayoutCache::default(),
-        };
-        // Under `bundled-font` the system scan is skipped, so register
-        // the bundled faces here: every engine then shapes with fonts
-        // present (unit tests included) instead of an empty collection.
-        #[cfg(feature = "bundled-font")]
-        crate::register_bundled_fonts(&mut engine);
-        engine
+        Self::with_policy(FontPolicy::default())
     }
 
     #[must_use]
@@ -163,7 +153,7 @@ impl TextEngine {
     }
 
     /// Registers several faces as one sans generic stack (Phase 5b:
-    /// bundled Regular+Bold+Italic). Unlike repeated
+    /// bundled Regular+Medium+SemiBold+Bold+Italic). Unlike repeated
     /// [`Self::register_font_data`] calls — each of which re-points the
     /// generic at only its own faces — the stack keeps every face, so
     /// parley picks the real bold/italic face per run. Clears the
@@ -316,6 +306,9 @@ impl TextEngine {
             0.0
         };
         layout.break_all_lines(max_width.map(|width| (width * scale).max(1.0) + break_slack));
+        // P2: record scripts missing from every registered face so
+        // the web loader can fetch exactly those lazy assets.
+        self.note_missing_scripts(&layout, text);
         self.layout_cache.insert(key, std::sync::Arc::new(layout))
     }
 
@@ -386,28 +379,27 @@ impl TextEngine {
                     .map(|(tag, value)| (tag.to_be_bytes(), *value))
                     .collect();
 
-                // Sub-pixel phase is reproducible at 1.0 DPR with
-                // the bundled font, but the shaped advances at
+                // Placement (fix-batch P1, A1/H3): the baseline Y is
+                // always snapped to a whole pixel — browsers never
+                // position text vertically at a sub-pixel, and a
+                // fractional Y resample smears horizontal strokes.
+                // X keeps a quarter-pixel phase at 1.0 DPR only,
+                // rasterised at the phase in the atlas (never a
+                // post-hint mask resample). At every other scale X
+                // stays on whole pixels: shaped advances at
                 // fractional DPR differ by tiny amounts across
-                // compilers and flipped quarter phases on Linux/
-                // Windows (see RUNLOG). Keep integer placement at
-                // fractional DPR so pixel goldens stay cross-OS
-                // deterministic; standard-density displays get the
-                // full quarter-pixel feature.
-                let subpixel = (scale - 1.0).abs() < 0.01;
+                // compilers (docs/TYPOGRAPHY.md), so quarter phases
+                // there flipped on Linux/Windows and broke the
+                // cross-OS goldens; that explicit no-regression
+                // decision stands until a CI trial proves otherwise.
+                let subpixel_x = (scale - 1.0).abs() < 0.01;
                 for glyph in glyph_run.positioned_glyphs() {
-                    // Snap the glyph origin to quarter pixels; the
-                    // atlas applies the fraction to the coverage
-                    // mask, placement carries the whole-pixel part,
-                    // and the blit lands on the snapped floor.
-                    let (snapped_x, snapped_y) = if subpixel {
-                        (
-                            ((origin_x + glyph.x) * 4.0).round() / 4.0,
-                            ((origin_y + glyph.y) * 4.0).round() / 4.0,
-                        )
+                    let snapped_x = if subpixel_x {
+                        ((origin_x + glyph.x) * 4.0).round() / 4.0
                     } else {
-                        ((origin_x + glyph.x).round(), (origin_y + glyph.y).round())
+                        (origin_x + glyph.x).round()
                     };
+                    let snapped_y = (origin_y + glyph.y).round();
                     let Some(cached) = self.atlas.get_or_rasterize(&atlas::GlyphRequest {
                         font_blob_id,
                         font_bytes,
@@ -419,7 +411,6 @@ impl TextEngine {
                         variations: &variations,
                         embolden,
                         subpixel_x: snapped_x - snapped_x.floor(),
-                        subpixel_y: snapped_y - snapped_y.floor(),
                     }) else {
                         continue;
                     };

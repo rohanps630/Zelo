@@ -185,7 +185,9 @@ fn shade(p: vec2<f32>) -> vec4<f32> {
         let tt = clamp((distance + blur) / (2.0 * blur), 0.0, 1.0);
         let soft = 1.0 - tt;
         let falloff = soft * soft * (3.0 - 2.0 * soft);
-        let cov = falloff * falloff * u.opacity * clipped;
+        // Single smoothstep (Phase 5): matches the CPU backend and the
+        // Chrome Gaussian profile at the edge; squaring it halved both.
+        let cov = falloff * u.opacity * clipped;
         return vec4<f32>(u.fill.rgb, cov * u.fill.a);
     }
 

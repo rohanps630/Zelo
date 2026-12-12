@@ -79,9 +79,10 @@ pub(super) fn prop(theme: &Theme, name: &str, value: &str) -> El {
                 .text_wrap(false),
         )
         .child(
+            // State values (Role/Name/States/percent) are Regular
+            // (fix-batch P1/A5): Medium here read as faux-bold labels.
             text(value)
                 .font_size(theme.font_sm)
-                .font_weight(FontWeight::Medium)
                 .fg(theme.text)
                 .flex_grow(1.0)
                 .flex_shrink(1.0)

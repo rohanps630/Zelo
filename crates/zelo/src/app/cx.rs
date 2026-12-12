@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, DirtyFlags, FontFamily, FontStyle, FontWeight, ImageId, ImageStore, Keymap,
-    MotionRegistry, NodeId, NodeKey, PathData, PathId, PathStore, Point, Rect, Size,
-    TextHitRequest, TextHitTest, hit_interactive_key, hit_label, set_focus,
+    Arena, DirtyFlags, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData,
+    PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, hit_interactive_key,
+    hit_label, set_focus,
 };
 use zelo_kit::{ClipboardText, EditOutcome, InteractionState, ScrollState, TextEdit};
 use zelo_platform::Clipboard;
@@ -18,6 +18,8 @@ use zelo_platform::Clipboard;
 use super::runtime::InteractionReads;
 use super::tasks::{TaggedMessage, TaskToken};
 use super::timers::{TimerId, TimerQueue};
+mod field;
+
 use super::{AppEvent, WakeupSender};
 
 /// Borrowed access to the retained state available while building a view.
@@ -52,20 +54,10 @@ pub struct Cx<'a> {
     pub(super) close_cancelled: &'a mut bool,
     /// Runtime motion registry; reduced-motion is toggled through [`Cx::set_reduced_motion`].
     pub(super) motion: &'a mut MotionRegistry,
+    /// OS accessibility-display snapshot; see [`Cx::accessibility`].
+    pub(super) display: zelo_platform::DisplaySettings,
     pub viewport: Size,
     pub scale_factor: f32,
-}
-
-/// Laid-out geometry and font of the focused text field, read from
-/// the arena node so [`Cx::edit_text`] can supply the kit's measured
-/// path (T27d/T35b): inner content width plus the run's font inputs.
-#[derive(Debug, Clone, Copy)]
-struct FieldGeometry {
-    wrap_width: f32,
-    font_size: f32,
-    weight: FontWeight,
-    family: FontFamily,
-    font_style: FontStyle,
 }
 
 impl std::fmt::Debug for Cx<'_> {
@@ -159,15 +151,27 @@ impl Cx<'_> {
             AppEvent::Text(text) => {
                 let before = edit.text().to_owned();
                 edit.insert(text);
-                if let Some(geometry) = geometry
-                    && !edit.is_multiline()
-                {
+                // Single-line fields follow the caret horizontally by
+                // measured prefix width; multiline fields (H7) follow
+                // vertically by logical line at the model's viewport
+                // height (the painted well height). The measured call
+                // no-ops for multiline, so both run unconditionally —
+                // this also covers the no-geometry fallback, where the
+                // vertical follow is the only one that can run.
+                if let Some(geometry) = geometry {
                     let mut measure =
                         Self::field_measure(&mut self.text, geometry, self.scale_factor);
                     edit.scroll_caret_into_view_with(geometry.wrap_width, &mut measure);
                 }
+                if edit.is_multiline() {
+                    let height = edit.viewport_height();
+                    edit.scroll_caret_into_view_h(height);
+                }
                 EditOutcome {
                     handled: true,
+                    // An insert that changed the text also moved the
+                    // caret (and possibly the scroll follow with it);
+                    // an empty/filtered-out insert moved neither.
                     changed: before != edit.text(),
                     error: None,
                 }
@@ -216,46 +220,6 @@ impl Cx<'_> {
                 }
             }
             _ => EditOutcome::default(),
-        }
-    }
-
-    /// Geometry/font of the focused node, if the arena has one laid
-    /// out. `wrap_width` is the inner content width (bounds minus
-    /// horizontal padding; views encode horizontal scroll into that
-    /// padding symmetrically, so the sum stays the well width).
-    fn focused_field_geometry(&self) -> Option<FieldGeometry> {
-        let focused = self.arena.focused()?;
-        let node = self.arena.get(focused)?;
-        Some(FieldGeometry {
-            wrap_width: (node.bounds.width - node.layout.padding.horizontal()).max(0.0),
-            font_size: node.font_size,
-            weight: node.font_weight,
-            family: node.font_family,
-            font_style: node.font_style,
-        })
-    }
-
-    /// Prefix-width measure over the runtime's text engine (T27d):
-    /// shaped widths via [`TextHitTest::text_width`], falling back to
-    /// the kit's 0.55em approximation when no engine is attached.
-    /// Takes the engine slot directly (not `&mut self`) so the
-    /// clipboard adapter can borrow its own field alongside.
-    fn field_measure<'e, 'i>(
-        engine: &'e mut Option<&'i mut (dyn TextHitTest + 'i)>,
-        geometry: FieldGeometry,
-        scale_factor: f32,
-    ) -> impl FnMut(&str) -> f32 + 'e {
-        move |prefix: &str| {
-            let measured = engine.as_mut().and_then(|engine| {
-                let request =
-                    TextHitRequest::new(prefix, geometry.font_size, Point::ZERO, Point::ZERO)
-                        .weight(geometry.weight)
-                        .family(geometry.family)
-                        .font_style(geometry.font_style)
-                        .dpr(scale_factor);
-                engine.text_width(&request)
-            });
-            measured.unwrap_or_else(|| prefix.chars().count() as f32 * geometry.font_size * 0.55)
         }
     }
 
@@ -458,6 +422,15 @@ impl Cx<'_> {
         self.motion.set_reduced_motion(reduced);
     }
 
+    /// Current OS accessibility-display settings (Phase 7/J7): Reduce
+    /// Motion, Increase Contrast, Reduce Transparency. Changes arrive
+    /// as [`AppEvent::AccessibilityChanged`]; a view that reads this
+    /// rebuilds through that event's `Update::Rebuild`.
+    #[must_use]
+    pub fn accessibility(&self) -> zelo_platform::DisplaySettings {
+        self.display
+    }
+
     /// Scrolls `state` the minimum amount that puts the focused control back
     /// inside `view` (screen-space rect), returning `true` when it moved.
     ///
@@ -502,11 +475,16 @@ impl Cx<'_> {
     pub fn focus_node(&mut self, target: Option<NodeId>) {
         let previous = self.arena.focused();
         let _ = set_focus(self.arena, target);
-        if let Some(previous) = previous {
-            let _ = self.arena.mark_dirty(previous, DirtyFlags::PAINT);
-        }
-        if let Some(target) = target {
-            let _ = self.arena.mark_dirty(target, DirtyFlags::PAINT);
+        // Subtrees, not just the endpoints: a control's ring often rides
+        // on a part (checkbox box, slider thumb) inheriting this focus.
+        for root in [previous, target].into_iter().flatten() {
+            let mut stack = vec![root];
+            while let Some(id) = stack.pop() {
+                if let Some(children) = self.arena.get(id).map(|node| node.children.clone()) {
+                    stack.extend(children);
+                }
+                let _ = self.arena.mark_dirty(id, DirtyFlags::PAINT);
+            }
         }
     }
 

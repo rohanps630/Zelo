@@ -17,6 +17,7 @@ mod events;
 mod helpers;
 mod labels;
 mod metrics;
+mod nav;
 mod page;
 mod pages;
 mod palette;
@@ -25,6 +26,7 @@ mod playground;
 mod shell;
 mod stage;
 mod state;
+mod system_events;
 mod template;
 mod text_input;
 mod util;
@@ -66,26 +68,22 @@ const NAV_FORWARD: ActionId = ActionId::new("catalog.nav-forward");
 
 /// Rows in the virtualized list page.
 pub(super) const LIST_ROWS: usize = 100_000;
-/// Logical height of one virtualized row.
+/// Logical height of one virtualized row (the `row_h_compact` token value).
 pub(super) const LIST_ROW_H: f32 = 24.0;
 /// Height of the list's clipping viewport.
 pub(super) const LIST_VIEW_H: f32 = 260.0;
 
 /// Rows the scroll-view page holds.
 pub(super) const SCROLL_ROWS: usize = 14;
-/// Height of one scroll-view row.
-pub(super) const SCROLL_ROW_H: f32 = 26.0;
+/// Height of one scroll-view row (the `row_h` token value, Phase 4 H11).
+pub(super) const SCROLL_ROW_H: f32 = 28.0;
 /// Height of the scroll-view viewport.
 pub(super) const SCROLL_VIEW_H: f32 = 168.0;
 
 /// Vertical gap between a trigger and the overlay it opens.
 pub(super) const OVERLAY_GAP: f32 = 2.0;
-/// Height of one option inside a select panel.
-const SELECT_OPTION_H: f32 = 30.0;
-/// Padding a menu or select panel adds around its rows.
-const PANEL_PAD: f32 = 4.0;
-/// Gap a panel leaves between two rows.
-const PANEL_GAP: f32 = 2.0;
+// Select panel metrics come from the theme tokens (`option_h`,
+// `space_xs`) at the one call site in `shell.rs` (Phase 4, H11).
 
 /// Side of the in-memory RGBA8 gradient the image page uploads.
 const RGBA_SIZE: u32 = 8;
@@ -113,12 +111,21 @@ enum Drag {
     PageScrollbar,
     SidebarScrollbar,
     ScrollViewBar,
+    ListScrollbar,
 }
 
 /// The Zelo component catalog application.
 #[derive(Debug)]
 pub struct Catalog {
     dark: bool,
+    /// User theme choice (Phase 7/J6): `Some` wins over the OS theme
+    /// until toggled again; `None` follows `ThemeChanged`. Explicit
+    /// `with_theme`/`with_page` pin it (goldens/headless unchanged).
+    theme_override: Option<bool>,
+    /// OS accessibility display settings (Phase 7/J7).
+    display: zelo_platform::DisplaySettings,
+    /// File currently hovered by a drag (Phase 7/J13), for the cue.
+    drop_hover: Option<std::path::PathBuf>,
     /// Runtime primary modifier (from the keymap in `init`); labels read it.
     mac_primary: bool,
     page: PageId,
@@ -158,6 +165,8 @@ pub struct Catalog {
     progress: f32,
     tab: usize,
     list: VirtualList,
+    /// Scrollbar state synced to `list` each view (Phase 4, C6).
+    list_scroll: ScrollState,
     table: TableState,
     table_rows: Vec<Vec<String>>,
     scroll_view: ScrollState,
@@ -213,10 +222,16 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Catalog on the dark ramp, showing the overview.
+    /// Catalog showing the overview, following the OS theme (Phase 7/J6).
+    ///
+    /// Starts on the dark ramp as a placeholder: the platform delivers
+    /// the real OS theme as `ThemeChanged` before the first frame, and
+    /// the catalog tracks it until the user toggles a theme explicitly.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_page(PageId::Overview, true)
+        let mut catalog = Self::with_page(PageId::Overview, true);
+        catalog.theme_override = None;
+        catalog
     }
 
     /// Catalog on the dark ramp when `dark`, else on the light one.
@@ -233,6 +248,9 @@ impl Catalog {
         list.set_viewport_height(LIST_VIEW_H);
         Self {
             dark,
+            theme_override: Some(dark),
+            display: zelo_platform::DisplaySettings::default(),
+            drop_hover: None,
             mac_primary: platform::is_mac_primary(),
             page,
             filter: TextEdit::single_line().with_placeholder(labels::FILTER),
@@ -270,6 +288,7 @@ impl Catalog {
             image_fit: ImageFit::Cover,
             progress: 0.62,
             tab: 0,
+            list_scroll: ScrollState::new(LIST_ROWS as f32 * LIST_ROW_H).with_viewport(LIST_VIEW_H),
             list,
             table: TableState::new(),
             table_rows: table_rows(),
@@ -347,38 +366,6 @@ impl Catalog {
         self.dark
     }
 
-    /// Opens `page`, resetting the stage scroll; `true` when the page changed.
-    ///
-    /// A user navigation pushes the previous page onto the back stack and
-    /// clears the forward stack. Programmatic sweeps (`zelo check`) call
-    /// this too, which only grows the (invisible-to-them) history.
-    pub fn open_page(&mut self, page: PageId) -> bool {
-        let changed = self.page != page;
-        if changed {
-            self.history_back.push(self.page);
-            self.history_forward.clear();
-        }
-        self.show_page(page)
-    }
-
-    /// Moves to an already-decided `page` without touching history.
-    fn show_page(&mut self, page: PageId) -> bool {
-        self.a11y.arm();
-        self.a11y.blank();
-        if self.page != page {
-            self.recent_pages.retain(|recent| *recent != page);
-            self.recent_pages.insert(0, page);
-            self.recent_pages.truncate(5);
-        }
-        self.drag = Drag::None;
-        self.tooltip = false;
-        self.sidebar_open = false;
-        let changed = self.page != page;
-        self.page = page;
-        let scrolled = self.stage_scroll.scroll_to_start();
-        changed || scrolled
-    }
-
     /// How many times `view()` has run (perf measurement).
     #[must_use]
     pub fn view_calls(&self) -> u32 {
@@ -392,11 +379,28 @@ impl Catalog {
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
+        let theme = if self.dark {
             Theme::dark()
         } else {
             Theme::light()
+        };
+        // J7: OS accessibility display options reshape the ramp. Gated
+        // off wasm (no probe producers there yet; P8) for the gz budget.
+        #[cfg(not(target_arch = "wasm32"))]
+        let theme = self.apply_display(theme);
+        theme
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn apply_display(&self, theme: Theme) -> Theme {
+        let mut theme = theme;
+        if self.display.increase_contrast {
+            theme = theme.high_contrast();
         }
+        if self.display.reduce_transparency {
+            theme = theme.opaque();
+        }
+        theme
     }
 
     /// Label of the theme toggle: the mode it switches to.
@@ -487,7 +491,12 @@ impl App for Catalog {
         if template::tick_a11y(self, cx) {
             update = Update::Rebuild;
         }
-        if !self.switch_spring.is_settled() {
+        if self.display.reduce_motion && !self.switch_spring.is_settled() {
+            // J7: Reduce Motion settles app springs immediately.
+            self.switch_spring.value = self.switch_spring.target;
+            self.switch_spring.velocity = 0.0;
+            update = Update::Rebuild;
+        } else if !self.switch_spring.is_settled() {
             // Snap the spring's sub-pixel velocity tail: at 120Hz the
             // last 1% of travel takes most of a second to formally
             // settle, repainting the thumb invisibly meanwhile and

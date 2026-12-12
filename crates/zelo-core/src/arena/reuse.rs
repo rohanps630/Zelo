@@ -97,6 +97,7 @@ impl Node {
             || self.description != next.description
             || self.live != next.live
             || self.interaction_styles != next.interaction_styles
+            || self.paint_focus_ring != next.paint_focus_ring
             || self.pointer_events != next.pointer_events
             || self.text_align != next.text_align
             || self.center_vertical != next.center_vertical

@@ -80,6 +80,19 @@ pub(crate) fn element_point(canvas: &HtmlCanvasElement, client_x: f64, client_y:
     )
 }
 
+/// CSS `cursor` value for a runtime cursor shape (Phase 8/G2).
+#[must_use]
+pub(crate) fn cursor_css(cursor: zelo::prelude::CursorIcon) -> &'static str {
+    use zelo::prelude::CursorIcon;
+    match cursor {
+        CursorIcon::Default => "auto",
+        CursorIcon::Pointer => "pointer",
+        CursorIcon::Text => "text",
+        CursorIcon::ResizeHorizontal => "ew-resize",
+        CursorIcon::ResizeVertical => "ns-resize",
+    }
+}
+
 pub(crate) fn pointer_button(button: i16) -> PointerButton {
     match button {
         2 => PointerButton::Secondary,
@@ -256,6 +269,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
             state
                 .runtime
                 .handle_app_event(AppEvent::PointerMoved(point));
+            state.sync_cursor();
             // Hover paints only through a frame; without this the
             // pointermove path stalls until some other event frames.
             if state.runtime.wants_frame() {
@@ -366,6 +380,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
         Closure::wrap(Box::new(move |_event: Event| {
             let mut state = left.borrow_mut();
             state.runtime.handle_app_event(AppEvent::PointerLeft);
+            state.sync_cursor();
             if state.runtime.wants_frame() {
                 state.frame();
             }
@@ -508,6 +523,16 @@ mod tests {
         assert_eq!(wheel_delta(-0.5, 2, 600.0), -300.0);
         // Unknown modes fall back to pixels.
         assert_eq!(wheel_delta(10.0, 99, 600.0), 10.0);
+    }
+
+    #[test]
+    fn cursor_shapes_map_to_css_values() {
+        use zelo::prelude::CursorIcon;
+        assert_eq!(cursor_css(CursorIcon::Default), "auto");
+        assert_eq!(cursor_css(CursorIcon::Pointer), "pointer");
+        assert_eq!(cursor_css(CursorIcon::Text), "text");
+        assert_eq!(cursor_css(CursorIcon::ResizeHorizontal), "ew-resize");
+        assert_eq!(cursor_css(CursorIcon::ResizeVertical), "ns-resize");
     }
 
     #[test]

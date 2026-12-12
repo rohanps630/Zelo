@@ -13,6 +13,9 @@ use zelo_core::{Arena, Key, KeyChord, NodeId, Rect, SemanticRole, Size};
 
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 
+mod focus;
+pub(crate) use focus::FocusTracker;
+
 /// Hard cap on canvas backing-store dimensions (hostile CSS/DPR guard).
 pub(super) const MAX_CANVAS_DIM: u32 = 16384;
 
@@ -37,57 +40,17 @@ pub(crate) struct WebState<A: App> {
     /// Hidden semantic mirror (Phase 4b); `None` when the document
     /// refused it, in which case the canvas label is all AT gets.
     pub(super) access_mirror: Option<crate::access::AccessMirror>,
-}
-
-/// Canvas + window focus as two DOM facts; the runtime hears
-/// `FocusChanged` only on conjunction changes (window handlers are an
-/// idempotent backstop; duplicate edges collapse to one event).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct FocusTracker {
-    canvas_focused: bool,
-    window_focused: bool,
-}
-
-impl FocusTracker {
-    /// At mount the canvas is unfocused; the window counts as focused
-    /// (its initial `focus` may have fired before listeners attached).
-    pub(super) fn new() -> Self {
-        Self {
-            canvas_focused: false,
-            window_focused: true,
-        }
-    }
-
-    /// Whether the runtime currently believes the app is focused.
-    #[must_use]
-    pub(super) fn reported(&self) -> bool {
-        self.canvas_focused && self.window_focused
-    }
-
-    /// Folds a canvas `focus`/`blur` edge in; returns the payload to
-    /// dispatch when the reported state actually changed.
-    pub(super) fn canvas_focus(&mut self, focused: bool) -> Option<bool> {
-        let before = self.reported();
-        self.canvas_focused = focused;
-        settle(before, self.reported())
-    }
-
-    /// Folds a window `focus`/`blur` edge in (see [`Self::canvas_focus`]).
-    pub(super) fn window_focus(&mut self, focused: bool) -> Option<bool> {
-        let before = self.reported();
-        self.window_focused = focused;
-        settle(before, self.reported())
-    }
-}
-
-impl Default for FocusTracker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-fn settle(before: bool, after: bool) -> Option<bool> {
-    (after != before).then_some(after)
+    /// Lazy web-font fetch bookkeeping (P2); see `font_loader.rs`.
+    pub(super) font_tracker: crate::font_loader::FallbackTracker,
+    /// Self-handle for async font-fetch completions; set by `mount`
+    /// right after the `Rc` is created (weak upgrades would also
+    /// work, but the handle owns the state, so a plain Rc clone in
+    /// the fetch task matches the frame-callback ownership).
+    pub(super) self_state: Option<Rc<RefCell<WebState<A>>>>,
+    /// Last CSS cursor written to the canvas (Phase 8/G2); `None`
+    /// before the first sync. Compared so pointermove never churns
+    /// the DOM style when the shape is unchanged.
+    pub(super) last_cursor: Option<&'static str>,
 }
 
 /// One focus-edge listener into the mount's [`FocusTracker`].
@@ -254,6 +217,16 @@ impl<A: App> WebState<A> {
         self.runtime.wants_frame()
     }
 
+    /// Applies the runtime's cursor shape to the canvas, writing the
+    /// DOM style only when it changed (Phase 8/G2).
+    pub(super) fn sync_cursor(&mut self) {
+        let css = crate::listeners::cursor_css(self.runtime.cursor());
+        if self.last_cursor != Some(css) {
+            self.last_cursor = Some(css);
+            let _ = self.presenter.canvas().style().set_property("cursor", css);
+        }
+    }
+
     pub(super) fn frame(&mut self) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick);
@@ -268,6 +241,9 @@ impl<A: App> WebState<A> {
         if let Err(error) = self.present_dirty() {
             log_error("zelo-web present failed", &error);
         }
+        // P2: start lazy fallback fetches for any script this frame
+        // shaped to .notdef; completions register + re-frame.
+        self.poll_fallback_fonts();
         if self.wants_more_frames() {
             self.schedule();
         }

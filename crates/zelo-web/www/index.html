@@ -2,15 +2,75 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Zelo Catalog (Web)</title>
+    <!-- Browser chrome follows the OS colour scheme (Phase 8/H10): the
+         light values are the catalog light theme's bg (#e8eaef), the dark
+         values its dark bg (#111419), so first paint never flashes dark
+         on a light system. The canvas app itself starts in the catalog's
+         own theme; see docs/LIMITATIONS.md (web platform entry). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#e8eaef" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111419" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111419'/%3E%3Ctext x='32' y='44' font-family='sans-serif' font-size='36' font-weight='700' fill='%23ffffff' text-anchor='middle'%3EZ%3C/text%3E%3C/svg%3E"
+    />
     <style>
-      html, body { margin: 0; height: 100%; background: #101114; }
-      #zelo-canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      :root { color-scheme: light dark; }
+      html, body {
+        margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+        background: #e8eaef; color: #1a1d24;
+      }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #111419; color: #e8eaef; }
+      }
+      #zelo-canvas {
+        display: block; width: 100vw; height: 100vh; height: 100dvh;
+        /* Pinch-zoom is allowed for the page; single-finger pan has
+           nowhere to go (no scrollable overflow). The wasm mount sets
+           inline `touch-action: none` for capture hosts; this demo page
+           relaxes it to `manipulation` after init (see the module
+           script) so pinch-zoom works here without changing the wasm. */
+        touch-action: manipulation;
+      }
+      #zelo-loading, #zelo-error {
+        position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 16px;
+        font: 15px system-ui, sans-serif; text-align: center; padding: 24px;
+      }
+      #zelo-error[hidden], #zelo-loading[hidden] { display: none; }
+      #zelo-loading .spinner {
+        width: 36px; height: 36px; border-radius: 50%;
+        border: 4px solid currentColor; border-top-color: transparent;
+        opacity: 0.7; animation: zelo-spin 0.9s linear infinite;
+      }
+      @keyframes zelo-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) {
+        #zelo-loading .spinner { animation: none; }
+      }
+      #zelo-error button {
+        font: inherit; padding: 8px 18px; border-radius: 8px; cursor: pointer;
+        border: 1px solid currentColor; background: transparent; color: inherit;
+      }
+      noscript p { font: 15px system-ui, sans-serif; text-align: center; padding: 24px; }
     </style>
   </head>
   <body>
-    <canvas id="zelo-canvas"></canvas>
+    <canvas id="zelo-canvas" aria-label="Zelo application"></canvas>
+    <div id="zelo-loading" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <div>Loading Zelo Catalog…</div>
+    </div>
+    <div id="zelo-error" role="alert" hidden>
+      <div>
+        <strong>Zelo failed to load.</strong>
+        <div id="zelo-error-detail">The WebAssembly module could not be started.</div>
+      </div>
+      <button type="button" id="zelo-retry">Reload page</button>
+    </div>
+    <noscript>
+      <p>Zelo Catalog needs JavaScript and WebAssembly to run.</p>
+    </noscript>
     <script type="module">
       // Build the catalog into this directory with the repo script
       // (wasm-pack, --features catalog; without that feature this page
@@ -19,7 +79,49 @@
       // then serve this directory statically, e.g.
       //   python3 -m http.server --directory crates/zelo-web/www 8000
       import init from "./zelo_web.js";
-      init();
+
+      const canvas = document.getElementById("zelo-canvas");
+      const loading = document.getElementById("zelo-loading");
+      const errorBox = document.getElementById("zelo-error");
+      const errorDetail = document.getElementById("zelo-error-detail");
+      document.getElementById("zelo-retry").addEventListener("click", () => {
+        location.reload();
+      });
+
+      // Browser zoom (Ctrl+/pinch) changes devicePixelRatio and the CSS
+      // viewport without always firing a window resize. Re-dispatch it:
+      // the wasm resize path no-ops when the physical size is unchanged.
+      let zoomTimer = null;
+      const notifyZoom = () => {
+        clearTimeout(zoomTimer);
+        zoomTimer = setTimeout(() => window.dispatchEvent(new Event("resize")), 50);
+      };
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", notifyZoom);
+      }
+      const watchResolution = () => {
+        const query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        query.addEventListener("change", () => { notifyZoom(); watchResolution(); }, { once: true });
+      };
+      watchResolution();
+
+      init()
+        .then(() => {
+          // First frame is presented synchronously during start(), so by
+          // the time init() resolves the canvas already shows the app.
+          loading.hidden = true;
+          // Relax the mount's inline touch-action so pinch-zoom works on
+          // this page (the stylesheet value is overridden inline by the
+          // wasm). manipulation = pan + pinch-zoom, no double-tap zoom.
+          canvas.style.touchAction = "manipulation";
+        })
+        .catch((error) => {
+          loading.hidden = true;
+          errorDetail.textContent =
+            "The WebAssembly module could not be started. Check your connection and reload.";
+          errorBox.hidden = false;
+          console.error("zelo-web init failed", error);
+        });
     </script>
   </body>
 </html>

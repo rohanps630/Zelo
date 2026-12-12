@@ -20,11 +20,27 @@ if ! command -v wasm-pack >/dev/null 2>&1; then
   exit 1
 fi
 
+# Phase 9: whole-crate codegen for the demo bundle only (this script is
+# not on the CI path; host/desktop builds keep the workspace profile).
+# Measured on the P9 tree: gz 1,573,145 -> 1,545,538 B with identical
+# semantics and optimisation level — H7's multiline caret-follow
+# retention fits without raising the budget above. Compile time grows.
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-1}"
+
 wasm-pack build crates/zelo-web \
   --target web \
   --release \
   --out-dir www \
   -- --features catalog
+
+# P2 lazy fallback fonts: copy the tracked per-script subsets next to
+# the wasm (they are fetched on demand only, never inlined above).
+fonts_src="$ROOT/crates/zelo-web/assets/fonts"
+if [ -d "$fonts_src" ]; then
+  mkdir -p "$ROOT/crates/zelo-web/www/fonts"
+  cp -R "$fonts_src/." "$ROOT/crates/zelo-web/www/fonts/"
+  echo "Copied lazy fallback fonts: $fonts_src -> crates/zelo-web/www/fonts/"
+fi
 
 wasm_file="$ROOT/crates/zelo-web/www/zelo_web_bg.wasm"
 if [ ! -f "$wasm_file" ]; then

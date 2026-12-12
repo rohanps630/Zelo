@@ -165,7 +165,6 @@ fn atlas_skew_transform_slants_the_mask() {
         variations: &[],
         embolden: false,
         subpixel_x: 0.0,
-        subpixel_y: 0.0,
     };
     let mut found = None;
     for glyph_id in 30..90_u32 {

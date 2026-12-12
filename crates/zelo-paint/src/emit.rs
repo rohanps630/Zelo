@@ -1,8 +1,12 @@
 //! Post-layout arena walk: dirty-region recording and `PaintIR` emission.
 
-use zelo_core::{Arena, BoxShadow, Color, DirtyFlags, NodeId, Overflow, Point, Rect, Size};
+use zelo_core::{Arena, Color, DirtyFlags, NodeId, Overflow, Point, Rect, Size};
 
 use super::{DirtyRegions, PaintList, TextRunSpec};
+
+mod helpers;
+
+use helpers::{dirty_bounds, focus_ring_of};
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
 pub fn emit_arena(
@@ -25,6 +29,23 @@ pub fn emit_arena_with_interaction(
     hovered: Option<NodeId>,
     pressed: Option<NodeId>,
 ) {
+    emit_arena_with_caret(arena, root, paint, dirty, hovered, pressed, true);
+}
+
+/// Like [`emit_arena_with_interaction`], plus the caret-blink phase
+/// (Phase 7/J8): while `caret_visible` is false, collapsed selections
+/// (carets) paint with a transparent caret colour — selection ranges
+/// still highlight. The runtime owns the ~0.53 s toggle.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_arena_with_caret(
+    arena: &Arena,
+    root: NodeId,
+    paint: &mut PaintList<'_>,
+    dirty: &mut DirtyRegions,
+    hovered: Option<NodeId>,
+    pressed: Option<NodeId>,
+    caret_visible: bool,
+) {
     let focused = arena.focused();
     emit_tree(
         arena,
@@ -34,6 +55,7 @@ pub fn emit_arena_with_interaction(
             id: root,
             clip: None,
             accum: Point::ZERO,
+            caret_visible,
             interaction: InteractionIds {
                 hovered,
                 pressed,
@@ -52,8 +74,10 @@ pub fn emit_arena_with_interaction(
 }
 
 /// Effective `(bg, fg, border_width, border_color)` for one node under the
-/// current interaction state. Precedence per property: active > hover >
-/// focus > base. Disabled nodes never override.
+/// current interaction state. Fills resolve active > hover > focus > base;
+/// borders resolve focus > active > hover, so a focused control under the
+/// pointer (or a press) keeps its focus colour instead of the hover grey
+/// (B3). Disabled nodes never override.
 fn resolve_paint(
     node: &zelo_core::Node,
     hovered: bool,
@@ -84,76 +108,48 @@ fn resolve_paint(
         }
         None
     };
-    let pick_width = |active: Option<f32>, hover: Option<f32>, focus: Option<f32>| {
+    // Borders are focus-first (B3): the ring colour wins over hover/active
+    // border colours whenever the control is focused, per property.
+    let pick_border_width = |active: Option<f32>, hover: Option<f32>, focus: Option<f32>| {
+        if focused && let Some(w) = focus {
+            return Some(w);
+        }
         if pressed && let Some(w) = active {
             return Some(w);
         }
         if hovered && let Some(w) = hover {
             return Some(w);
         }
-        if focused && let Some(w) = focus {
-            return Some(w);
+        None
+    };
+    let pick_border_color = |active: Option<Color>, hover: Option<Color>, focus: Option<Color>| {
+        if focused && let Some(color) = focus {
+            return Some(color);
+        }
+        if pressed && let Some(color) = active {
+            return Some(color);
+        }
+        if hovered && let Some(color) = hover {
+            return Some(color);
         }
         None
     };
     (
         pick(styles.active_bg, styles.hover_bg, styles.focus_bg).or(base.0),
         pick(styles.active_fg, styles.hover_fg, styles.focus_fg).or(base.1),
-        pick_width(
+        pick_border_width(
             styles.active_border_width,
             styles.hover_border_width,
             styles.focus_border_width,
         )
         .unwrap_or(base.2),
-        pick(
+        pick_border_color(
             styles.active_border_color,
             styles.hover_border_color,
             styles.focus_border_color,
         )
         .unwrap_or(base.3),
     )
-}
-
-/// How far a shadow paints past each surface edge, in logical pixels.
-/// The shadow box sits at `rect + offset` spread by `spread` and blurred by
-/// `blur`, so reach is asymmetric: it extends further on the offset side.
-fn shadow_reach(shadow: BoxShadow) -> (f32, f32, f32, f32) {
-    let base = shadow.blur.max(0.0) + shadow.spread;
-    (
-        (base - shadow.offset_x).max(0.0),
-        (base - shadow.offset_y).max(0.0),
-        (base + shadow.offset_x).max(0.0),
-        (base + shadow.offset_y).max(0.0),
-    )
-}
-
-/// Records the pixels `bounds` used to occupy, including elevation and clip.
-fn dirty_bounds(
-    bounds: Rect,
-    shadow: Option<BoxShadow>,
-    clip: Option<Rect>,
-    dirty: &mut DirtyRegions,
-) {
-    if bounds.is_empty() {
-        return;
-    }
-    let mut region = bounds;
-    // Elevation paints outside the surface, so its reach repaints too.
-    if let Some(shadow) = shadow {
-        let (left, top, right, bottom) = shadow_reach(shadow);
-        region = Rect::new(
-            region.x - left,
-            region.y - top,
-            region.width + left + right,
-            region.height + top + bottom,
-        );
-    }
-    // Pixels outside an ancestor's clip were never on screen, so the region
-    // never has to reach past it.
-    if let Some(clip) = clip {
-        region = region.intersect(clip);
-    }
-    dirty.push(region);
 }
 
 /// Emits one node and its subtree, with the screen-space ancestor clip and the
@@ -202,6 +198,8 @@ struct EmitFrame {
     id: NodeId,
     clip: Option<Rect>,
     accum: Point,
+    /// Caret-blink phase for the whole tree (Phase 7/J8).
+    caret_visible: bool,
     interaction: InteractionIds,
     inherited: InheritedInteraction,
     entered: bool,
@@ -239,6 +237,7 @@ fn emit_tree(
                     node.prev_bounds
                         .translated(stack[top].accum + node.prev_offset),
                     node.shadow,
+                    focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
                     stack[top].clip,
                     dirty,
                 );
@@ -267,7 +266,13 @@ fn emit_tree(
                     .prev_bounds
                     .translated(stack[top].accum + node.prev_offset)
                     .union(node.bounds.translated(total));
-                dirty_bounds(region, node.shadow, stack[top].clip, dirty);
+                dirty_bounds(
+                    region,
+                    node.shadow,
+                    focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
+                    stack[top].clip,
+                    dirty,
+                );
             }
 
             // Transform-only motion: the subtree paints in local
@@ -286,18 +291,6 @@ fn emit_tree(
                 paint.push_box_shadow(node.bounds, node.radius, shadow);
             }
 
-            // Scrolling and hidden containers clip their content to
-            // their own bounds.
-            let clipped = !node.bounds.is_empty()
-                && matches!(
-                    node.layout.overflow,
-                    Overflow::Hidden | Overflow::Clip | Overflow::Scroll
-                );
-            stack[top].clipped = clipped;
-            if clipped {
-                paint.push_clip(node.bounds, node.radius);
-            }
-
             // Effective state: this node is the target, or it is a part
             // of the target control (state inherited down through
             // non-interactive parts).
@@ -313,6 +306,44 @@ fn emit_tree(
             let focused = own_focused || (stack[top].inherited.focused && !boundary);
             let (bg, fg, border_width, border_color) =
                 resolve_paint(node, hovered, pressed, focused);
+
+            // Outer focus ring (Phase 3): a stroked rounded rect past the
+            // bounds, pushed *before* this node's own clip so `overflow`
+            // on the control itself cannot clip its ring — ancestor clips
+            // (scroll viewports, panels) still apply, consistently. A
+            // styled specimen (`paint_focus_ring`) paints it without
+            // holding arena focus; several specimens can coexist.
+            if !node.disabled
+                && !node.bounds.is_empty()
+                && (focused || node.paint_focus_ring)
+                && let Some((reach, width, color)) = focus_ring_of(node)
+            {
+                let ring_rect = Rect::new(
+                    node.bounds.x - reach,
+                    node.bounds.y - reach,
+                    node.bounds.width + reach * 2.0,
+                    node.bounds.height + reach * 2.0,
+                );
+                paint.push_rounded_rect(
+                    ring_rect,
+                    node.radius + reach,
+                    Color::TRANSPARENT,
+                    width,
+                    color,
+                );
+            }
+
+            // Scrolling and hidden containers clip their content to
+            // their own bounds.
+            let clipped = !node.bounds.is_empty()
+                && matches!(
+                    node.layout.overflow,
+                    Overflow::Hidden | Overflow::Clip | Overflow::Scroll
+                );
+            stack[top].clipped = clipped;
+            if clipped {
+                paint.push_clip(node.bounds, node.radius);
+            }
             let has_fill = bg.is_some_and(|c| c.a > 0);
             let has_border = border_width > 0.0 && border_color.a > 0;
             let gradient = node.gradient.as_ref().filter(|g| g.is_visible());
@@ -385,7 +416,11 @@ fn emit_tree(
                 spec.letter_spacing = node.letter_spacing;
                 spec.text_overflow = node.text_overflow;
                 spec.selection_color = node.selection_color;
-                spec.caret_color = node.caret_color;
+                spec.caret_color = if stack[top].caret_visible {
+                    node.caret_color
+                } else {
+                    Some(Color::TRANSPARENT)
+                };
                 paint.push_text_run(spec);
             }
 
@@ -419,6 +454,7 @@ fn emit_tree(
                 id: child_id,
                 clip: stack[top].child_clip,
                 accum: stack[top].total,
+                caret_visible: stack[top].caret_visible,
                 interaction: stack[top].interaction,
                 inherited: stack[top].child_inherited,
                 entered: false,

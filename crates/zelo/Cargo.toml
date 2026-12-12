@@ -17,8 +17,11 @@ workspace = true
 [features]
 # Consumers get the framework only: the component catalog and the headless
 # harness bridge are opt-in, so neither the demo app nor the verification stack
-# leaks into a default build.
-default = []
+# leaks into a default build. The default DOES carry the bundled-font stack:
+# a plain `zelo::run` app must render with the same Inter primaries (plus
+# system/lazy fallback behind them) as the catalog and every test (P2/H2).
+# `--no-default-features` remains the system-fonts-only opt-out.
+default = ["zelo-cpu/bundled-font"]
 harness = ["dep:zelo-harness"]
 catalog = ["zelo-cpu/bundled-font"]
 gpu = ["dep:zelo-gpu"]

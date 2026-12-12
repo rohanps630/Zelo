@@ -166,9 +166,14 @@ impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
                 .is_some_and(|id| self.node_focus_was_read(id));
         if focus_was_read {
             self.needs_rebuild = true;
-        } else {
-            self.mark_interaction_paint(None, None, None, None, before, self.arena.focused());
         }
+        // B1: mark the old/new focus holders PAINT on *both* paths. The
+        // rebuild path alone dirties nothing: reconcile preserves the
+        // node's paint attributes (focus is not paint-diffed), so the
+        // frame's dirty list stayed empty and the ring never painted
+        // until an unrelated full repaint. Pending dirt survives
+        // `Node::reuse`, so the mark also lands on the rebuild path.
+        self.mark_interaction_paint(None, None, None, None, before, self.arena.focused());
         self.needs_redraw = true;
     }
 

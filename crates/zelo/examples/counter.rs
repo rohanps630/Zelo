@@ -66,6 +66,8 @@ impl App for Counter {
 
 fn main() -> ExitCode {
     let options = WindowOptions {
+        app_name: Some("Zelo Counter".to_owned()),
+        min_size: Some(Size::new(420.0, 220.0)),
         menu_bar: None,
         title: "Zelo — Counter".to_owned(),
         size: Size::new(420.0, 220.0),

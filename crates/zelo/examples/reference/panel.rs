@@ -61,10 +61,10 @@ impl TaskPanel {
         match self.state {
             TaskState::Idle => "Idle".to_owned(),
             TaskState::Running => format!("Running {}%", self.progress),
-            TaskState::Failed => format!(
-                "Failed: {}",
-                self.error.as_deref().unwrap_or("export failed")
-            ),
+            // H6: the status word only — the error detail renders
+            // once, in red, under the actions (`task-error`), instead
+            // of being duplicated into both lines.
+            TaskState::Failed => "Failed".to_owned(),
             TaskState::Done => "Done".to_owned(),
             TaskState::Cancelled => format!("Cancelled at {}%", self.progress),
         }

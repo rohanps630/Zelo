@@ -54,7 +54,6 @@ fn atlas_embolden_thickens_the_mask() {
         variations: &[],
         embolden,
         subpixel_x: 0.0,
-        subpixel_y: 0.0,
     };
     let mut found = None;
     for glyph_id in 30..90_u32 {

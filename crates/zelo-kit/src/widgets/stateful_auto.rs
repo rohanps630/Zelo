@@ -14,7 +14,7 @@ use super::menus::{MenuItem, menu_auto};
 use super::select::{select_auto, select_menu_auto};
 use super::stateful::{
     AccordionState, CollapsibleState, DISCLOSURE_SIZE, NumberInputState, RangeSliderState,
-    STEPPER_WIDTH,
+    STEPPER_WIDTH, disclosure_container,
 };
 use crate::{El, InteractionState, TextEdit, Theme};
 
@@ -32,9 +32,10 @@ fn accordion_header_auto(theme: &Theme, title: &str, open: bool, enabled: bool) 
         .bg(theme.surface)
         .hover_bg(theme.surface_hover)
         .active_bg(theme.surface_active)
-        .border(theme.border_hairline, theme.border)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(theme.focus_ring)
+        // No border of its own (Phase 4, C7): the container owns it.
+        .focus_ring_width(theme.border_thick)
+        .focus_ring_gap(theme.focus_gap)
+        .focus_ring_color(theme.focus_ring)
         .radius(theme.radius_sm)
         .children([
             El::new()
@@ -66,19 +67,8 @@ pub fn collapsible_auto(
     state: CollapsibleState,
     enabled: bool,
 ) -> El {
-    let mut column = crate::col()
-        .role(SemanticRole::Container)
-        .gap(theme.space_sm)
-        .child(accordion_header_auto(
-            theme,
-            title,
-            state.is_open(),
-            enabled,
-        ));
-    if state.is_open() {
-        column = column.child(body);
-    }
-    column
+    let header = accordion_header_auto(theme, title, state.is_open(), enabled);
+    disclosure_container(theme, header, state.is_open().then_some(body))
 }
 
 /// State-free [`super::stateful::accordion`]: section headers paint
@@ -95,16 +85,11 @@ pub fn accordion_auto(
         .gap(theme.space_sm);
     for (index, (title, body)) in sections.into_iter().enumerate() {
         let open = state.is_open(index);
-        column = column.child(
-            crate::col().gap(theme.space_sm).children(
-                [
-                    Some(accordion_header_auto(theme, &title, open, enabled)),
-                    open.then_some(body),
-                ]
-                .into_iter()
-                .flatten(),
-            ),
-        );
+        column = column.child(disclosure_container(
+            theme,
+            accordion_header_auto(theme, &title, open, enabled),
+            open.then_some(body),
+        ));
     }
     column
 }
@@ -123,22 +108,38 @@ pub fn number_input_auto(
 ) -> El {
     let minus_label = format!("{label} decrease");
     let plus_label = format!("{label} increase");
-    let stepper = |text: &str, step_label: String, step_on: bool| {
+    let stepper = |kind: IconKind, step_label: String, step_on: bool| {
         let base = if step_on {
-            button_auto(theme, text, ButtonVariant::Secondary, true)
+            button_auto(theme, "", ButtonVariant::Secondary, true)
         } else {
             button_styled(
                 theme,
-                text,
+                "",
                 ButtonVariant::Secondary,
                 InteractionState::IDLE.disable(),
             )
         };
-        base.w(STEPPER_WIDTH).label(step_label).numeric(
-            f64::from(state.value()),
-            f64::from(state.min()),
-            f64::from(state.max()),
-        )
+        let glyph = if step_on {
+            theme.text
+        } else {
+            theme.text_muted
+        };
+        base.px(0.0, 0.0)
+            .child(
+                El::new()
+                    .w(16.0)
+                    .h(16.0)
+                    .flex_shrink(0.0)
+                    .fg(glyph)
+                    .icon(kind),
+            )
+            .w(STEPPER_WIDTH)
+            .label(step_label)
+            .numeric(
+                f64::from(state.value()),
+                f64::from(state.min()),
+                f64::from(state.max()),
+            )
     };
     crate::row()
         .role(SemanticRole::Container)
@@ -147,9 +148,9 @@ pub fn number_input_auto(
         .align(AlignItems::Center)
         .h(theme.control_h)
         .children([
-            stepper("-", minus_label, state.value() > state.min()),
+            stepper(IconKind::Minus, minus_label, state.value() > state.min()),
             edit.view_auto(theme, enabled).flex_grow(1.0),
-            stepper("+", plus_label, state.value() < state.max()),
+            stepper(IconKind::Plus, plus_label, state.value() < state.max()),
         ])
 }
 
@@ -170,8 +171,9 @@ pub fn range_slider_auto(
     )
 }
 
-/// State-free [`super::color::color_picker`]: the hue slider is
-/// `slider_auto`.
+/// State-free [`super::color::color_picker`]: hue, saturation, and
+/// value sliders are `slider_auto` (Phase 5, F3 — the auto form used
+/// to ship hue only while the page claimed HSV editing).
 #[must_use]
 pub fn color_picker_auto(
     theme: &Theme,
@@ -199,6 +201,8 @@ pub fn color_picker_auto(
                 .border(theme.border_hairline, theme.border)
                 .radius(theme.radius_md),
             slider_auto(theme, "Hue", state.hue() / 360.0, width, enabled),
+            slider_auto(theme, "Saturation", state.saturation(), width, enabled),
+            slider_auto(theme, "Value", state.value(), width, enabled),
             crate::text(hex)
                 .font_size(theme.font_sm)
                 .fg(theme.text_secondary)
@@ -207,7 +211,8 @@ pub fn color_picker_auto(
 }
 
 /// State-free [`super::advanced::combobox`]: `select_auto` trigger and
-/// `select_menu_auto` panel, both painting declaratively.
+/// `select_menu_auto` panel, both painting declaratively. `width` is
+/// the trigger width and the panel width alike (Phase 4, C2).
 #[must_use]
 pub fn combobox_auto(
     theme: &Theme,
@@ -220,7 +225,9 @@ pub fn combobox_auto(
     let selected = state
         .selected()
         .and_then(|index| options.get(index).copied());
-    let field = select_auto(theme, placeholder, selected, enabled).expanded(state.is_open());
+    let field = select_auto(theme, placeholder, selected, enabled)
+        .expanded(state.is_open())
+        .w(width);
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_xs)

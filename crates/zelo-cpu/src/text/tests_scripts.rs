@@ -3,17 +3,19 @@
 //! characters measured, painted, caret-positioned, hit-tested, and
 //! selection-highlighted through the shared parley layout.
 //!
-//! Honesty note: the bundled Inter/Plex faces contain no CJK, Arabic,
-//! Hebrew, Indic, Thai, or emoji glyphs. Under the `bundled-font`
-//! feature (workspace-test configuration) the cases below therefore
-//! shape `.notdef` advances; under a bare `-p zelo-cpu` build they
-//! shape through the host system-font fallback instead. Either way
-//! they pin the *geometry* contract (widths advance, carets are
-//! bidi-correct, hit tests land on char boundaries, painting never
-//! errors) in both configurations. Real-glyph shaping with
-//! explicitly registered host fonts is covered by the ignored
-//! system-font test at the bottom, and the bundled coverage gap is
-//! stated in `docs/TYPOGRAPHY.md`/`docs/LIMITATIONS.md`.
+//! Honesty note (updated for fix-batch P2): the bundled Inter/Plex
+//! faces contain no CJK, Arabic, Hebrew, Indic, or Thai glyphs, but
+//! the *default* policy (`BundledWithSystemFallback`) now keeps
+//! system fonts behind the bundled primaries, so these cases shape
+//! real glyphs on hosts that ship them. A `BundledOnly` engine
+//! shapes `.notdef` advances and reports the missing scripts via
+//! `take_pending_fallback_scripts` (the web loader's trigger).
+//! Either way they pin the *geometry* contract (widths advance,
+//! carets are bidi-correct, hit tests land on char boundaries,
+//! painting never errors). Real-glyph shaping per script — host
+//! system faces and the shipped lazy web assets — is pinned in
+//! `tests_fallback.rs`; the ignored system-font test at the bottom
+//! remains the explicit host-font probe.
 
 use super::*;
 use crate::CpuRenderer;
@@ -196,10 +198,11 @@ fn combining_and_zwj_emoji_clusters_keep_char_boundaries() {
         }
         // The combining-acute run paints real glyphs in every
         // configuration. Emoji/ZWJ/flag runs advance and hit-test
-        // on boundaries (asserted above) but their ink depends on
-        // the font configuration: with only the bundled Inter face
-        // they paint the .notdef box, while the host colour-emoji
-        // fonts (COLR/CBDT/sbix) rasterize blank in the CPU atlas
+        // on boundaries (asserted above); their ink depends on the
+        // font configuration: BundledOnly paints the .notdef box,
+        // the default policy paints the embedded monochrome emoji
+        // subset (desktop) / host colour fonts rasterize blank in
+        // the CPU atlas when no monochrome face is registered
         // (docs/LIMITATIONS.md). Pin the bundled case only, where
         // the face set is deterministic.
         if text.contains('\u{0301}') {

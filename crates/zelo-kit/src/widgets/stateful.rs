@@ -2,10 +2,10 @@
 //! inputs, and ranged sliders whose value lives in an app-owned state struct
 //! next to the view instead of being re-derived from labels each frame.
 
-use zelo_core::{AlignItems, FontWeight, IconKind, Point, Rect, SemanticRole};
+use zelo_core::{AlignItems, Edges, FontWeight, IconKind, Point, Rect, SemanticRole};
 
 use super::controls::{ButtonVariant, button_styled, slider};
-use crate::{El, InteractionState, TextEdit, Theme};
+use crate::{El, InteractionState, TextEdit, Theme, divider};
 
 /// Height of an accordion header row.
 /// Width of a number-input stepper button.
@@ -45,7 +45,8 @@ impl CollapsibleState {
 }
 
 /// One disclosure section: a header button announcing its expanded state,
-/// with the body mounted only while open.
+/// with the body mounted only while open, both inside one bordered
+/// container (Phase 4, C7).
 #[must_use]
 pub fn collapsible(
     theme: &Theme,
@@ -54,14 +55,41 @@ pub fn collapsible(
     state: CollapsibleState,
     interaction: InteractionState,
 ) -> El {
-    let mut column = crate::col()
+    let header = accordion_header(theme, title, state.is_open(), interaction);
+    disclosure_container(theme, header, state.is_open().then_some(body))
+}
+
+/// The one disclosure container (Phase 4, C7): header and expanded body
+/// share a single rounded, bordered surface. The container pads by the
+/// outer focus-ring reach so the header's ring paints inside the
+/// border; the body indents to the header label's column
+/// (`space_md` + chevron + gap), under a hairline divider. Collapsed,
+/// the container is just the header row, complete on its own.
+#[must_use]
+pub(super) fn disclosure_container(theme: &Theme, header: El, body: Option<El>) -> El {
+    let reach = theme.border_thick + theme.focus_gap;
+    let mut container = crate::col()
         .role(SemanticRole::Container)
-        .gap(theme.space_sm)
-        .child(accordion_header(theme, title, state.is_open(), interaction));
-    if state.is_open() {
-        column = column.child(body);
+        .p(reach)
+        .gap(theme.space_xs)
+        .bg(theme.surface)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_md)
+        .child(header);
+    if let Some(body) = body {
+        let label_inset = theme.space_md + DISCLOSURE_SIZE + theme.space_sm;
+        container = container.child(divider(theme)).child(
+            crate::col()
+                .padding(Edges {
+                    left: label_inset,
+                    right: theme.space_md,
+                    top: theme.space_sm,
+                    bottom: theme.space_sm,
+                })
+                .child(body),
+        );
     }
-    column
+    container
 }
 
 /// Multi-section accordion state: one open flag per section.
@@ -138,16 +166,11 @@ pub fn accordion(
         .gap(theme.space_sm);
     for (index, (title, body)) in sections.into_iter().enumerate() {
         let open = state.is_open(index);
-        column = column.child(
-            crate::col().gap(theme.space_sm).children(
-                [
-                    Some(accordion_header(theme, &title, open, interaction(index))),
-                    open.then_some(body),
-                ]
-                .into_iter()
-                .flatten(),
-            ),
-        );
+        column = column.child(disclosure_container(
+            theme,
+            accordion_header(theme, &title, open, interaction(index)),
+            open.then_some(body),
+        ));
     }
     column
 }
@@ -160,12 +183,7 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
     } else {
         theme.surface
     };
-    let header_border = if interaction.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else {
-        (theme.border_hairline, theme.border)
-    };
-    crate::row()
+    let mut header = crate::row()
         .role(SemanticRole::Button)
         .label(format!("Section {title}"))
         .expanded(open)
@@ -176,26 +194,34 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
         .h(theme.control_h)
         .px(theme.space_md, 0.0)
         .bg(fill)
-        .border(header_border.0, header_border.1)
-        .radius(theme.radius_sm)
-        .children([
-            El::new()
-                .w(DISCLOSURE_SIZE)
-                .h(DISCLOSURE_SIZE)
-                .flex_shrink(0.0)
-                .fg(theme.text_secondary)
-                .icon(if open {
-                    IconKind::ChevronDown
-                } else {
-                    IconKind::ChevronRight
-                }),
-            crate::text(title.to_owned())
-                .font_size(theme.font_md)
-                .font_weight(FontWeight::Medium)
-                .fg(theme.text)
-                .flex_grow(1.0)
-                .text_wrap(false),
-        ])
+        // No border of its own (Phase 4, C7): the disclosure container
+        // owns the outline; this row is its header strip.
+        .radius(theme.radius_sm);
+    if interaction.is_focused() {
+        header = header
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
+    header.children([
+        El::new()
+            .w(DISCLOSURE_SIZE)
+            .h(DISCLOSURE_SIZE)
+            .flex_shrink(0.0)
+            .fg(theme.text_secondary)
+            .icon(if open {
+                IconKind::ChevronDown
+            } else {
+                IconKind::ChevronRight
+            }),
+        crate::text(title.to_owned())
+            .font_size(theme.font_md)
+            .font_weight(FontWeight::Medium)
+            .fg(theme.text)
+            .flex_grow(1.0)
+            .text_wrap(false),
+    ])
 }
 
 /// Finite, ordered bounds for numeric states (NaN bounds would panic `clamp`).
@@ -331,7 +357,7 @@ pub fn number_input_styled(
         .align(AlignItems::Center)
         .h(theme.control_h)
         .children([
-            button_styled(theme, "-", ButtonVariant::Secondary, minus)
+            stepper_button(theme, IconKind::Minus, minus)
                 .w(STEPPER_WIDTH)
                 .label(minus_label)
                 .numeric(
@@ -340,7 +366,7 @@ pub fn number_input_styled(
                     f64::from(state.max),
                 ),
             edit.view_state(theme, field_interaction).flex_grow(1.0),
-            button_styled(theme, "+", ButtonVariant::Secondary, plus)
+            stepper_button(theme, IconKind::Plus, plus)
                 .w(STEPPER_WIDTH)
                 .label(plus_label)
                 .numeric(
@@ -349,6 +375,28 @@ pub fn number_input_styled(
                     f64::from(state.max),
                 ),
         ])
+}
+
+/// Icon-only secondary stepper button (B8): a true `Minus`/`Plus` glyph
+/// at 16px inside the unchanged 34px hit target, instead of the ASCII
+/// `-`/`+` text glyphs. The accessible name rides `.label(..)` at the
+/// call site; the button itself carries no text.
+fn stepper_button(theme: &Theme, kind: IconKind, state: InteractionState) -> El {
+    let glyph = if state.is_enabled() {
+        theme.text
+    } else {
+        theme.text_muted
+    };
+    button_styled(theme, "", ButtonVariant::Secondary, state)
+        .px(0.0, 0.0)
+        .child(
+            El::new()
+                .w(16.0)
+                .h(16.0)
+                .flex_shrink(0.0)
+                .fg(glyph)
+                .icon(kind),
+        )
 }
 
 /// Ranged slider state: a value clamped to `[min, max]` with pointer and

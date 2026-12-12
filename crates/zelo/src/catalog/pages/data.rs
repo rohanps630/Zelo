@@ -1,8 +1,9 @@
 //! Data pages: a sortable Table, the 100,000-row VirtualList, and Tree.
 
-use zelo_core::{AlignItems, Overflow, TextAlign};
+use zelo_core::{AlignItems, Edges, Overflow, TextAlign};
 use zelo_kit::{
-    El, TableColumn, Theme, TreeNode, button_auto, col, row, table_auto, text, tree_auto,
+    El, TableColumn, Theme, TreeNode, button_auto, col, row, scrollbar_interactive_auto,
+    table_auto, text, tree_auto,
 };
 
 use super::super::metrics::Metrics;
@@ -59,7 +60,8 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
 
 /// Sortable columns, row selection, and a scrolling, striped body.
 fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
-    let inner = (m.content_w - theme.space_lg * 2.0).max(120.0);
+    // The table pads itself by `scroll_pad` on each side now (C5).
+    let inner = (m.content_w - theme.space_lg * 2.0 - theme.scroll_pad * 2.0).max(120.0);
     let columns = [
         TableColumn::new(labels::COLUMNS[0], inner * 0.44).sortable(),
         TableColumn::new(labels::COLUMNS[1], inner * 0.24)
@@ -133,7 +135,22 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
 /// One hundred thousand rows, of which only the viewport is ever mounted.
 fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     let inner = (m.content_w - theme.space_lg * 2.0).max(120.0);
-    catalog.list.set_viewport_height(LIST_VIEW_H);
+    // Phase 4 (C5+C6): the frame insets by `scroll_pad` on the top and
+    // sides, and by `scroll_pad + radius` at the bottom, so the last
+    // (partial) row clips square inside the rounded border instead of
+    // being sliced by the corner arc. The list viewport is what remains.
+    let pad = theme.scroll_pad;
+    let bottom = pad + theme.radius_md;
+    let view_h = (LIST_VIEW_H - pad - bottom).max(1.0);
+    catalog.list.set_viewport_height(view_h);
+    // Keep the scrollbar's state synced to the list (wheel, keys and
+    // the playground chips all move the list; the thumb follows here,
+    // and thumb drags fold back in the event reducer).
+    catalog
+        .list_scroll
+        .set_content_height(catalog.list.total_height());
+    catalog.list_scroll.set_viewport_height(view_h);
+    let _ = catalog.list_scroll.scroll_to(catalog.list.offset());
     let range = catalog.list.visible_range();
     let lead = catalog.list.lead_offset();
     let rows: Vec<El> = range
@@ -164,17 +181,39 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
         })
         .collect();
 
+    let mut inner_row = row().gap(0.0).child(
+        col()
+            .h(view_h)
+            .flex_grow(1.0)
+            .min_w(0.0)
+            .overflow(Overflow::Hidden)
+            // Only the mounted rows ride the offset: `VirtualList` owns the range and
+            // the clamping, so nothing has to stand in for the rows below.
+            .child(col().gap(0.0).scroll_offset(lead).children(rows)),
+    );
+    if catalog.list.is_scrollable() {
+        inner_row = inner_row.child(scrollbar_interactive_auto(
+            theme,
+            view_h,
+            &catalog.list_scroll,
+            labels::LIST_SCROLLBAR,
+        ));
+    }
     let viewport = col()
         .label(labels::VIRTUAL_LIST)
         .w(inner)
         .h(LIST_VIEW_H)
+        .padding(Edges {
+            left: pad,
+            right: pad,
+            top: pad,
+            bottom,
+        })
         .overflow(Overflow::Hidden)
         .bg(theme.input_bg)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
-        // Only the mounted rows ride the offset: `VirtualList` owns the range and
-        // the clamping, so nothing has to stand in for the rows below.
-        .child(col().gap(0.0).scroll_offset(lead).children(rows));
+        .child(inner_row);
     let preview = col()
         .gap(theme.space_md)
         .child(viewport)
@@ -194,8 +233,8 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
         ))
         .child(stage::caption(
             theme,
-            "Wheel over the list to scroll it. Only the rows inside the viewport are mounted, so \
-             the arena stays the same size at row 0 and row 99,999.",
+            "Wheel over the list or drag the scrollbar to scroll it. Only the rows inside the \
+             viewport are mounted, so the arena stays the same size at row 0 and row 99,999.",
         ));
     let playground = stage::chip_row(vec![
         button_auto(
@@ -227,6 +266,7 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
             "VirtualList::new(100_000, row_h) // only viewport rows mount".to_owned(),
             &[
                 "Wheel — scroll the viewport",
+                "Drag the scrollbar thumb — scrub the rows",
                 "Playground chips — jump to top / middle / end",
             ],
         ),

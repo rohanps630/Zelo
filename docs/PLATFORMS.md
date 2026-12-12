@@ -44,7 +44,7 @@ desktop on this host.
 
 | OS | Clipboard | File dialog | Menu bar | IME / AltGr / dead keys | Touch |
 |---|---|---|---|---|---|
-| macOS | Pure seams **PASS** (primary-modifier, init-retry cooldown, cache cap unit tests); native round-trip **NOT VERIFIED** — no test writes to the user's system clipboard | Headless seam **PASS** (no session → `DialogUnavailable` instead of blocking); native dialog **NOT VERIFIED** (synchronous dialog never driven) | Feature builds and unit-tests locally (`cargo test -p zelo-platform --features menu-bar`, 21 passed, 2026-12-11) and is CI-configured; native attach/click **NOT VERIFIED** — `init_for_nsapp` path exists, no menu click driven | Pure decision table **PASS** (`should_commit_text`: Option/AltGr commit, Cmd/Ctrl chords and composing suppress); native composition **NOT VERIFIED** — every Phase 5 native IME/dead-key row stays NOT VERIFIED (see `TYPOGRAPHY_CHECKLIST.md`) | Pure tracker **PASS** (first-touch ownership); native **NOT VERIFIED** — no touchscreen on this Mac |
+| macOS | Pure seams **PASS** (primary-modifier, init-retry cooldown, cache cap unit tests); native round-trip **PASS** for edit-menu copy/paste/cut through a focused field (fix-batch Phase 7 live session, 2026-12-12) | Headless seam **PASS** (no session → `DialogUnavailable` instead of blocking); native dialog **NOT VERIFIED** (synchronous dialog never driven) | Default App/Edit/Window menu on every window (custom `menu_bar` spec replaces it): live-verified menu items, accelerators, Edit-menu click, Cmd+W/M/Q (Phase 7, 2026-12-12) | Pure decision table **PASS** (`should_commit_text`: Option/AltGr commit, Cmd/Ctrl chords and composing suppress); native composition **NOT VERIFIED** — every Phase 5 native IME/dead-key row stays NOT VERIFIED (see `TYPOGRAPHY_CHECKLIST.md`) | Pure tracker **PASS** (first-touch ownership); native **NOT VERIFIED** — no touchscreen on this Mac |
 | Windows 11 | **NOT VERIFIED** — no host (unit seams are platform-neutral code, unobserved there) | **NOT VERIFIED** — no host | **NOT SUPPORTED** — decision: `muda`'s Windows attach (`Menu::init_for_hwnd`) is an `unsafe` call this workspace denies outright; the menu is built but not attached until muda grows a safe surface API | **NOT VERIFIED** — no host; AltGr table is pure-logic only | **NOT VERIFIED** — no host |
 | Linux X11 | **NOT VERIFIED** — no host | **NOT VERIFIED** — no host | **NOT SUPPORTED** — decision: built but not attached off macOS (`init_platform` is a no-op on Linux; the CI job installs GTK 3/libxdo only so the feature *builds*) | **NOT VERIFIED** — no host | **NOT VERIFIED** — no host |
 | Linux Wayland | **NOT VERIFIED** — no host | **NOT VERIFIED** — no host | **NOT SUPPORTED** — same decision as X11 | **NOT VERIFIED** — no host | **NOT VERIFIED** — no host |
@@ -61,11 +61,13 @@ desktop on this host.
   in CI; native window behavior not verified here.* That is the whole
   claim. No Windows or Linux user should read this matrix as
   "supported" beyond build + headless suite.
-- **Menu bar:** macOS-only by decision (feature `menu-bar`). On
-  Windows/Linux the spec is accepted and resolves actions purely, but
-  no native menu is attached — Windows would need the denied `unsafe`
-  muda call, and Linux attach is not implemented. Revisit only when
-  muda offers a safe attach API on those platforms.
+- **Menu bar:** macOS-only by decision. Since fix-batch Phase 7 the
+  default menu needs no feature opt-in (`menu-bar` is a compatibility
+  no-op); a custom `WindowOptions::menu_bar` spec still replaces it.
+  On Windows/Linux the spec is accepted and resolves actions purely,
+  but no native menu is attached — Windows would need the denied
+  `unsafe` muda call, and Linux attach is not implemented. Revisit
+  only when muda offers a safe attach API on those platforms.
 - **Suspend/resume:** no seam exists (`PlatformEvent` has no
   `Suspended`/`Resumed`; Phase 7 debt G8). Timers keep their deadlines
   across OS suspend; `FocusChanged(false)` is only a focus hint.

@@ -13,6 +13,7 @@ use zelo_core::{Point, Rect, Size};
 
 mod geometry;
 mod present;
+mod settings;
 
 use present::theme_is_dark;
 
@@ -42,52 +43,9 @@ pub(crate) struct ActiveWindow {
     /// Last logical size sent to the app; the invariant a pure
     /// scale-factor change must preserve (see `geometry`).
     logical_size: Size,
-}
-
-impl PlatformWindow for ActiveWindow {
-    fn logical_size(&self) -> Size {
-        self.logical_size
-    }
-
-    fn scale_factor(&self) -> f32 {
-        self.window.scale_factor() as f32
-    }
-
-    fn in_live_resize(&self) -> bool {
-        self.live_resize
-    }
-
-    fn request_redraw(&mut self) {
-        self.window.request_redraw();
-    }
-
-    fn set_title(&mut self, title: &str) {
-        self.window.set_title(title);
-    }
-
-    fn set_cursor(&mut self, icon: CursorIcon) {
-        self.window.set_cursor(map_cursor(icon));
-    }
-
-    fn set_ime_cursor_area(&mut self, rect: Rect) {
-        self.window.set_ime_cursor_area(
-            LogicalPosition::new(f64::from(rect.x), f64::from(rect.y)),
-            LogicalSize::new(f64::from(rect.width), f64::from(rect.height)),
-        );
-    }
-
-    fn clipboard_get(&mut self) -> Result<String, PlatformError> {
-        self.clipboard.get()
-    }
-
-    fn clipboard_set(&mut self, text: &str) -> Result<(), PlatformError> {
-        self.clipboard.set(text)
-    }
-
-    fn present_rgba(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), PlatformError> {
-        self.presenter.resize(width, height)?;
-        self.presenter.present(rgba)
-    }
+    /// H9: flipped once the first frame has been presented and the
+    /// (initially hidden) window shown.
+    shown: bool,
 }
 
 type PresenterFactory = Box<
@@ -102,10 +60,10 @@ pub(crate) struct WinitRunner<A: PlatformApp> {
     options: WindowOptions,
     pub(crate) app: A,
     // The menu drops before the window it was attached to (field order).
-    #[cfg(feature = "menu-bar")]
     menu: Option<muda::Menu>,
-    #[cfg(feature = "menu-bar")]
     menu_spec: Option<crate::MenuBarSpec>,
+    /// macOS accessibility-display probe (Phase 7/J7).
+    settings: Option<settings::SettingsProbe>,
     presenter_factory: Option<PresenterFactory>,
     pub(crate) active: Option<ActiveWindow>,
     pub(crate) access: Option<Adapter>,
@@ -115,7 +73,16 @@ pub(crate) struct WinitRunner<A: PlatformApp> {
 
 impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, (): ()) {
-        let redraw = self.app.on_event(PlatformEvent::Wakeup) | self.drain_access_actions();
+        let mut redraw = self.app.on_event(PlatformEvent::Wakeup);
+        // Phase 6: a wake landing here is either app work or an AccessKit
+        // connection/action on an idle window. Publish a queued initial
+        // tree now (guarded to post-first-frame inside `publish_access`)
+        // so a new AX client gets the full tree without input; AX actions
+        // drained below still request their usual redraw + republish.
+        if self.bridge.wants_tree() {
+            self.publish_access();
+        }
+        redraw |= self.drain_access_actions();
         let title = self.app.take_title_update();
         if let Some(active) = self.active.as_mut() {
             if let Some(title) = title {
@@ -131,13 +98,31 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         if self.active.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        let mut attrs = Window::default_attributes()
             .with_title(self.options.title.clone())
-            .with_inner_size(LogicalSize::new(
-                f64::from(self.options.size.width),
-                f64::from(self.options.size.height),
-            ))
             .with_visible(false);
+        // J9: enforce the requested minimum (480×360 by default) in the
+        // window manager itself, so too-small resizes are rejected.
+        if let Some(min) = self.options.min_size {
+            attrs = attrs.with_min_inner_size(LogicalSize::new(
+                f64::from(min.width),
+                f64::from(min.height),
+            ));
+        }
+        // J4: centre on the primary monitor, clamped to its visible
+        // frame (documented choice — no remembered frame; see geometry).
+        let (size, position) =
+            geometry::initial_placement(event_loop, self.options.size, self.options.min_size);
+        if let Some(position) = position {
+            attrs = attrs.with_position(LogicalPosition::new(
+                f64::from(position.x),
+                f64::from(position.y),
+            ));
+        }
+        attrs = attrs.with_inner_size(LogicalSize::new(
+            f64::from(size.width),
+            f64::from(size.height),
+        ));
 
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
@@ -151,7 +136,9 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         // AccessKit must attach before the window is shown for the first time.
         self.access = Some(create_adapter(event_loop, &window, &self.bridge));
         window.set_ime_allowed(true);
-        window.set_visible(true);
+        // H9: stays hidden until the first frame is presented
+        // (`present_frame` calls `set_visible(true)`), so a slow first
+        // frame cannot flash an empty/black window.
 
         let phys = window.inner_size();
         let presenter: Box<dyn Presenter> = match self.presenter_factory.take() {
@@ -206,14 +193,14 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         let _ = self.app.on_event(PlatformEvent::ThemeChanged(theme_is_dark(
             window.theme().unwrap_or(winit::window::Theme::Light),
         )));
+        // J7: deliver the initial accessibility-display snapshot once.
+        let probe = settings::SettingsProbe::new();
+        let _ = self
+            .app
+            .on_event(PlatformEvent::AccessibilityChanged(probe.current()));
+        self.settings = Some(probe);
 
-        #[cfg(feature = "menu-bar")]
-        if let Some(spec) = &self.options.menu_bar
-            && let Some(menu) = crate::menu_bar::build_menu(spec)
-        {
-            crate::menu_bar::init_platform(&menu, &window);
-            self.menu = Some(menu);
-        }
+        self.install_menu(&window);
 
         window.request_redraw();
         self.active = Some(ActiveWindow {
@@ -227,6 +214,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             composing: false,
             touch_tracker: crate::input_map::TouchTracker::default(),
             logical_size: logical,
+            shown: false,
         });
     }
 
@@ -376,6 +364,12 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                 WindowEvent::DroppedFile(path) => {
                     events.push(PlatformEvent::FileDropped(path.clone()));
                 }
+                WindowEvent::HoveredFile(path) => {
+                    events.push(PlatformEvent::HoveredFile(path.clone()));
+                }
+                WindowEvent::HoveredFileCancelled => {
+                    events.push(PlatformEvent::HoveredFileCancelled);
+                }
                 _ => {}
             }
         }
@@ -432,7 +426,17 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // Idle costs 0% CPU: block on input, pace frames only while animating,
+        // J7 (macOS): poll the accessibility-display probe on its own
+        // 500 ms cadence — a stat, not a spawn; see `settings`.
+        if let Some(changed) = self.settings.as_mut().and_then(|probe| probe.tick())
+            && self
+                .app
+                .on_event(PlatformEvent::AccessibilityChanged(changed))
+            && let Some(active) = self.active.as_mut()
+        {
+            active.request_redraw();
+        }
+        // Idle costs ~0% CPU: block on input, pace frames only while animating,
         // and wake at the earliest timer deadline instead of polling.
         let now = std::time::Instant::now();
         if self
@@ -455,6 +459,10 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         if let Some(deadline) = self.app.next_timer_deadline() {
             wake = Some(wake.map_or(deadline, |current| current.min(deadline)));
         }
+        if cfg!(target_os = "macos") && self.settings.is_some() {
+            let poll = now + std::time::Duration::from_millis(500);
+            wake = Some(wake.map_or(poll, |current| current.min(poll)));
+        }
         match wake {
             Some(when) => event_loop.set_control_flow(ControlFlow::WaitUntil(when)),
             None => event_loop.set_control_flow(ControlFlow::Wait),
@@ -464,8 +472,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         {
             active.request_redraw();
         }
-        #[cfg(feature = "menu-bar")]
-        self.drain_menu_actions();
+        self.drain_menu_actions(event_loop);
     }
 }
 
@@ -505,20 +512,25 @@ fn run_winit_app_inner<A: PlatformApp>(
     app.set_waker(Arc::new(move || {
         let _ = proxy.send_event(());
     }));
+    // The AccessKit bridge wakes the same loop when a client connects or
+    // sends an action while the window is idle (Phase 6/J1).
+    let bridge = AccessBridge::new();
+    let access_proxy = event_loop.create_proxy();
+    bridge.set_waker(Arc::new(move || {
+        let _ = access_proxy.send_event(());
+    }));
 
-    #[cfg(feature = "menu-bar")]
     let menu_spec = options.menu_bar.clone();
     let mut runner = WinitRunner {
         options,
         app,
         active: None,
         access: None,
-        bridge: AccessBridge::new(),
+        bridge,
         fatal_error: None,
-        #[cfg(feature = "menu-bar")]
         menu: None,
-        #[cfg(feature = "menu-bar")]
         menu_spec,
+        settings: None,
         presenter_factory,
     };
 
@@ -530,16 +542,4 @@ fn run_winit_app_inner<A: PlatformApp>(
         return Err(err);
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::present::theme_is_dark;
-    use winit::window::Theme;
-
-    #[test]
-    fn theme_mapping() {
-        assert!(theme_is_dark(Theme::Dark));
-        assert!(!theme_is_dark(Theme::Light));
-    }
 }

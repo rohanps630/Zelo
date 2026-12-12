@@ -15,6 +15,14 @@ impl TextEdit {
     /// Approximate IME/caret rect in logical pixels, relative to `bounds`.
     #[must_use]
     pub fn ime_caret_rect(&self, bounds: Rect) -> Rect {
+        // The painted text rides the scroll offsets (encoded into the
+        // well padding), so the IME anchor must ride them too (H7).
+        let bounds = Rect::new(
+            bounds.x - self.scroll_x,
+            bounds.y - self.scroll_y,
+            bounds.width,
+            bounds.height,
+        );
         caret_rect(&self.text, self.cursor, bounds, self.font_size, PADDING)
     }
 
@@ -47,15 +55,15 @@ impl TextEdit {
         } else {
             theme.control_h
         };
-        let (border_w, border_color) = if state.is_focused() {
-            (theme.border_thick, theme.focus_ring)
-        } else if state.is_hovered() {
-            (theme.border_hairline, theme.border_strong)
-        } else {
-            (theme.border_hairline, theme.border)
-        };
+        // Phase 3: hover lifts the well fill only; focus is the shared
+        // outer ring (never a grey thick border, even under the pointer).
+        // Phase 5 (A6): the resting field boundary is `border_strong`
+        // (>= 3:1 against every host surface), not the hairline tone.
+        let border = (theme.border_hairline, theme.border_strong);
         let fill = if !state.is_enabled() {
             theme.surface
+        } else if state.is_hovered() {
+            theme.surface_hover
         } else {
             theme.input_bg
         };
@@ -70,7 +78,7 @@ impl TextEdit {
                 (pos, pos)
             })
         });
-        El::new()
+        let mut el = El::new()
             .role(SemanticRole::TextInput)
             .focusable(state.is_enabled())
             .disabled(!state.is_enabled())
@@ -86,7 +94,7 @@ impl TextEdit {
             .font_size(self.font_size)
             .bg(fill)
             .fg(color)
-            .border(border_w, border_color)
+            .border(border.0, border.1)
             .radius(theme.radius_sm)
             .overflow(Overflow::Hidden)
             .padding(Edges {
@@ -99,7 +107,15 @@ impl TextEdit {
             .selection(selection_or_caret)
             .selection_color(theme.selection)
             .caret_color(theme.caret)
-            .text_display(&self.display_text())
+            .text_display(&self.display_text());
+        if focused {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        el
     }
 
     /// Builds the input element state-free: hover/press/focus borders
@@ -147,11 +163,15 @@ impl TextEdit {
             .font_size(self.font_size)
             .bg(fill)
             .fg(color)
-            .hover_border_color(theme.border_strong)
-            .active_border_color(theme.border_strong)
-            .focus_border_width(theme.border_thick)
-            .focus_border_color(theme.focus_ring)
-            .border(theme.border_hairline, theme.border)
+            .hover_bg(if enabled {
+                theme.surface_hover
+            } else {
+                theme.surface
+            })
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .border(theme.border_hairline, theme.border_strong)
             .radius(theme.radius_sm)
             .overflow(Overflow::Hidden)
             .padding(Edges {

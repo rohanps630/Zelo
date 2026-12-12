@@ -1,9 +1,10 @@
-//! Sub-pixel glyph positioning (T35c deferred item): glyph origins
-//! keep their fractional offset instead of snapping to whole pixels.
-//! The fraction is quantized to quarter pixels and baked into the
-//! rasterized mask (phase-keyed in the atlas), so a glyph at x+.5
-//! paints half a pixel right of the same glyph at x+.0 — verified at
-//! the mask level (centroid shift) and at the surface level.
+//! Sub-pixel glyph positioning (T35c deferred item, revised by
+//! fix-batch P1/A1): glyph X origins keep their fractional offset,
+//! quantized to quarter pixels and rasterized at the phase in the
+//! atlas (phase-keyed), so a glyph at x+.5 paints half a pixel
+//! right of the same glyph at x+.0 — verified at the mask level
+//! (centroid shift) and at the surface level. Y origins always snap
+//! whole: a vertical phase request must produce the phase-0 mask.
 
 use super::atlas::{GlyphAtlas, GlyphRequest};
 use super::*;
@@ -39,7 +40,7 @@ fn mask_centroid_y(glyph: &crate::text::atlas::CachedGlyph) -> f64 {
 #[test]
 fn atlas_phase_shifts_the_mask_by_the_fraction() {
     let mut atlas = GlyphAtlas::new();
-    let request = |glyph_id: u32, frac_x: f32, frac_y: f32| GlyphRequest {
+    let request = |glyph_id: u32, frac_x: f32| GlyphRequest {
         font_blob_id: 1,
         font_bytes: BUNDLED_SANS,
         font_index: 0,
@@ -50,11 +51,10 @@ fn atlas_phase_shifts_the_mask_by_the_fraction() {
         variations: &[],
         embolden: false,
         subpixel_x: frac_x,
-        subpixel_y: frac_y,
     };
     let mut found = None;
     for glyph_id in 30..90_u32 {
-        if let Some(glyph) = atlas.get_or_rasterize(&request(glyph_id, 0.0, 0.0))
+        if let Some(glyph) = atlas.get_or_rasterize(&request(glyph_id, 0.0))
             && glyph.height >= 24
             && glyph.width >= 6
         {
@@ -71,22 +71,18 @@ fn atlas_phase_shifts_the_mask_by_the_fraction() {
     // Absolute ink position = placement origin + mask-local centroid:
     // when a phase shift crosses a pixel boundary zeno moves it into
     // `left`/`top` and the mask narrows by a pixel instead.
-    let mask_at = |atlas: &mut GlyphAtlas, frac_x: f32, frac_y: f32| {
-        atlas
-            .get_or_rasterize(&request(glyph_id, frac_x, frac_y))
-            .map(|g| {
-                (
-                    g.mask.clone(),
-                    g.width,
-                    f64::from(g.left) + mask_centroid_x(g),
-                    f64::from(g.top) + mask_centroid_y(g),
-                )
-            })
+    let mask_at = |atlas: &mut GlyphAtlas, frac_x: f32| {
+        atlas.get_or_rasterize(&request(glyph_id, frac_x)).map(|g| {
+            (
+                g.mask.clone(),
+                g.width,
+                f64::from(g.left) + mask_centroid_x(g),
+                f64::from(g.top) + mask_centroid_y(g),
+            )
+        })
     };
-    let (mask0, width0, cx0, cy0) = mask_at(&mut atlas, 0.0, 0.0).unwrap_or_default();
-    let (mask_half, width_half, cx_half, _cy_half) =
-        mask_at(&mut atlas, 0.5, 0.0).unwrap_or_default();
-    let (mask_q, _, _, cy_q) = mask_at(&mut atlas, 0.0, 0.5).unwrap_or_default();
+    let (mask0, width0, cx0, cy0) = mask_at(&mut atlas, 0.0).unwrap_or_default();
+    let (mask_half, width_half, cx_half, cy_half) = mask_at(&mut atlas, 0.5).unwrap_or_default();
 
     assert_ne!(mask0, mask_half, "a half-pixel phase changes the mask");
     let dx = cx_half - cx0;
@@ -94,11 +90,12 @@ fn atlas_phase_shifts_the_mask_by_the_fraction() {
         (0.25..0.75).contains(&dx),
         "half-phase ink shifts ~0.5px right absolutely: dx={dx:.2} (mask {width}x{height}, widths {width0}->{width_half})"
     );
-    assert_ne!(mask0, mask_q, "a vertical half phase changes the mask");
-    let dy = cy_q - cy0;
+    // A1: the X phase translation leaves Y untouched (there is no
+    // vertical phase to request any more).
+    let dy = cy_half - cy0;
     assert!(
-        (0.25..0.75).contains(&dy),
-        "vertical half-phase ink shifts ~0.5px down absolutely: dy={dy:.2}"
+        dy.abs() < 0.2,
+        "X phase leaves vertical ink put (a Y phase would move it ~0.5): dy={dy:.2}"
     );
     assert!(
         width_half.abs_diff(width0) <= 1,
@@ -107,8 +104,8 @@ fn atlas_phase_shifts_the_mask_by_the_fraction() {
 
     // Phases cache separately; a warm atlas never re-rasterizes.
     let cached = atlas.len();
-    let _ = mask_at(&mut atlas, 0.5, 0.0);
-    let _ = mask_at(&mut atlas, 0.0, 0.0);
+    let _ = mask_at(&mut atlas, 0.5);
+    let _ = mask_at(&mut atlas, 0.0);
     assert_eq!(atlas.len(), cached, "warm atlas never re-rasterizes");
 }
 
@@ -203,5 +200,63 @@ fn shaped_glyph_advances_carry_subpixel_phases() {
     assert!(
         renderer.text_engine().atlas().len() >= phases.len(),
         "each distinct (glyph, phase) pair caches its own mask"
+    );
+}
+
+fn surface_centroid_y(renderer: &CpuRenderer) -> f64 {
+    let surface = renderer.surface();
+    let (mut weighted, mut total) = (0_f64, 0_f64);
+    for y in 0..surface.height() {
+        for x in 0..surface.width() {
+            if let Some(pixel) = surface.pixel_at(x, y) {
+                weighted += f64::from(pixel.r) * f64::from(y);
+                total += f64::from(pixel.r);
+            }
+        }
+    }
+    assert!(total > 0.0, "the run paints ink");
+    weighted / total
+}
+
+#[test]
+fn vertical_centering_snaps_to_whole_pixels_and_frames_are_deterministic() {
+    // A1 surface proof: a 1px-taller centered frame moves the
+    // baseline by half a pixel. With Y snapped whole the ink
+    // centroid moves by a whole pixel (or not at all); a vertical
+    // quarter-phase resample would move it by ~0.5 and blur rows.
+    let draw_centered = |renderer: &mut CpuRenderer, paint: &mut PaintArena, frame_h: f32| {
+        let mut list = paint.begin_frame(1.0);
+        list.push_text_run(
+            TextRunSpec::new(Point::new(4.0, 4.0), "HH", 44.0, Color::WHITE)
+                .frame(Size::new(320.0, frame_h))
+                .center_vertical(true),
+        );
+        let _ = renderer.render(&list, &DirtyRegions::new(), Color::BLACK);
+    };
+    let mut renderer = CpuRenderer::new(340, 80);
+    let mut paint = PaintArena::new();
+    draw_centered(&mut renderer, &mut paint, 64.0);
+    let at_64 = surface_centroid_y(&renderer);
+    let first_frame_pixels = renderer.surface().pixels().to_vec();
+    // Warm-atlas determinism: the identical frame is bit-identical.
+    draw_centered(&mut renderer, &mut paint, 64.0);
+    assert_eq!(
+        renderer.surface().pixels(),
+        first_frame_pixels.as_slice(),
+        "identical warm-atlas frames are bit-identical"
+    );
+    let glyphs_at_64 = renderer.text_engine().atlas().len();
+    draw_centered(&mut renderer, &mut paint, 65.0);
+    assert_eq!(
+        renderer.text_engine().atlas().len(),
+        glyphs_at_64,
+        "a half-pixel Y move must not rasterize new (Y-phase) masks"
+    );
+    let at_65 = surface_centroid_y(&renderer);
+    let dy = (at_65 - at_64).abs();
+    let whole = dy.round();
+    assert!(
+        (dy - whole).abs() < 0.05,
+        "centered Y moves by whole pixels only: dy={dy:.2} ({at_64:.2} -> {at_65:.2})"
     );
 }

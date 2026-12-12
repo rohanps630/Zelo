@@ -403,6 +403,16 @@ impl El {
         self
     }
 
+    /// Paints the outer focus ring (`focus_ring_*` styles) at emission
+    /// even when this node does not hold arena focus — for styled
+    /// specimens whose focused state is baked into the plan. Live
+    /// controls never need this: arena focus drives the ring.
+    #[must_use]
+    pub fn paint_focus_ring(mut self, paint: bool) -> Self {
+        self.node.paint_focus_ring = paint;
+        self
+    }
+
     /// Refuses pointer, keyboard, and assistive input for this control.
     ///
     /// A disabled control never takes focus, never shows hover or press styling,

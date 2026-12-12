@@ -83,6 +83,8 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 self.apply(update)
             }
             PlatformEvent::FocusChanged(focused) => {
+                // J8 blink pause/restart lives in `dispatch` so the
+                // harness `send` path behaves identically.
                 let update = self.dispatch(AppEvent::FocusChanged(focused));
                 self.apply(update)
             }
@@ -95,6 +97,29 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             PlatformEvent::FileDropped(path) => {
                 let update = self.dispatch(AppEvent::FileDropped(path));
                 self.apply(update)
+            }
+            PlatformEvent::HoveredFile(path) => {
+                let update = self.dispatch(AppEvent::HoveredFile(path));
+                self.apply(update)
+            }
+            PlatformEvent::HoveredFileCancelled => {
+                let update = self.dispatch(AppEvent::HoveredFileCancelled);
+                self.apply(update)
+            }
+            PlatformEvent::AccessibilityChanged(settings) => {
+                // J7: Reduce Motion drives the motion registry here so
+                // every app benefits without handling the event; views
+                // reading `cx.accessibility()` rebuild on the change.
+                let changed = self.display != settings;
+                self.display = settings;
+                self.set_reduced_motion(settings.reduce_motion);
+                let update = self.dispatch(AppEvent::AccessibilityChanged(settings));
+                let applied = self.apply(update);
+                if changed && !applied {
+                    self.needs_rebuild = true;
+                    self.needs_redraw = true;
+                }
+                applied || changed
             }
             PlatformEvent::PointerLeft => {
                 let update = self.dispatch(AppEvent::PointerLeft);
@@ -214,6 +239,13 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn on_menu_action(&mut self, action: zelo_core::ActionId) -> bool {
+        // J3: the default Edit menu items replay as the exact key chords
+        // the text-edit fallback handles (Cmd/Ctrl+Z/X/C/V/A), once —
+        // the menu accelerator already consumed the physical keypress,
+        // so no double handling is possible.
+        if let Some(chord) = edit_menu_chord(action.name()) {
+            return self.handle_key(chord, true);
+        }
         let update = self.dispatch_action(action);
         self.apply(update)
     }
@@ -235,6 +267,22 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             _ => false,
         }
     }
+}
+
+/// Chord for a default Edit-menu action id (Phase 7/J3), if it is one.
+fn edit_menu_chord(name: &str) -> Option<KeyChord> {
+    use zelo_core::{Key, Modifiers};
+    let primary = Modifiers::primary();
+    let chord = match name {
+        "edit.undo" => KeyChord::with_modifiers(Key::Character('z'), primary),
+        "edit.redo" => KeyChord::with_modifiers(Key::Character('z'), primary.with_shift()),
+        "edit.cut" => KeyChord::with_modifiers(Key::Character('x'), primary),
+        "edit.copy" => KeyChord::with_modifiers(Key::Character('c'), primary),
+        "edit.paste" => KeyChord::with_modifiers(Key::Character('v'), primary),
+        "edit.select-all" => KeyChord::with_modifiers(Key::Character('a'), primary),
+        _ => return None,
+    };
+    Some(chord)
 }
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {

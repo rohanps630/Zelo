@@ -6,20 +6,20 @@
 //! collapses to one column with no clipped controls and no one-frame lag while a
 //! scrollable region measures itself.
 
-use zelo_core::{AlignItems, Color, FontWeight, Overflow, SemanticRole, Size};
+use zelo_core::{AlignItems, Color, Edges, FontWeight, Overflow, SemanticRole, Size};
 use zelo_kit::{
-    ButtonVariant, El, SplitOrientation, Theme, badge, button_auto, col, dialog, menu_auto,
-    menu_size, popover_in_viewport, row, scrollbar_interactive_auto, select_menu_auto,
-    split_pane_auto, text, toast_auto, tooltip_in_viewport,
+    ButtonVariant, El, SplitOrientation, Theme, badge, button_auto, col, dialog,
+    dropdown_panel_width, menu_auto, menu_size, popover_in_viewport, row,
+    scrollbar_interactive_auto, select_menu_auto, split_pane_auto, text, toast_auto,
+    tooltip_in_viewport,
 };
 
 use super::metrics::Metrics;
 use super::page::{Category, PageId};
-use super::{Catalog, MENU_ITEMS, OVERLAY_GAP, PANEL_GAP, PANEL_PAD, SELECT_OPTION_H, labels};
+use super::{Catalog, MENU_ITEMS, OVERLAY_GAP, labels};
 use crate::app::Cx;
 
-/// Height of one sidebar page row.
-const NAV_ITEM_H: f32 = 30.0;
+// Sidebar page rows use `theme.row_h` (Phase 4, H11).
 /// Height of a sidebar category heading.
 const NAV_GROUP_H: f32 = 20.0;
 /// Gap between two page rows inside a category.
@@ -32,10 +32,6 @@ const NAV_GROUP_GAP: f32 = 10.0;
 /// tall at builtin-theme padding. Placement only — the panel still
 /// sizes to its content.
 const POPOVER_SIZE: Size = Size::new(264.0, 104.0);
-/// Shortest select panel, wide enough for a comfortable option row.
-const SELECT_MIN_W: f32 = 160.0;
-/// Widest select panel, so it never spans the whole stage.
-const SELECT_MAX_W: f32 = 260.0;
 /// Assumed tooltip width when it is clamped against the right edge.
 const TOOLTIP_W: f32 = 190.0;
 /// Margin an anchored overlay keeps from the window edge.
@@ -160,7 +156,7 @@ impl Catalog {
     /// Filterable page list: a search field over a scrolling, grouped index.
     fn sidebar(&mut self, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
         self.refresh_nav_cache();
-        let content_h = nav_height(&self.nav_cache);
+        let content_h = nav_height(&self.nav_cache, theme.row_h);
         self.sidebar_scroll
             .set_viewport_height(m.sidebar_view.height);
         self.sidebar_scroll.set_content_height(content_h);
@@ -192,50 +188,68 @@ impl Catalog {
             .h(m.body_h)
             .p(theme.space_md)
             .gap(theme.space_sm)
-            .bg(theme.bg)
+            // Phase 5: the sidebar is a surface panel on the canvas
+            // (its hover fill then steps >= 1.08 from its own host).
+            .bg(theme.surface)
             .overflow(Overflow::Hidden)
             .child(self.filter.view_auto(theme, true))
             .child(nav_row)
     }
 
     /// Grouped page index, filtered by the search field's query.
+    ///
+    /// Phase 6 (J2): one flat `List` named "Pages" — category headings
+    /// are `Heading` nodes interleaved with the `ListItem` page rows in
+    /// visual order, so assistive tech navigates a list with a selected
+    /// page instead of 32 toggle buttons. Geometry is unchanged: the
+    /// flat column's uniform `NAV_GAP` plus a heading top margin of
+    /// `NAV_GROUP_GAP - NAV_GAP` (except the first heading) reproduces
+    /// the old per-section columns exactly, which `nav_height` already
+    /// accounts for.
     fn nav_list(&self, theme: &Theme, cx: &Cx<'_>, groups: &[(Category, Vec<PageId>)]) -> El {
-        let sections: Vec<El> = groups
-            .iter()
-            .map(|(category, pages)| {
-                let items: Vec<El> = pages
-                    .iter()
-                    .map(|page| self.nav_item(theme, cx, *page))
-                    .collect();
-                col()
-                    .gap(NAV_GAP)
-                    .overflow(Overflow::Hidden)
-                    .child(
-                        text(category.title().to_uppercase())
-                            .font_size(theme.font_xs)
-                            .font_weight(FontWeight::SemiBold)
-                            .fg(theme.text_muted)
-                            .h(NAV_GROUP_H)
-                            .center_vertical(true)
-                            .text_wrap(false),
-                    )
-                    .children(items)
-            })
-            .collect();
-        if sections.is_empty() {
+        if groups.is_empty() {
             return col().gap(NAV_GAP).child(
                 text(format!("No component matches “{}”", self.filter.text()))
                     .font_size(theme.font_sm)
                     .fg(theme.text_muted)
-                    .h(NAV_ITEM_H * 2.0),
+                    .h(theme.row_h * 2.0),
             );
         }
-        col().gap(NAV_GROUP_GAP).children(sections)
+        let mut children: Vec<El> = Vec::new();
+        for (index, (category, pages)) in groups.iter().enumerate() {
+            let mut heading = text(category.title().to_uppercase())
+                .role(SemanticRole::Heading)
+                .level(0)
+                .font_size(theme.font_xs)
+                .font_weight(FontWeight::SemiBold)
+                .fg(theme.text_muted)
+                .h(NAV_GROUP_H)
+                .center_vertical(true)
+                .text_wrap(false);
+            if index > 0 {
+                heading = heading.margin(Edges {
+                    top: NAV_GROUP_GAP - NAV_GAP,
+                    right: 0.0,
+                    bottom: 0.0,
+                    left: 0.0,
+                });
+            }
+            children.push(heading);
+            children.extend(pages.iter().map(|page| self.nav_item(theme, cx, *page)));
+        }
+        col()
+            .role(SemanticRole::List)
+            .label(labels::PAGE_LIST)
+            .gap(NAV_GAP)
+            .children(children)
     }
 
-    /// One page row, marked when it is the open page. Fully declarative:
-    /// hover/press/focus paint through interaction styles, so hovering
-    /// the sidebar never rebuilds the view.
+    /// One page row in the "Pages" list, selected when it is the open
+    /// page (the `checked` flag publishes as selected for `ListItem`).
+    /// Fully declarative: hover/press/focus paint through interaction
+    /// styles, so hovering the sidebar never rebuilds the view. As a
+    /// roving list the rows share one Tab stop (the selected row) with
+    /// Up/Down/Home/End/typeahead moving focus, in visual order.
     fn nav_item(&self, theme: &Theme, _cx: &Cx<'_>, page: PageId) -> El {
         let current = self.page == page;
         let fill = if current {
@@ -249,11 +263,11 @@ impl Catalog {
             theme.text_secondary
         };
         row()
-            .role(SemanticRole::Button)
+            .role(SemanticRole::ListItem)
             .focusable(true)
             .checked(current)
             .label(page.title())
-            .h(NAV_ITEM_H)
+            .h(theme.row_h)
             .px(theme.space_sm, 0.0)
             .gap(theme.space_sm)
             .align(AlignItems::Center)
@@ -345,19 +359,11 @@ impl Catalog {
             root = root.child(zelo_kit::drawer(
                 theme,
                 &self.drawer,
-                col()
-                    .gap(theme.space_sm)
-                    .child(
-                        text("Drawer body: navigation that stays out of the way until summoned.")
-                            .font_size(theme.font_sm)
-                            .fg(theme.text_secondary),
-                    )
-                    .child(button_auto(
-                        theme,
-                        labels::CLOSE_DRAWER,
-                        ButtonVariant::Secondary,
-                        true,
-                    )),
+                col().gap(theme.space_sm).child(
+                    text("Drawer body: navigation that stays out of the way until summoned.")
+                        .font_size(theme.font_sm)
+                        .fg(theme.text_secondary),
+                ),
             ));
         }
         if self.popover.is_open() {
@@ -395,11 +401,13 @@ impl Catalog {
             let selected = self
                 .selected_option
                 .map(|index| labels::SELECT_OPTIONS[index]);
-            let width = (m.content_w * 0.55).clamp(SELECT_MIN_W, SELECT_MAX_W);
-            let height = PANEL_PAD * 2.0
-                + labels::SELECT_OPTIONS.len() as f32 * SELECT_OPTION_H
-                + (labels::SELECT_OPTIONS.len().saturating_sub(1)) as f32 * PANEL_GAP;
             let anchor = self.select_anchor;
+            // Phase 4 (C2): the panel is exactly the trigger's width,
+            // clamped inside the window — never an independent width.
+            let width = dropdown_panel_width(anchor.width, m.width);
+            let height = theme.space_xs * 2.0
+                + labels::SELECT_OPTIONS.len() as f32 * theme.option_h
+                + (labels::SELECT_OPTIONS.len().saturating_sub(1)) as f32 * theme.space_xs * 0.5;
             let left = clamp_left(anchor.x, width, m.width);
             let top = clamp_top(anchor.bottom() + OVERLAY_GAP, height, m.height);
             root = root.child(
@@ -462,14 +470,14 @@ impl Catalog {
 }
 
 /// Full height of the sidebar list for `groups`.
-fn nav_height(groups: &[(Category, Vec<PageId>)]) -> f32 {
+fn nav_height(groups: &[(Category, Vec<PageId>)], row_h: f32) -> f32 {
     let mut height = 0.0;
     for (index, (_, pages)) in groups.iter().enumerate() {
         if index > 0 {
             height += NAV_GROUP_GAP;
         }
         height += NAV_GROUP_H;
-        height += pages.len() as f32 * NAV_ITEM_H;
+        height += pages.len() as f32 * row_h;
         // Each group column has 1 heading + pages.len() items, so pages.len() gaps.
         height += pages.len() as f32 * NAV_GAP;
     }

@@ -221,8 +221,10 @@ fn tooltip_in_viewport_flips_and_clamps() -> Result<(), PhaseError> {
         .map(|(_, node)| node.clone())
         .unwrap_or_default();
     assert_inside(tip.bounds, VIEWPORT);
+    // Phase 5 (D2): the pill is 28px tall now (was 22px; +6px vertical
+    // padding), so the flip lands 6px higher.
     assert!(
-        (tip.bounds.y - (anchor.y - 6.0 - 22.0)).abs() < 0.01,
+        (tip.bounds.y - (anchor.y - 6.0 - 28.0)).abs() < 0.01,
         "flipped above with the tooltip gap: {:?}",
         tip.bounds
     );

@@ -247,7 +247,6 @@ impl ReferenceApp {
             .child(
                 text(format!("{label}:"))
                     .font_size(theme.font_sm)
-                    .font_weight(FontWeight::Medium)
                     .fg(theme.text_secondary),
             )
             .child(

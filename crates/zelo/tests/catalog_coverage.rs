@@ -17,7 +17,7 @@ use zelo_core::SemanticRole as R;
 
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
-const EXCEPTIONS: [(&str, &str); 18] = [
+const EXCEPTIONS: [(&str, &str); 19] = [
     (
         "button",
         "unstyled base constructor; the catalog demos button_auto/button_styled, \
@@ -93,6 +93,12 @@ const EXCEPTIONS: [(&str, &str); 18] = [
         "tooltip",
         "anchor-relative form superseded by tooltip_in_viewport in the catalog \
          shell; see popover",
+    ),
+    (
+        "field_with",
+        "superseded by field_with_width on every catalog page (Phase 4, C1): the \
+         catalog pins every field to the shared column; the plain form remains \
+         for callers who size the control themselves",
     ),
 ];
 

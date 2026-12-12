@@ -8,8 +8,8 @@ use zelo_core::{
 
 use crate::{El, InteractionState, ScrollState, Theme};
 
-/// Height of each tab in a segmented strip.
-const TAB_HEIGHT: f32 = 28.0;
+// Tab and toast heights come from the shared metric scale (Phase 4,
+// H11): `theme.row_h` for tabs, `theme.toast_h` for the toast pill.
 /// Inset of the segmented strip around its tabs.
 const TAB_INSET: f32 = 3.0;
 /// Horizontal padding of one tab.
@@ -18,8 +18,6 @@ const TAB_PAD_X: f32 = 14.0;
 const TOAST_DOT: f32 = 6.0;
 /// Width of a dialog card.
 const DIALOG_WIDTH: f32 = 360.0;
-/// Height of a toast pill.
-const TOAST_HEIGHT: f32 = 38.0;
 /// Width of the scrollbar thumb lane.
 const SCROLLBAR_WIDTH: f32 = 4.0;
 /// Shortest scrollbar thumb, so it never disappears at a long range.
@@ -92,7 +90,7 @@ pub fn tabs(
                 .text_align(TextAlign::Center)
                 .center_vertical(true)
                 .px(TAB_PAD_X, theme.space_sm - 2.0)
-                .h(TAB_HEIGHT)
+                .h(theme.row_h)
                 .bg(fill)
                 .fg(text_color)
                 .font_size(theme.font_sm)
@@ -129,6 +127,10 @@ pub fn tabs(
 /// Clip-only viewport: clips `content` to `height` and its own radius but
 /// holds no scroll state — offsetting is the caller's job. For scrolling
 /// use `scroll_view_stateful` / [`ScrollState`].
+///
+/// The content rides inside the shared scroll padding (Phase 4, C5:
+/// `theme.scroll_pad` on every side, reserving the 4px outer focus-ring
+/// reach), so rows never sit flush against the border or the scrollbar.
 #[must_use]
 pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
     crate::col()
@@ -137,23 +139,45 @@ pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
         .bg(theme.input_bg)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
-        .child(content)
+        .child(crate::col().p(theme.scroll_pad).child(content))
 }
 
 /// Scroll view driven by a [`ScrollState`]: scrolls, clips, and grows a scrollbar.
 ///
 /// The content is shifted by the state's offset rather than re-laid out, so
 /// wheel scrolling stays a paint-only operation, and the proportional scrollbar
-/// only appears once there is something to scroll.
+/// only appears once there is something to scroll. The scrolling content
+/// carries the shared scroll padding (Phase 4, C5) inside itself, so the
+/// frame height and the caller's [`ScrollState`] viewport stay in sync
+/// while the first row insets by `theme.scroll_pad` at rest.
 #[must_use]
 pub fn scroll_view_stateful(theme: &Theme, height: f32, state: &ScrollState, content: El) -> El {
+    scroll_view_stateful_padded(theme, height, state, content, theme.scroll_pad)
+}
+
+/// [`scroll_view_stateful`] with an explicit content inset. The table
+/// builders pass `0.0`: the table container pads header and body by the
+/// same token itself, keeping columns aligned (Phase 4, C5).
+#[must_use]
+pub(super) fn scroll_view_stateful_padded(
+    theme: &Theme,
+    height: f32,
+    state: &ScrollState,
+    content: El,
+    pad: f32,
+) -> El {
     let mut view = crate::col()
         .h(height)
         .overflow(Overflow::Hidden)
         .bg(theme.input_bg)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_md)
-        .child(content.scroll_offset(-state.offset()));
+        .child(
+            crate::col()
+                .p(pad)
+                .scroll_offset(-state.offset())
+                .child(content),
+        );
     if state.is_scrollable() {
         view = view.child(scrollbar(theme, height, state.offset(), state.max_scroll()));
     }
@@ -232,7 +256,10 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
         .child(content)
 }
 
-/// Bottom-centered toast pill (non-blocking wrapper; clicking the pill dismisses it).
+/// Bottom-corner toast pill (non-blocking wrapper; clicking the pill dismisses it).
+/// Phase 5 (D3): anchored to the bottom-end corner at a `space_xl`
+/// safe-area inset with `shadow_lg` elevation, so it never sits in the
+/// middle of the page over its primary content.
 #[must_use]
 pub fn toast(theme: &Theme, message: &str) -> El {
     toast_styled(theme, message, InteractionState::IDLE)
@@ -242,47 +269,48 @@ pub fn toast(theme: &Theme, message: &str) -> El {
 /// focus ring (the plain form is always unfocused).
 #[must_use]
 pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El {
-    let toast_border = if state.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else {
-        (theme.border_hairline, theme.border)
-    };
+    let mut pill = crate::row()
+        .role(SemanticRole::Button)
+        .live(zelo_core::Live::Polite)
+        .focusable(state.is_enabled())
+        .disabled(!state.is_enabled())
+        .label("Dismiss toast")
+        .gap(theme.space_sm)
+        .align(AlignItems::Center)
+        .px(theme.space_lg, theme.space_sm)
+        .h(theme.toast_h)
+        .bg(theme.surface_elevated)
+        .border(theme.border_hairline, theme.border)
+        .radius(theme.radius_full);
+    if state.is_focused() {
+        pill = pill
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
     crate::col()
         .overlay()
         .pointer_events(false)
         .justify(JustifyContent::End)
-        .align(AlignItems::Center)
+        .align(AlignItems::End)
         .p(theme.space_xl)
-        .children([crate::row()
-            .role(SemanticRole::Button)
-            .live(zelo_core::Live::Polite)
-            .focusable(state.is_enabled())
-            .disabled(!state.is_enabled())
-            .label("Dismiss toast")
-            .gap(theme.space_sm)
-            .align(AlignItems::Center)
-            .px(theme.space_lg, theme.space_sm)
-            .h(TOAST_HEIGHT)
-            .bg(theme.surface_elevated)
-            .border(toast_border.0, toast_border.1)
-            .radius(theme.radius_full)
-            .shadow(theme.shadow_md)
-            .children([
-                El::new()
-                    .w(TOAST_DOT)
-                    .h(TOAST_DOT)
-                    .bg(theme.accent)
-                    .radius(theme.radius_full),
-                crate::text(message)
-                    .font_size(theme.font_md)
-                    .fg(theme.text)
-                    .text_align(TextAlign::Center),
-                El::new()
-                    .w(TOAST_DOT * 2.0)
-                    .h(TOAST_DOT * 2.0)
-                    .fg(theme.text_muted)
-                    .icon(IconKind::Close),
-            ])])
+        .children([pill.shadow(theme.shadow_lg).children([
+            El::new()
+                .w(TOAST_DOT)
+                .h(TOAST_DOT)
+                .bg(theme.accent)
+                .radius(theme.radius_full),
+            crate::text(message)
+                .font_size(theme.font_md)
+                .fg(theme.text)
+                .text_align(TextAlign::Center),
+            El::new()
+                .w(TOAST_DOT * 2.0)
+                .h(TOAST_DOT * 2.0)
+                .fg(theme.text_muted)
+                .icon(IconKind::Close),
+        ])])
 }
 
 /// State-free [`toast`]: the dismiss pill paints its focus ring
@@ -293,7 +321,7 @@ pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
         .overlay()
         .pointer_events(false)
         .justify(JustifyContent::End)
-        .align(AlignItems::Center)
+        .align(AlignItems::End)
         .p(theme.space_xl)
         .children([crate::row()
             .role(SemanticRole::Button)
@@ -304,13 +332,14 @@ pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
             .gap(theme.space_sm)
             .align(AlignItems::Center)
             .px(theme.space_lg, theme.space_sm)
-            .h(TOAST_HEIGHT)
+            .h(theme.toast_h)
             .bg(theme.surface_elevated)
             .border(theme.border_hairline, theme.border)
-            .focus_border_width(theme.border_thick)
-            .focus_border_color(theme.focus_ring)
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
             .radius(theme.radius_full)
-            .shadow(theme.shadow_md)
+            .shadow(theme.shadow_lg)
             .children([
                 El::new()
                     .w(TOAST_DOT)
@@ -393,7 +422,7 @@ pub fn tabs_auto(theme: &Theme, labels: &[&str], selected: usize, enabled: bool)
                 .text_align(TextAlign::Center)
                 .center_vertical(true)
                 .px(TAB_PAD_X, theme.space_sm - 2.0)
-                .h(TAB_HEIGHT)
+                .h(theme.row_h)
                 .bg(bg)
                 .fg(fg)
                 .hover_bg(hover_fill)

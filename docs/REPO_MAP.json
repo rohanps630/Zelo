@@ -108,7 +108,9 @@
     "zelo-platform"
    ],
    "features": {
-    "default": [],
+    "default": [
+     "zelo-cpu/bundled-font"
+    ],
     "catalog": [],
     "gpu": [
      "dep:zelo-gpu"

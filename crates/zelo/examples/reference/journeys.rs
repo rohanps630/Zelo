@@ -99,7 +99,7 @@ fn nth_of_role(agent: &Agent<Runtime<ReferenceApp>>, label: &str, role: Semantic
 /// Bounds of the first visible node carrying `label` (and `role` when
 /// given) — for layout assertions the invariants alone cannot express
 /// (overlay overlap, in-viewport text), checked against arena geometry.
-fn rect_of(
+pub(super) fn rect_of(
     agent: &Agent<Runtime<ReferenceApp>>,
     label: &str,
     role: Option<SemanticRole>,
@@ -132,6 +132,23 @@ fn settings_journey(dir: &Path, written: &mut Vec<PathBuf>) -> JourneyResult<()>
     check(
         agent.target().app().screen == Screen::Settings,
         "app starts on Settings",
+    );
+    // H6/toggles: switch state reads from the control itself (checked),
+    // no caption needed — Notifications and Dark mode start on.
+    let checked_of = |label: &str| {
+        agent
+            .arena()
+            .iter()
+            .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
+            .and_then(|(_, node)| node.checked)
+    };
+    check(
+        checked_of("Notifications") == Some(true),
+        "Notifications switch reads on at rest",
+    );
+    check(
+        checked_of("Dark mode") == Some(true),
+        "Dark mode toggle reads on in the dark theme",
     );
 
     // Empty save: both required errors appear.
@@ -268,6 +285,9 @@ fn records_journey(dir: &Path, written: &mut Vec<PathBuf>) -> JourneyResult<()> 
         "virtualized table keeps the arena small (viewport rows only)",
     );
 
+    // H6 table-chrome checks live in journeys_tasks (550-line ratchet).
+    super::journeys_tasks::records_table_checks(&mut agent)?;
+
     // Sort by Size ascending: smallest first, header announces it.
     agent.click_label_nth("Size", nth_of_role(&agent, "Size", SemanticRole::Button))?;
     settle(&mut agent, "records sorted by size ascending")?;
@@ -325,6 +345,8 @@ fn records_journey(dir: &Path, written: &mut Vec<PathBuf>) -> JourneyResult<()> 
         "ArrowDown moves selection to the next row",
     );
     png(&agent, dir, "records-1280-dark", written)?;
+
+    super::journeys_tasks::records_scrollbar_checks(&mut agent)?;
 
     // Confirm dialog: opens, traps Tab, Escape closes AND returns focus.
     agent.click_label("Delete selected")?;

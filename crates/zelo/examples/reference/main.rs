@@ -93,6 +93,8 @@ pub fn main() -> ExitCode {
 
     // Windowed entry (manual smoke path; not exercised by CI).
     let options = WindowOptions {
+        app_name: Some("Zelo Reference".to_owned()),
+        min_size: Some(Size::new(480.0, 360.0)),
         menu_bar: None,
         title: "Reference".to_owned(),
         size: Size::new(1100.0, 760.0),

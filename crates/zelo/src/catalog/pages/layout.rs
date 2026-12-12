@@ -88,9 +88,11 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
     let offset = catalog.scroll_view.offset();
     let rows: Vec<El> = (0..SCROLL_ROWS)
         .map(|index| {
+            // No row padding of its own (Phase 4, C5): the scrolling
+            // wrapper insets every row by `scroll_pad`, matching the
+            // demo builders below.
             row()
                 .h(SCROLL_ROW_H)
-                .px(theme.space_sm, 0.0)
                 .align(AlignItems::Center)
                 .overflow(Overflow::Hidden)
                 .child(
@@ -116,7 +118,13 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
                 .flex_grow(1.0)
                 .min_w(0.0)
                 .overflow(Overflow::Hidden)
-                .child(col().gap(4.0).scroll_offset(-offset).children(rows)),
+                .child(
+                    col()
+                        .gap(4.0)
+                        .p(theme.scroll_pad)
+                        .scroll_offset(-offset)
+                        .children(rows),
+                ),
         );
     if catalog.scroll_view.is_scrollable() {
         viewport = viewport.child(scrollbar_interactive_auto(
@@ -146,9 +154,11 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
             ),
         ))
         .child(stage::label(theme, "scroll_view (stateless, clipped)"))
+        // Taller than before (Phase 4, C5): the stateless clip now pads
+        // its content by `scroll_pad`, so show the same rows.
         .child(scroll_view(
             theme,
-            54.0,
+            70.0,
             col().gap(4.0).children(
                 (0..4)
                     .map(|index| {
@@ -202,6 +212,8 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
     let left = pane(theme, "Left pane");
     let top = pane(theme, "Top pane");
     let bottom = pane(theme, "Bottom pane");
+    // Same height as the outer split (Phase 4, C4): the panes' bottoms
+    // line up instead of the right stack ending one gap short.
     let nested = split_pane_auto(
         theme,
         SplitOrientation::Vertical,
@@ -210,7 +222,7 @@ fn split_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
         top,
         bottom,
     )
-    .h(SPLIT_H - theme.space_sm);
+    .h(SPLIT_H);
     let demo = split_pane_auto(
         theme,
         SplitOrientation::Horizontal,

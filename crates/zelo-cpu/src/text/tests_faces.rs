@@ -114,15 +114,14 @@ fn synthetic_fallback_remains_when_only_regular_is_registered() {
     // Regular-only engine: build one whose collection holds just
     // the bundled Regular face (no system scan, no bold/italic), so
     // parley must report synthesis for Bold/Italic. Only meaningful
-    // under bundled-font, where the fresh context skips system fonts.
+    // under bundled-font (BundledOnly skips the system scan).
     #[cfg(feature = "bundled-font")]
     {
-        let mut engine = TextEngine {
-            font_cx: fresh_font_context(),
-            layout_cx: parley::LayoutContext::new(),
-            atlas: GlyphAtlas::new(),
-            layout_cache: cache::LayoutCache::default(),
-        };
+        let mut engine = TextEngine::with_policy(FontPolicy::BundledOnly);
+        // with_policy registered the full bundled stack (one Inter
+        // family); clear it so Regular is the *only* face, as this
+        // synthesis probe requires.
+        engine.font_cx.collection.clear();
         engine.register_font_data(REGULAR_ONLY.to_vec());
         let bold_runs = layout_runs(&mut engine, "HHHH", FontWeight::Bold, FontStyle::Normal);
         assert!(!bold_runs.is_empty(), "regular-only bold run shaped");

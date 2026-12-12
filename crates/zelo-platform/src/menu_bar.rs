@@ -1,8 +1,9 @@
-//! Declarative native menu-bar specification and (behind the `menu-bar`
-//! feature) its `muda` construction.
+//! Declarative native menu-bar specification and its `muda` construction.
 //!
-//! The spec itself is dependency-free data on [`crate::WindowOptions`]; only
-//! building the native menu needs `muda`, so the feature stays opt-in.
+//! The spec itself is dependency-free data on [`crate::WindowOptions`].
+//! Since Phase 7 (J3) every desktop window also gets a *default*
+//! App/Edit/Window menu when no custom spec is supplied, so a plain
+//! `zelo::run` app behaves like a Mac app out of the box.
 
 use zelo_core::ActionId;
 
@@ -72,9 +73,25 @@ impl MenuBarSpec {
     }
 }
 
+/// Action ids of the default menu (Phase 7/J3). The runner intercepts
+/// the `window.*` ids itself; `edit.*` ids route to the runtime, which
+/// replays them as the same key chords the text-edit fallback handles.
+pub(crate) const DEFAULT_MENU_ACTIONS: &[ActionId] = &[
+    ActionId::new("window.quit"),
+    ActionId::new("window.minimize"),
+    ActionId::new("window.zoom"),
+    ActionId::new("window.close"),
+    ActionId::new("edit.undo"),
+    ActionId::new("edit.redo"),
+    ActionId::new("edit.cut"),
+    ActionId::new("edit.copy"),
+    ActionId::new("edit.paste"),
+    ActionId::new("edit.select-all"),
+];
+
 /// Resolves a stream of native menu ids into typed actions, in order,
 /// skipping unknown ids. Pure so the mapping is testable without `muda`.
-#[cfg(any(feature = "menu-bar", test))]
+#[cfg(any(not(target_arch = "wasm32"), test))]
 pub(crate) fn resolve_events<'a>(
     events: impl Iterator<Item = &'a str>,
     spec: &MenuBarSpec,
@@ -82,8 +99,89 @@ pub(crate) fn resolve_events<'a>(
     events.filter_map(|id| spec.resolve(id)).collect()
 }
 
-/// Builds the native menu for `spec` (feature `menu-bar` only).
-#[cfg(feature = "menu-bar")]
+/// Builds the default macOS menu (J3): App (About/Services/Hide…/Quit),
+/// Edit (Undo…Select All), Window (Minimize/Zoom/Close).
+///
+/// Edit and Window/Minimize/Close items are *regular* muda items with
+/// accelerators, not `PredefinedMenuItem`s: the standard selectors
+/// (`copy:`, `performClose:`…) are sent to the first responder, which
+/// for a winit view is not a text field, so they would silently do
+/// nothing while still consuming the key equivalent. Regular items
+/// surface as typed actions the runner/runtime already know how to
+/// perform (veto-aware close, text-edit chords). About/Services/Hide
+/// stay predefined because those selectors act on `NSApplication`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn build_default_menu(app_name: &str) -> Option<muda::Menu> {
+    use muda::accelerator::{Accelerator, Code, Modifiers};
+
+    fn accel(code: Code) -> Option<Accelerator> {
+        Accelerator::new(Modifiers::META, code).into()
+    }
+    fn item(id: &str, title: &str, code: Code) -> muda::MenuItem {
+        muda::MenuItem::with_id(muda::MenuId::new(id), title, true, accel(code))
+    }
+    fn sep(menu: &muda::Submenu) -> Option<()> {
+        menu.append(&muda::PredefinedMenuItem::separator()).ok()
+    }
+
+    let menu = muda::Menu::new();
+    // App menu: predefined system items plus our quit (so the app's
+    // CloseRequested veto/flush path runs through the runner instead of
+    // `terminate:` bypassing it).
+    let app = muda::Submenu::new(app_name, true);
+    let _ = app.append(&muda::PredefinedMenuItem::about(
+        Some(&format!("About {app_name}")),
+        None,
+    ));
+    let _ = sep(&app);
+    let _ = app.append(&muda::PredefinedMenuItem::services(None));
+    let _ = sep(&app);
+    let _ = app.append(&muda::PredefinedMenuItem::hide(Some(&format!(
+        "Hide {app_name}"
+    ))));
+    let _ = app.append(&muda::PredefinedMenuItem::hide_others(None));
+    let _ = app.append(&muda::PredefinedMenuItem::show_all(None));
+    let _ = sep(&app);
+    let _ = app.append(&item(
+        "window.quit",
+        &format!("Quit {app_name}"),
+        Code::KeyQ,
+    ));
+    // Edit menu.
+    let edit = muda::Submenu::new("Edit", true);
+    let _ = edit.append(&item("edit.undo", "Undo", Code::KeyZ));
+    let redo = muda::MenuItem::with_id(
+        muda::MenuId::new("edit.redo"),
+        "Redo",
+        true,
+        Accelerator::new(Modifiers::META | Modifiers::SHIFT, Code::KeyZ).into(),
+    );
+    let _ = edit.append(&redo);
+    let _ = sep(&edit);
+    let _ = edit.append(&item("edit.cut", "Cut", Code::KeyX));
+    let _ = edit.append(&item("edit.copy", "Copy", Code::KeyC));
+    let _ = edit.append(&item("edit.paste", "Paste", Code::KeyV));
+    let _ = edit.append(&item("edit.select-all", "Select All", Code::KeyA));
+    // Window menu.
+    let window = muda::Submenu::new("Window", true);
+    let _ = window.append(&item("window.minimize", "Minimize", Code::KeyM));
+    let _ = window.append(&muda::MenuItem::with_id(
+        muda::MenuId::new("window.zoom"),
+        "Zoom",
+        true,
+        None,
+    ));
+    let _ = window.append(&item("window.close", "Close", Code::KeyW));
+    for sub in [&app, &edit, &window] {
+        if menu.append(sub).is_err() {
+            return None;
+        }
+    }
+    Some(menu)
+}
+
+/// Builds the native menu for `spec`.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn build_menu(spec: &MenuBarSpec) -> Option<muda::Menu> {
     let menu = muda::Menu::new();
     for menu_spec in &spec.menus {
@@ -111,7 +209,7 @@ pub(crate) fn build_menu(spec: &MenuBarSpec) -> Option<muda::Menu> {
 }
 
 /// Attaches a built menu to its platform surface.
-#[cfg(feature = "menu-bar")]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn init_platform(menu: &muda::Menu, _window: &std::sync::Arc<winit::window::Window>) {
     #[cfg(target_os = "macos")]
     menu.init_for_nsapp();
@@ -124,14 +222,27 @@ pub(crate) fn init_platform(menu: &muda::Menu, _window: &std::sync::Arc<winit::w
     }
 }
 
-/// Drains pending native menu clicks into typed actions.
-#[cfg(feature = "menu-bar")]
-pub(crate) fn drain_menu_events(spec: &MenuBarSpec) -> Vec<ActionId> {
+/// Drains pending native menu clicks into typed actions. With a custom
+/// `spec` (`Some`) ids resolve against it; otherwise (`None`, the
+/// default menu) they resolve against [`DEFAULT_MENU_ACTIONS`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn drain_menu_events(spec: Option<&MenuBarSpec>) -> Vec<ActionId> {
     let mut drained = Vec::new();
     while let Ok(event) = muda::MenuEvent::receiver().try_recv() {
         drained.push(event.id.as_ref().to_owned());
     }
-    resolve_events(drained.iter().map(String::as_str), spec)
+    match spec {
+        Some(spec) => resolve_events(drained.iter().map(String::as_str), spec),
+        None => drained
+            .iter()
+            .filter_map(|id| {
+                DEFAULT_MENU_ACTIONS
+                    .iter()
+                    .find(|action| action.name() == id)
+                    .copied()
+            })
+            .collect(),
+    }
 }
 
 #[cfg(test)]
