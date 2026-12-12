@@ -243,8 +243,11 @@ fn progress_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics
 }
 
 /// A decoded PNG and a raw RGBA8 texture; the fit mode is a playground prop.
-fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
-    let side = (m.content_w - theme.space_lg * 2.0).clamp(64.0, 120.0);
+fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metrics) -> El {
+    // Phase 5 (E1): the decoded mark is a 48x48 source; show it at its
+    // native 48px instead of a 2.5x bilinear upscale (the raw 8x8
+    // gradient texture stretches smoothly by construction).
+    let side = 48.0;
     let fit_name = match catalog.image_fit {
         ImageFit::Contain => "Contain",
         ImageFit::Cover => "Cover",

@@ -74,6 +74,10 @@ pub struct Record {
 #[derive(Debug)]
 pub struct ReferenceApp {
     pub dark: bool,
+    /// `None` = follow the OS theme (Phase 7/J6); a toggle pins it.
+    pub theme_override: Option<bool>,
+    /// OS accessibility display settings (Phase 7/J7).
+    pub display: zelo::platform::DisplaySettings,
     pub screen: Screen,
     // Settings form.
     pub name: TextEdit,
@@ -91,6 +95,13 @@ pub struct ReferenceApp {
     pub sort_descending: bool,
     pub selected_id: Option<u64>,
     pub list: VirtualList,
+    /// Kept `ScrollState` for the Records scrollbar (H6): synced from
+    /// `list` every frame in `records_view`, and the drag/step source
+    /// of truth while the thumb is being driven (the catalog's
+    /// virtual-list page uses the same two-way sync).
+    pub records_scroll: ScrollState,
+    /// True while the Records scrollbar thumb is being dragged.
+    pub records_bar_drag: bool,
     pub confirm_open: bool,
     // Background task (panel exists only while its screen is shown).
     pub panel: Option<TaskPanel>,
@@ -119,6 +130,8 @@ impl ReferenceApp {
         let order: Vec<usize> = (0..records.len()).collect();
         Self {
             dark: true,
+            theme_override: None,
+            display: zelo::platform::DisplaySettings::default(),
             screen: Screen::Settings,
             name: TextEdit::single_line().with_label("Name"),
             email: TextEdit::single_line().with_label("Email"),
@@ -134,6 +147,8 @@ impl ReferenceApp {
             sort_descending: false,
             selected_id: None,
             list: VirtualList::new(RECORD_COUNT, ROW_HEIGHT).with_overscan(3),
+            records_scroll: ScrollState::new(RECORD_COUNT as f32 * ROW_HEIGHT).with_viewport(200.0),
+            records_bar_drag: false,
             confirm_open: false,
             panel: None,
             task_status: "Idle".to_owned(),
@@ -149,11 +164,18 @@ impl ReferenceApp {
 
     #[must_use]
     pub fn theme(&self) -> Theme {
-        if self.dark {
+        let mut theme = if self.dark {
             Theme::dark()
         } else {
             Theme::light()
+        };
+        if self.display.increase_contrast {
+            theme = theme.high_contrast();
         }
+        if self.display.reduce_transparency {
+            theme = theme.opaque();
+        }
+        theme
     }
 
     /// Field errors, shown only after a save attempt (live from then
@@ -343,7 +365,10 @@ impl ReferenceApp {
             PaletteCommand::GoSettings => self.set_screen(Screen::Settings),
             PaletteCommand::GoRecords => self.set_screen(Screen::Records),
             PaletteCommand::GoTasks => self.set_screen(Screen::Tasks),
-            PaletteCommand::ToggleTheme => self.dark = !self.dark,
+            PaletteCommand::ToggleTheme => {
+                self.dark = !self.dark;
+                self.theme_override = Some(self.dark);
+            }
             PaletteCommand::SaveSettings => return self.save_settings(cx),
             PaletteCommand::DeleteSelected => {
                 if self.selected_id.is_none() {

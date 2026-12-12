@@ -16,12 +16,33 @@ use crate::{DrawContext, SurfaceBuffer};
 /// and callers can bypass the constructors.
 #[must_use]
 pub fn sample_gradient(stops: &[GradientStop], t: f32) -> Color {
+    let [r, g, b, a] = sample_gradient_f32(stops, t);
+    Color::rgba(
+        r.round().clamp(0.0, 255.0) as u8,
+        g.round().clamp(0.0, 255.0) as u8,
+        b.round().clamp(0.0, 255.0) as u8,
+        a.round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+/// Float twin of [`sample_gradient`]: channels in `0.0..=255.0`, unrounded.
+/// The rasterizer dithers these (Phase 5, J15) before quantising to 8-bit;
+/// `sample_gradient` is exactly this value rounded per channel.
+fn sample_gradient_f32(stops: &[GradientStop], t: f32) -> [f32; 4] {
     let t = t.clamp(0.0, 1.0);
+    let floats = |c: Color| {
+        [
+            f32::from(c.r),
+            f32::from(c.g),
+            f32::from(c.b),
+            f32::from(c.a),
+        ]
+    };
     let Some(first) = stops.first() else {
-        return Color::TRANSPARENT;
+        return floats(Color::TRANSPARENT);
     };
     if t <= first.offset.clamp(0.0, 1.0) || stops.len() == 1 {
-        return first.color;
+        return floats(first.color);
     }
     for pair in stops.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -29,13 +50,15 @@ pub fn sample_gradient(stops: &[GradientStop], t: f32) -> Color {
         if t <= b_off {
             let span = (b_off - a_off).max(f32::EPSILON);
             let local = ((t - a_off) / span).clamp(0.0, 1.0);
-            return blend(a.color, b.color, local);
+            return blend_f32(a.color, b.color, local);
         }
     }
-    stops.last().map_or(Color::TRANSPARENT, |stop| stop.color)
+    stops
+        .last()
+        .map_or(floats(Color::TRANSPARENT), |stop| floats(stop.color))
 }
 
-fn blend(a: Color, b: Color, t: f32) -> Color {
+fn blend_f32(a: Color, b: Color, t: f32) -> [f32; 4] {
     // Premultiplied lerp (T37b): a ramp to TRANSPARENT passes through
     // the *hue* at fading alpha, never through dark grey.
     let premult = |c: Color| {
@@ -52,10 +75,19 @@ fn blend(a: Color, b: Color, t: f32) -> Color {
     let lerp = |x: f32, y: f32| x + (y - x) * t;
     let (mr, mg, mb, ma) = (lerp(ar, br), lerp(ag, bg), lerp(ab, bb), lerp(aa, ba));
     if ma <= 0.0 {
-        return Color::TRANSPARENT;
+        return [0.0, 0.0, 0.0, 0.0];
     }
-    let un = |pm: f32| ((pm * 255.0 / ma).round().clamp(0.0, 255.0)) as u8;
-    Color::rgba(un(mr), un(mg), un(mb), ma.round().clamp(0.0, 255.0) as u8)
+    [mr * 255.0 / ma, mg * 255.0 / ma, mb * 255.0 / ma, ma]
+}
+
+/// Classic 4x4 Bayer threshold matrix (Phase 5, J15): ordered dither
+/// offsets in `[-0.469, 0.469]` of one 8-bit level. Indexed by device
+/// pixel, so the pattern is bit-identical on every OS/compiler and
+/// needs no state, allocation, or per-frame randomness.
+const BAYER4: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+
+fn dither_offset(x: u32, y: u32) -> f32 {
+    (f32::from(BAYER4[(y & 3) as usize][(x & 3) as usize]) - 7.5) / 16.0
 }
 
 /// Rasterizes one linear-gradient surface, clipped to the active clip.
@@ -97,9 +129,33 @@ pub(crate) fn draw_linear_gradient(
     let half_h = (ry1 - ry0) * 0.5;
     let solid_w = (half_w - radius_px).max(0.0);
     let solid_h = (half_h - radius_px).max(0.0);
-    // 256-entry colour LUT: the ramp is sampled once per call, not per pixel.
-    let lut: [Color; 256] =
-        std::array::from_fn(|index| sample_gradient(stops, index as f32 / 255.0));
+    // 256-entry float colour LUT: the ramp is sampled once per call, not
+    // per pixel. Float entries let the per-pixel ordered dither (below)
+    // break 8-bit banding on shallow ramps instead of only jittering the
+    // already-quantised lookup index.
+    let lut: [[f32; 4]; 256] =
+        std::array::from_fn(|index| sample_gradient_f32(stops, index as f32 / 255.0));
+    // Dither gain (Phase 5, J15): half a level is the textbook amplitude,
+    // but on a shallow ramp (one 8-bit level per >8px) a fixed +-0.5 level
+    // nudge still leaves ~20px unanimous runs along a row. Scale the
+    // nudge up (capped) as levels-per-pixel falls, so the transition zone
+    // stays a few pixels wide at any ramp length/span. A flat ramp has
+    // span 0 and keeps gain 1, where integer channels never cross a
+    // rounding boundary — flat fills are bit-unchanged.
+    let span = (0..4).fold(0.0_f32, |span, channel| {
+        let (mut lo, mut hi) = (f32::MAX, 0.0_f32);
+        for entry in &lut {
+            lo = lo.min(entry[channel]);
+            hi = hi.max(entry[channel]);
+        }
+        span.max(hi - lo)
+    });
+    let levels_per_px = span / (2.0 * half).max(f32::EPSILON);
+    let dither_gain = if span <= 0.0 {
+        1.0
+    } else {
+        (0.125 / levels_per_px).clamp(1.0, 2.5)
+    };
     let t_step = dir_x / (2.0 * half);
 
     for y in y0..y1 {
@@ -119,7 +175,16 @@ pub(crate) fn draw_linear_gradient(
             let coverage = (0.5 - distance).clamp(0.0, 1.0) * ctx.opacity * ctx.clip_coverage(x, y);
             if coverage > 0.0 {
                 let index = (t.clamp(0.0, 1.0) * 255.0).round() as usize;
-                let color = lut[index.min(255)];
+                let [r, g, b, a] = lut[index.min(255)];
+                // Ordered dither (Phase 5, J15): nudge by < half a level
+                // in a fixed 4x4 Bayer pattern, then quantise. A flat
+                // ramp (integer-valued channels) is unchanged (the
+                // nudge never crosses a rounding boundary); a shallow
+                // ramp dissolves its ~36px bands into a fine pattern
+                // whose local average tracks the true colour.
+                let offset = dither_offset(x, y) * dither_gain;
+                let channel = |v: f32| (v + offset).round().clamp(0.0, 255.0) as u8;
+                let color = Color::rgba(channel(r), channel(g), channel(b), channel(a));
                 if color.a > 0 {
                     surface.blend_pixel(x, y, color, coverage);
                 }
@@ -261,5 +326,87 @@ mod tests {
             last_colour,
             "out-of-range t clamps to the resampled last stop"
         );
+    }
+
+    fn render_gradient(
+        width: u32,
+        height: u32,
+        from: Core,
+        to: Core,
+    ) -> Result<crate::SurfaceBuffer, String> {
+        let mut renderer = CpuRenderer::new(width, height);
+        let mut arena = PaintArena::new();
+        let mut list = arena.begin_frame(1.0);
+        list.push_linear_gradient(
+            Rect::new(0.0, 0.0, width as f32, height as f32),
+            0.0,
+            &LinearGradient::two_stop(0.0, from, to),
+        );
+        renderer
+            .render(&list, &DirtyRegions::new(), Core::WHITE)
+            .map_err(|e| format!("{e:?}"))?;
+        Ok(renderer.surface().clone())
+    }
+
+    /// J15: a shallow 700px ramp (20 levels) banded in ~35px runs before
+    /// dithering; with the Bayer nudge the longest identical run on the
+    /// middle row drops to single digits and the row still averages to
+    /// the undithered ramp.
+    #[test]
+    fn shallow_ramp_bands_break_into_fine_dither() -> Result<(), String> {
+        let surface = render_gradient(700, 40, Core::rgb(240, 240, 240), Core::rgb(220, 220, 220))?;
+        let row: Vec<Core> = (0..700_u32)
+            .map(|x| surface.pixel_at(x, 20).unwrap_or(Core::WHITE))
+            .collect();
+        let mut max_run = 1_u32;
+        let mut run = 1_u32;
+        for pair in row.windows(2) {
+            if pair[0] == pair[1] {
+                run += 1;
+                max_run = max_run.max(run);
+            } else {
+                run = 1;
+            }
+        }
+        assert!(
+            max_run <= 8,
+            "longest identical run on the dithered row is {max_run}px (want <= 8)"
+        );
+        // Local average still tracks the ramp: the middle pixel is near
+        // the true midpoint grey (230) and both ends stay ordered.
+        let mid = row[350];
+        assert!(
+            (228..=232).contains(&i32::from(mid.r)),
+            "midpoint {} tracks the undithered ramp",
+            mid.r
+        );
+        assert!(row[10].r > row[690].r, "ramp still descends left to right");
+        // Deterministic: an identical render is bit-identical.
+        let again = render_gradient(700, 40, Core::rgb(240, 240, 240), Core::rgb(220, 220, 220))?;
+        for x in (0..700_u32).step_by(37) {
+            assert_eq!(
+                surface.pixel_at(x, 20),
+                again.pixel_at(x, 20),
+                "dither is deterministic at x={x}"
+            );
+        }
+        Ok(())
+    }
+
+    /// J15: dithering must not touch flat fills — a constant ramp renders
+    /// the constant colour at every interior pixel.
+    #[test]
+    fn flat_gradient_is_unchanged_by_dither() -> Result<(), String> {
+        let surface = render_gradient(120, 40, Core::rgb(200, 210, 220), Core::rgb(200, 210, 220))?;
+        for y in [5_u32, 20, 35] {
+            for x in [5_u32, 60, 115] {
+                assert_eq!(
+                    surface.pixel_at(x, y),
+                    Some(Core::rgb(200, 210, 220)),
+                    "flat fill pixel ({x},{y})"
+                );
+            }
+        }
+        Ok(())
     }
 }

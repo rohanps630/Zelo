@@ -24,7 +24,17 @@ impl ReferenceApp {
             0.0
         };
         let list_h = (cx.viewport.height - 320.0 - toast_space).clamp(140.0, 520.0);
-        self.list.set_viewport_height(list_h);
+        // One table container (H6): header (32px) + hairline divider +
+        // body share `list_h`; the body is the list viewport.
+        let body_h = (list_h - 33.0).max(1.0);
+        self.list.set_viewport_height(body_h);
+        // Keep the scrollbar's kept state synced to the list (wheel,
+        // keys and selection move the list; thumb drags and steps fold
+        // back in `events.rs` — the catalog's two-way sync pattern).
+        self.records_scroll
+            .set_content_height(self.list.total_height());
+        self.records_scroll.set_viewport_height(body_h);
+        let _ = self.records_scroll.scroll_to(self.list.offset());
         let range = self.list.visible_range();
         let lead = self.list.lead_offset();
 
@@ -63,6 +73,11 @@ impl ReferenceApp {
         if !narrow {
             header_cells.push(self.sort_cell(2, "Kind", SORT_KIND, Some(84.0)));
         }
+        if self.list.is_scrollable() {
+            // Reserve the scrollbar lane (H6) so the header columns
+            // line up with the body rows beside the bar.
+            header_cells.push(El::new().w(12.0).flex_shrink(0.0));
+        }
         let header = row()
             .key("records-header")
             .h(32.0)
@@ -77,22 +92,32 @@ impl ReferenceApp {
             };
             let selected = self.selected_id == Some(record.id);
             let bg = if selected {
-                theme.accent_subtle
+                // Opaque composite of the translucent selection tint
+                // over the list surface (H6): a translucent fill lets
+                // the container border bleed through at both row edges
+                // as a stray brighter pixel (P4 measurement).
+                theme.accent_subtle.over(theme.input_bg)
             } else if position % 2 == 0 {
                 theme.surface
             } else {
                 theme.input_bg
             };
+            // One column model shared with the header (H6, the kit
+            // `table` pattern): fixed widths, per-cell 8px horizontal
+            // padding, per-column alignment — header and body cells
+            // are built identically.
             let mut cells = vec![
                 text(record.name.clone())
                     .flex_grow(1.0)
                     .min_w(90.0)
+                    .px(8.0, 0.0)
                     .font_size(theme.font_sm)
                     .fg(theme.text)
                     .center_vertical(true)
                     .text_wrap(false),
                 text(format!("{}", record.size))
                     .w(76.0)
+                    .px(8.0, 0.0)
                     .font_size(theme.font_sm)
                     .fg(theme.text)
                     .text_align(TextAlign::End)
@@ -103,8 +128,10 @@ impl ReferenceApp {
                 cells.push(
                     text(record.kind)
                         .w(84.0)
+                        .px(8.0, 0.0)
                         .font_size(theme.font_sm)
                         .fg(theme.text_secondary)
+                        .text_align(TextAlign::End)
                         .center_vertical(true)
                         .text_wrap(false),
                 );
@@ -118,11 +145,33 @@ impl ReferenceApp {
                     .label(format!("{} {} {}", record.name, record.size, record.kind))
                     .h(ROW_HEIGHT)
                     .align(AlignItems::Center)
-                    .gap(8.0)
-                    .px(8.0, 0.0)
                     .overflow(Overflow::Hidden)
                     .bg(bg)
                     .children(cells),
+            );
+        }
+
+        // Body row: the virtualized rows beside the interactive
+        // scrollbar (H6; no bar on short lists). In-flow, not an
+        // overlay, so the header reserves the same 12px lane above.
+        let mut body = row().key("records-body").h(body_h).child(
+            col()
+                .flex_grow(1.0)
+                .min_w(0.0)
+                .overflow(Overflow::Hidden)
+                .child(col().gap(0.0).scroll_offset(lead).children(rows)),
+        );
+        if self.list.is_scrollable() {
+            // Focusable so the thumb is reachable by Tab/AT and arrow
+            // keys step it (the kit bar itself mounts unfocusable).
+            body = body.child(
+                scrollbar_interactive_auto(
+                    &theme,
+                    body_h,
+                    &self.records_scroll,
+                    "Records scrollbar",
+                )
+                .focusable(true),
             );
         }
 
@@ -140,8 +189,10 @@ impl ReferenceApp {
                 .font_size(theme.font_sm)
                 .fg(theme.text_secondary),
             )
-            .child(header)
             .child(
+                // One attached table container (H6): header, divider
+                // and bodyRow share the border/radius surface — no
+                // floating gap between header and body.
                 col()
                     .key("records-list")
                     .label("Records list")
@@ -150,7 +201,9 @@ impl ReferenceApp {
                     .bg(theme.input_bg)
                     .border(theme.border_hairline, theme.border)
                     .radius(theme.radius_md)
-                    .child(col().gap(0.0).scroll_offset(lead).children(rows)),
+                    .child(header)
+                    .child(divider(&theme))
+                    .child(body),
             )
             .child(actions_row(&theme, self.selected_id.is_some(), narrow))
     }
@@ -220,11 +273,14 @@ impl ReferenceApp {
                     .key("fail-toggle")
                     .w(220.0),
             )
+            // Full available content width (H6): the root pads 16px
+            // per side, so the bar runs edge to edge instead of
+            // stopping at a 320px cap inside a wide window.
             .child(zelo::kit::progress_labeled(
                 &theme,
                 "Export progress",
                 f32::from(panel.progress) / 100.0,
-                (width - 64.0).clamp(160.0, 320.0),
+                (width - 32.0).max(160.0),
             ))
             .child(
                 text(panel.status_text())

@@ -37,11 +37,11 @@ struct GlyphKey {
     /// horizontally after rasterization; keyed so faux-bold never
     /// serves a regular run.
     embolden: bool,
-    /// Sub-pixel phase in quarter pixels (0..=3, T35c): the fraction
-    /// of the glyph origin's pixel the outline was shifted by when
-    /// rasterized, so fractional origins paint at their fraction.
+    /// Sub-pixel X phase in quarter pixels (0..=3, T35c): exact
+    /// fraction of the glyph origin's pixel the outline was
+    /// translated by when rasterized. There is no Y phase (fix-batch
+    /// P1/A1): the baseline always snaps to whole pixels.
     phase_x: u8,
-    phase_y: u8,
     /// Synthesis variation settings as `(tag bits, value bits)`, padded
     /// with zeros past `variation_count` (at most three exist).
     variations: [(u32, u32); 3],
@@ -71,10 +71,10 @@ pub(crate) struct GlyphRequest<'a> {
     pub skew_degrees: f32,
     pub variations: &'a [([u8; 4], f32)],
     pub embolden: bool,
-    /// Fractional part of the glyph origin in `[0.0, 1.0)` pixels
-    /// (T35c); quantized to quarter pixels for rasterization/cache.
+    /// Fractional part of the glyph origin's X in `[0.0, 1.0)`
+    /// pixels (T35c); quantized to quarter pixels for rasterization
+    /// and cache. No Y fraction exists: Y always snaps whole.
     pub subpixel_x: f32,
-    pub subpixel_y: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -268,10 +268,8 @@ impl GlyphAtlas {
             variations,
             embolden,
             subpixel_x,
-            subpixel_y,
         } = *request;
         let phase_x = shift::quantize_phase(subpixel_x);
-        let phase_y = shift::quantize_phase(subpixel_y);
         self.tick = self.tick.saturating_add(1);
         let current_tick = self.tick;
         let mut key_variations = [(0_u32, 0_u32); 3];
@@ -287,7 +285,6 @@ impl GlyphAtlas {
             skew_tenths: (skew_degrees * 10.0).round() as i32,
             embolden,
             phase_x,
-            phase_y,
             variations: key_variations,
             variation_count: variations.len().min(3) as u8,
         };
@@ -320,24 +317,58 @@ impl GlyphAtlas {
             return None;
         }
 
-        // Rasterize at integer coordinates (T35c): the fractional
-        // phase is applied after rasterization by `shift_mask`, so
-        // coverage is bit-identical on every OS / compiler.
+        // Rasterize the outline at the quantised X phase (fix-batch
+        // P1/A1): translating the hinted outline by an exact quarter
+        // pixel and letting zeno compute analytic coverage there,
+        // instead of resampling an integer-origin mask afterwards
+        // (the old `shift_mask` box blur smeared stems in X and Y).
+        // The phase is an exact multiple of 1/4 px, so the inputs are
+        // identical on every OS/compiler; Y never phases.
+        if phase_x != 0 {
+            let dx = f32::from(phase_x) / 4.0;
+            for command in &mut sink.commands {
+                match command {
+                    Command::MoveTo(point) | Command::LineTo(point) => point.x += dx,
+                    Command::QuadTo(control, point) => {
+                        control.x += dx;
+                        point.x += dx;
+                    }
+                    Command::CurveTo(control0, control1, point) => {
+                        control0.x += dx;
+                        control1.x += dx;
+                        point.x += dx;
+                    }
+                    Command::Close => {}
+                }
+            }
+        }
         let (mask, placement) = Mask::new(&sink.commands)
             .format(Format::Alpha)
             .origin(Origin::TopLeft)
             .render();
-        // Faux bold (T33e): thicken the coverage mask with an
-        // integer-pixel max-filter. The number of extra columns
-        // scales with the em size so captions thicken gently and
-        // display sizes thicken proportionally more in absolute px.
+        // Faux bold (T33e), gated (fix-batch P1/A2): synthetic
+        // embolden dilates the mask by whole pixels, which at UI
+        // sizes (11–34 px, where the old `.max(1.0)` always dilated
+        // by 1 px) smeared Regular into a fake Medium. Only apply
+        // it where the dilation is at least 2 px (physical sizes
+        // above ~43 px, display type); UI sizes keep the real face
+        // weight, or the documented mapping when no face matches.
         let (mask, placement) = if embolden {
-            let pixels = (size_px * 0.035).round().max(1.0) as u32;
-            shift::embolden_x((mask, placement), pixels)
+            let pixels = (size_px * 0.035).round();
+            if pixels >= 2.0 {
+                shift::embolden_x((mask, placement), pixels as u32)
+            } else {
+                (mask, placement)
+            }
         } else {
             (mask, placement)
         };
-        let (mask, placement) = shift::shift_mask((mask, placement), phase_x, phase_y);
+        // Text contrast (fix-batch P1/A3): boost partial coverage
+        // once, at rasterize time, so the CPU blit and the GPU
+        // texture upload of this mask stay in parity. Stored masks
+        // are display-ready alpha, not linear coverage.
+        let (mut mask, placement) = (mask, placement);
+        super::contrast::apply(&mut mask);
 
         if !self.evict_until_fits(mask.len()) {
             return None;
@@ -378,7 +409,6 @@ mod tests {
                 variations: &[],
                 embolden: false,
                 subpixel_x: 0.0,
-                subpixel_y: 0.0,
             })
             .map(|g| g.mask.len())
     }

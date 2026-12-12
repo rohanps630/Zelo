@@ -1,5 +1,6 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
+mod caret;
 mod cx;
 pub mod errors;
 mod interaction;
@@ -92,6 +93,16 @@ pub enum AppEvent {
     /// One file dropped onto the window (a multi-file drop arrives as one
     /// event per file, in drop order).
     FileDropped(PathBuf),
+    /// A drag carrying a file hovered the window (Phase 7/J13): show a
+    /// drop-target cue; [`AppEvent::HoveredFileCancelled`] clears it.
+    HoveredFile(PathBuf),
+    /// The file drag left without a drop (clear the hover cue).
+    HoveredFileCancelled,
+    /// OS accessibility display settings changed (Phase 7/J7), or the
+    /// initial snapshot at startup: apply Reduce Motion / Increase
+    /// Contrast / Reduce Transparency. Probe-free platforms never
+    /// deliver this; `Cx::accessibility` then reads all-false.
+    AccessibilityChanged(zelo_platform::DisplaySettings),
     /// A secondary pointer press on an interactive control, delivered after
     /// the matching `PointerDown`. Presses on empty space raise no event.
     ContextMenu {

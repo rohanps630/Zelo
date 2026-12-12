@@ -16,6 +16,10 @@ use crate::app::{AppEvent, Cx, Update};
 
 impl Catalog {
     pub(super) fn handle_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        // Phase 7 system events (theme/a11y/DnD) live in system_events.rs.
+        if let Some(update) = self.system_event(&event) {
+            return update;
+        }
         match event.clone() {
             AppEvent::KeyDown { key } if key.key == Key::Escape => {
                 self.escape_overlay(&mut *cx.arena)
@@ -197,6 +201,13 @@ impl Catalog {
                 let moved = self.scroll_view.pointer_move(self.drag_rect, position);
                 return rebuild_if(moved);
             }
+            Drag::ListScrollbar => {
+                let moved = self.list_scroll.pointer_move(self.drag_rect, position);
+                if moved {
+                    self.list.scroll_to_offset(self.list_scroll.offset());
+                }
+                return rebuild_if(moved);
+            }
             Drag::None => {}
         }
 
@@ -273,6 +284,12 @@ impl Catalog {
                 self.drag_rect = bounds;
                 self.scroll_view.pointer_down(bounds, position);
             }
+            labels::LIST_SCROLLBAR => {
+                self.drag = Drag::ListScrollbar;
+                self.drag_rect = bounds;
+                self.list_scroll.pointer_down(bounds, position);
+                self.list.scroll_to_offset(self.list_scroll.offset());
+            }
             labels::CODE_RESIZE => {
                 self.drag = Drag::CodeResize;
                 self.drag_rect = bounds;
@@ -295,6 +312,7 @@ impl Catalog {
             Drag::PageScrollbar => self.stage_scroll.pointer_up(),
             Drag::SidebarScrollbar => self.sidebar_scroll.pointer_up(),
             Drag::ScrollViewBar => self.scroll_view.pointer_up(),
+            Drag::ListScrollbar => self.list_scroll.pointer_up(),
             Drag::None | Drag::Slider | Drag::CodeResize => false,
         };
         rebuild_if(changed)
@@ -415,6 +433,23 @@ impl Catalog {
                 };
                 rebuild_if(self.stateful_color.set_hue(next))
             }
+            // Phase 5 (F3): saturation/value sliders step like hue.
+            labels::SATURATION => {
+                let next = match direction {
+                    i32::MIN => 0.0,
+                    i32::MAX => 1.0,
+                    d => self.stateful_color.saturation() + 0.05 * d.signum() as f32,
+                };
+                rebuild_if(self.stateful_color.set_saturation(next))
+            }
+            labels::VALUE => {
+                let next = match direction {
+                    i32::MIN => 0.0,
+                    i32::MAX => 1.0,
+                    d => self.stateful_color.value() + 0.05 * d.signum() as f32,
+                };
+                rebuild_if(self.stateful_color.set_value(next))
+            }
             labels::CODE_RESIZE => {
                 // Down grows (like dragging the handle down), even though
                 // slider steps treat Down as decreasing.
@@ -437,6 +472,11 @@ impl Catalog {
             labels::PAGE_SCROLLBAR => step_bar(&mut self.stage_scroll, direction),
             labels::SIDEBAR_SCROLLBAR => step_bar(&mut self.sidebar_scroll, direction),
             labels::SCROLL_VIEW_BAR => step_bar(&mut self.scroll_view, direction),
+            labels::LIST_SCROLLBAR => {
+                let update = step_bar(&mut self.list_scroll, direction);
+                self.list.scroll_to_offset(self.list_scroll.offset());
+                update
+            }
             _ => Update::None,
         }
     }

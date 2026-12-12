@@ -24,6 +24,39 @@ pub fn place_overlay_with_gap(anchor: Rect, size: Size, viewport: Size, gap: f32
     clamp_overlay_position(Point::new(anchor.x, y), size, viewport)
 }
 
+/// Shortest dropdown option panel (Phase 4, C2): below this an option
+/// row is unusably narrow, so a very short trigger still opens a panel
+/// of this width. It is the only documented minimum; every wider
+/// trigger opens a panel exactly its own width.
+pub const DROPDOWN_MIN_WIDTH: f32 = 120.0;
+/// Margin a dropdown panel keeps from the viewport edges when clamped.
+pub const DROPDOWN_VIEWPORT_MARGIN: f32 = 8.0;
+
+/// Panel width for a dropdown anchored to a trigger (Phase 4, C2): the
+/// trigger's width, clamped inside `viewport_width` (with
+/// [`DROPDOWN_VIEWPORT_MARGIN`] to spare on each side) and floored at
+/// [`DROPDOWN_MIN_WIDTH`] unless the viewport itself is narrower. A
+/// non-finite trigger width reads as the minimum. `place_overlay`
+/// steers position only; this is the width half of the same handoff.
+#[must_use]
+pub fn dropdown_panel_width(trigger_width: f32, viewport_width: f32) -> f32 {
+    let trigger = if trigger_width.is_finite() {
+        trigger_width.max(0.0)
+    } else {
+        DROPDOWN_MIN_WIDTH
+    };
+    let viewport = if viewport_width.is_finite() {
+        viewport_width.max(0.0)
+    } else {
+        trigger.max(DROPDOWN_MIN_WIDTH)
+    };
+    let max_panel = (viewport - DROPDOWN_VIEWPORT_MARGIN * 2.0).max(1.0);
+    trigger
+        .clamp(DROPDOWN_MIN_WIDTH.min(max_panel), max_panel)
+        .max(DROPDOWN_MIN_WIDTH.min(max_panel))
+        .min(max_panel)
+}
+
 /// Clamps a desired top-left corner so an overlay of `size` sits fully
 /// inside `viewport`: positions past the far edges pull back, negative
 /// positions pin to the origin, and an overlay larger than the viewport
@@ -71,6 +104,30 @@ mod placement_tests {
             Size::new(50.0, 40.0),
         );
         assert_eq!(p, Point::new(0.0, 0.0));
+    }
+
+    #[test]
+    fn dropdown_panel_matches_trigger_width_clamped_to_viewport() {
+        // C2: the panel is the trigger, clamped — never an independent width.
+        assert_eq!(dropdown_panel_width(152.0, 1280.0), 152.0);
+        assert_eq!(dropdown_panel_width(480.0, 1280.0), 480.0);
+        assert_eq!(
+            dropdown_panel_width(480.0, 320.0),
+            304.0,
+            "clamped inside 320"
+        );
+        assert_eq!(dropdown_panel_width(220.0, 320.0), 220.0);
+        assert_eq!(
+            dropdown_panel_width(80.0, 1280.0),
+            DROPDOWN_MIN_WIDTH,
+            "documented minimum only for unusably narrow triggers"
+        );
+        assert_eq!(
+            dropdown_panel_width(152.0, 100.0),
+            84.0,
+            "tiny viewport wins"
+        );
+        assert_eq!(dropdown_panel_width(f32::NAN, 1280.0), DROPDOWN_MIN_WIDTH);
     }
 
     #[test]

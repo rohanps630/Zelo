@@ -81,6 +81,40 @@ pub fn first_error(value: &str, rules: &[&dyn Fn(&str) -> FieldResult]) -> Optio
     rules.iter().find_map(|rule| rule(value).err())
 }
 
+/// Shared form-column width for `available` logical pixels of container
+/// width (Phase 4, C1): the column stretches to the container but never
+/// past [`Theme::field_max_w`], and shrinks to fit a narrow container
+/// (320px windows included). Non-finite `available` reads as the cap.
+/// Callers pin every field in a form to this one width (on the
+/// `field_with` wrapper, or on a bare control) so the column lines up
+/// instead of sizing to each placeholder; a caller that needs a
+/// different width sets `.w(..)` itself, as the reference app does.
+#[must_use]
+pub fn field_column_width(theme: &Theme, available: f32) -> f32 {
+    if available.is_finite() {
+        available.min(theme.field_max_w).max(0.0)
+    } else {
+        theme.field_max_w
+    }
+}
+
+/// [`field_with`] pinned to a definite column width (Phase 4, C1): the
+/// wrapper takes `width` and the control inside stretches to it, so a
+/// stack of fields shares one left and right edge. Build `width` with
+/// [`field_column_width`] for the shared-column policy.
+#[must_use]
+pub fn field_with_width(
+    theme: &Theme,
+    label: &str,
+    mark_required: bool,
+    control: El,
+    helper: Option<&str>,
+    error: Option<&str>,
+    width: f32,
+) -> El {
+    field_with(theme, label, mark_required, control, helper, error).w(width)
+}
+
 /// A labelled control: the label line above `control`, with the field label
 /// applied as the control's accessible name.
 #[must_use]

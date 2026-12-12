@@ -5,12 +5,10 @@
 
 use zelo_core::{AlignItems, Color, FlexDirection, FontWeight, IconKind, Overflow, SemanticRole};
 
-use super::data::{
-    HANDLE_THICKNESS, SplitOrientation, SplitState, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
-    TableColumn, TableState,
-};
-use super::tree::{DISCLOSURE_SIZE, TREE_INDENT, TREE_ROW_HEIGHT, TreeNode, TreeState};
-use crate::{El, ScrollState, Theme, divider, scroll_view_stateful};
+use super::containers::scroll_view_stateful_padded;
+use super::data::{HANDLE_HIT_THICKNESS, SplitOrientation, SplitState, TableColumn, TableState};
+use super::tree::{DISCLOSURE_SIZE, TREE_DISCLOSURE_COL, TREE_INDENT, TreeNode, TreeState};
+use crate::{El, ScrollState, Theme, divider};
 
 /// State-free resizable two-pane container: the handle paints
 /// hover/press/focus declaratively (dragging still reads app state, as
@@ -25,10 +23,14 @@ pub fn split_pane_auto(
     second: El,
 ) -> El {
     let ratio = state.ratio();
+    // Phase 4 (C4): 1px line centred in the 12px hit strip; the line
+    // carries the state colours declaratively, the strip carries the
+    // inset focus border (an outer ring would be painted over by the
+    // following pane).
     let rest = if state.is_dragging() {
         theme.accent
     } else {
-        theme.border
+        theme.border_strong
     };
     let pane_a = crate::col()
         .flex_grow(ratio)
@@ -45,19 +47,41 @@ pub fn split_pane_auto(
         .overflow(Overflow::Hidden)
         .child(second);
 
+    let line = match orientation {
+        SplitOrientation::Horizontal => El::new()
+            .w(theme.border_hairline)
+            .flex_grow(1.0)
+            .flex_basis(0.0)
+            .min_h(0.0)
+            .bg(rest)
+            .hover_bg(theme.text_secondary)
+            .active_bg(theme.accent)
+            .focus_bg(theme.focus_ring)
+            .pointer_events(false),
+        SplitOrientation::Vertical => El::new()
+            .h(theme.border_hairline)
+            .flex_grow(1.0)
+            .flex_basis(0.0)
+            .min_w(0.0)
+            .bg(rest)
+            .hover_bg(theme.text_secondary)
+            .active_bg(theme.accent)
+            .focus_bg(theme.focus_ring)
+            .pointer_events(false),
+    };
     let mut handle = El::new()
         .role(SemanticRole::Slider)
         .focusable(true)
         .label(label)
         .numeric(f64::from(ratio), 0.0, 1.0)
         .flex_shrink(0.0)
-        .bg(rest)
-        .hover_bg(theme.border_strong)
-        .active_bg(theme.accent)
-        .focus_bg(theme.focus_ring);
+        .align(AlignItems::Center)
+        .focus_border_width(theme.border_thick)
+        .focus_border_color(theme.focus_ring)
+        .child(line);
     handle = match orientation {
-        SplitOrientation::Horizontal => handle.w(HANDLE_THICKNESS),
-        SplitOrientation::Vertical => handle.h(HANDLE_THICKNESS),
+        SplitOrientation::Horizontal => handle.w(HANDLE_HIT_THICKNESS),
+        SplitOrientation::Vertical => handle.direction(FlexDirection::Row).h(HANDLE_HIT_THICKNESS),
     };
 
     let direction = match orientation {
@@ -135,7 +159,7 @@ pub fn table_auto(
             let title = format!("{}{indicator}", column.title);
             let mut cell = crate::text(title)
                 .w(column.width)
-                .h(TABLE_HEADER_HEIGHT)
+                .h(theme.header_h)
                 .px(theme.space_sm, 0.0)
                 .font_size(theme.font_xs)
                 .font_weight(FontWeight::SemiBold)
@@ -167,12 +191,12 @@ pub fn table_auto(
         .collect();
 
     let header = crate::row()
-        .h(TABLE_HEADER_HEIGHT)
+        .h(theme.header_h)
         .align(AlignItems::Center)
         .bg(theme.surface)
         .children(header_cells);
 
-    let content_height = rows.len() as f32 * TABLE_ROW_HEIGHT;
+    let content_height = rows.len() as f32 * theme.row_h;
     state.scroll.set_viewport_height(body_height);
     state.scroll.set_content_height(content_height);
 
@@ -203,7 +227,7 @@ pub fn table_auto(
                     crate::text(value)
                         .role(SemanticRole::Cell)
                         .w(column.width)
-                        .h(TABLE_ROW_HEIGHT)
+                        .h(theme.row_h)
                         .px(theme.space_sm, 0.0)
                         .font_size(theme.font_sm)
                         .fg(theme.text)
@@ -224,7 +248,7 @@ pub fn table_auto(
                         .cloned()
                         .unwrap_or_else(|| format!("Table row {row_index}")),
                 )
-                .h(TABLE_ROW_HEIGHT)
+                .h(theme.row_h)
                 .align(AlignItems::Center)
                 .bg(bg)
                 .hover_bg(hover_bg)
@@ -235,15 +259,19 @@ pub fn table_auto(
         })
         .collect();
 
-    let body = scroll_view_stateful(
+    // Container pads header+body by `scroll_pad` (Phase 4, C5); the
+    // body scroll view itself takes no inset (see `table`).
+    let body = scroll_view_stateful_padded(
         theme,
         body_height,
         &state.scroll,
         crate::col().gap(0.0).children(row_els),
+        0.0,
     );
 
     crate::col()
         .role(SemanticRole::Table)
+        .p(theme.scroll_pad)
         .gap(0.0)
         .bg(theme.surface)
         .border(theme.border_hairline, theme.border)
@@ -291,13 +319,14 @@ fn tree_row_auto(
 ) -> El {
     let expanded = state.is_expanded(path);
     let disclosure = if node.is_leaf() {
+        // Reserved column (C8): same width as the chevron, painted empty.
         El::new()
-            .w(DISCLOSURE_SIZE)
+            .w(TREE_DISCLOSURE_COL)
             .h(DISCLOSURE_SIZE)
             .flex_shrink(0.0)
     } else {
         El::new()
-            .w(DISCLOSURE_SIZE)
+            .w(TREE_DISCLOSURE_COL)
             .h(DISCLOSURE_SIZE)
             .flex_shrink(0.0)
             .fg(theme.text_muted)
@@ -315,7 +344,7 @@ fn tree_row_auto(
         .disabled(!enabled)
         .align(AlignItems::Center)
         .gap(theme.space_xs)
-        .h(TREE_ROW_HEIGHT)
+        .h(theme.row_h)
         .px(TREE_INDENT * depth as f32 + theme.space_xs, 0.0)
         .bg(Color::TRANSPARENT)
         .hover_bg(theme.surface_hover)

@@ -3,10 +3,11 @@
 //! selection, and a split-pane file browser. Each links to the pages of
 //! the components it uses, and each is fully keyboard-operable.
 
-use zelo_core::{AlignItems, FlexWrap, Overflow, TextAlign};
+use zelo_core::{AlignItems, AlignSelf, FlexWrap, Overflow, TextAlign};
 use zelo_kit::{
-    ButtonVariant, El, SplitOrientation, TableColumn, Theme, badge, button_auto, col, field_with,
-    progress, row, select_auto, split_pane_auto, tabs_auto, text, toggle_auto, tree_auto,
+    ButtonVariant, El, SplitOrientation, TableColumn, Theme, badge, button_auto, col,
+    field_column_width, field_with_width, progress, row, select_auto, split_pane_auto, tabs_auto,
+    text, toggle_auto, tree_auto,
 };
 
 use super::super::metrics::Metrics;
@@ -28,7 +29,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
     .font_size(theme.font_sm)
     .fg(theme.text_secondary);
 
-    let settings = settings_sample(catalog, theme, cx);
+    let settings = settings_sample(catalog, theme, cx, m);
     let table = table_sample(catalog, theme, cx, m);
     let files = files_sample(catalog, theme, cx, m);
 
@@ -94,7 +95,9 @@ fn links(theme: &Theme, _cx: &Cx<'_>, pages: &[PageId]) -> El {
 }
 
 /// Sample 1: a settings form with required/email validation and linked errors.
-fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
+fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
+    // One shared field column (Phase 4, C1): every field pins to it.
+    let col_w = field_column_width(theme, m.content_w);
     let selected = catalog
         .selected_option
         .map(|index| labels::SELECT_OPTIONS[index]);
@@ -102,29 +105,32 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
         .expanded(catalog.select_open);
     let body = col()
         .gap(theme.space_md)
-        .child(field_with(
+        .child(field_with_width(
             theme,
             "Full name",
             true,
             catalog.ov_name.view_auto(theme, true),
             Some("As it appears on invoices."),
             catalog.ov_name_err.as_deref(),
+            col_w,
         ))
-        .child(field_with(
+        .child(field_with_width(
             theme,
             "Email",
             true,
             catalog.ov_email.view_auto(theme, true),
             Some("We never share your address."),
             catalog.ov_email_err.as_deref(),
+            col_w,
         ))
-        .child(field_with(
+        .child(field_with_width(
             theme,
             "Plan",
             false,
             plan,
             Some("Pick a plan; the panel is the catalog select."),
             None,
+            col_w,
         ))
         .child(row().align(AlignItems::Center).child(toggle_auto(
             theme,
@@ -151,7 +157,9 @@ fn settings_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
 
 /// Sample 2: sortable table with selection, a detail pane, progress, badge.
 fn table_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) -> El {
-    let inner = (m.content_w - theme.space_lg * 2.0).max(120.0);
+    // The table pads itself by `scroll_pad` on each side now (C5), so
+    // the columns give that width back and the table keeps its footprint.
+    let inner = (m.content_w - theme.space_lg * 2.0 - theme.scroll_pad * 2.0).max(120.0);
     let columns = [
         TableColumn::new(labels::COLUMNS[0], inner * SAMPLE_COLS[0]).sortable(),
         TableColumn::new(labels::COLUMNS[1], inner * SAMPLE_COLS[1])
@@ -172,7 +180,9 @@ fn table_sample(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metrics) 
         );
     let detail = col()
         .gap(theme.space_sm)
-        .child(badge(theme, "In progress", true))
+        // Fit-content in this stretch column (Phase 4, C3): pin the pill
+        // to the start instead of letting the detail text stretch it.
+        .child(badge(theme, "In progress", true).align_self(AlignSelf::Start))
         .child(
             text(detail_text)
                 .font_size(theme.font_sm)

@@ -244,6 +244,29 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let old_hovered = old_hovered_target.as_ref().map(|target| target.node);
         let old_pressed = old_pressed_target.as_ref().map(|target| target.node);
         let old_focused = self.arena.focused();
+        // J8: typing/caret-moving events restart the blink visible on
+        // every entry path (platform, harness `send`, web frontend).
+        let caret_reset = matches!(
+            event,
+            AppEvent::Text(_)
+                | AppEvent::ImePreedit { .. }
+                | AppEvent::KeyDown { .. }
+                | AppEvent::KeyRepeat { .. }
+        );
+        // J8: window (de)activation pauses/restarts the caret blink on
+        // every entry path (platform event, harness `send`, web).
+        if let AppEvent::FocusChanged(focused) = event {
+            self.window_focused = focused;
+            if focused {
+                self.reset_caret_blink();
+            } else {
+                self.caret_visible = false;
+                self.caret_gen = self.caret_gen.wrapping_add(1);
+                if let Some(id) = self.caret_timer.take() {
+                    self.timers.cancel(id);
+                }
+            }
+        }
         let changed = self.sync_interaction(&event);
         // A primary press focuses the pressed control (ARCHITECTURE
         // interaction model §2, Phase 7a gap G9): before this, apps had
@@ -264,10 +287,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         {
             let previous = self.arena.focused();
             let _ = set_focus(&mut self.arena, Some(target.node));
-            if let Some(previous) = previous {
-                let _ = self.arena.mark_dirty(previous, DirtyFlags::PAINT);
-            }
-            let _ = self.arena.mark_dirty(target.node, DirtyFlags::PAINT);
+            self.mark_interaction_paint(None, None, None, None, previous, Some(target.node));
         }
         let mut update = self.with_cx(|app, cx| app.on_event(event, cx));
         if let Some((pressed_key, position)) = release_target
@@ -324,6 +344,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             );
             self.needs_redraw = true;
             return Update::None;
+        }
+        if caret_reset {
+            self.reset_caret_blink();
         }
         if changed {
             // The rebuild below re-emits the tree, but a declarative
@@ -382,6 +405,24 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         .into_iter()
         .flatten()
         {
+            self.mark_subtree_paint(id);
+        }
+    }
+
+    /// Marks `root` and its descendants `PAINT`. A control's declarative
+    /// styles often ride on a part (a checkbox's box, a slider's thumb)
+    /// that inherits the control's target state at emission; marking the
+    /// part too gives it its own dirty region — which the outer focus
+    /// ring needs, since the ring reaches past the part's bounds and a
+    /// sliver outside the control's bounds would otherwise never
+    /// repaint (or erase). Interaction targets are controls, so their
+    /// subtrees are the small part trees, never the page.
+    pub(super) fn mark_subtree_paint(&mut self, root: NodeId) {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if let Some(children) = self.arena.get(id).map(|node| node.children.clone()) {
+                stack.extend(children);
+            }
             let marked = self.arena.mark_dirty(id, DirtyFlags::PAINT);
             let _ = self.note("interaction paint", marked);
         }
@@ -422,6 +463,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             timers: &mut self.timers,
             close_cancelled: &mut self.close_vetoed,
             motion: &mut self.motion,
+            display: self.display,
             interaction_read: &self.interaction_read,
             viewport: self.viewport,
             scale_factor: self.scale_factor,
@@ -436,6 +478,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         };
     }
 
+    /// Cursor shape from the last pointer position (Phase 8/G2): the
+    /// web frontend applies it to `canvas.style.cursor`; the native
+    /// runner reads the same field through `PlatformApp::cursor_icon`.
+    #[must_use]
+    pub fn cursor(&self) -> CursorIcon {
+        self.cursor_icon
+    }
+
     pub(crate) fn apply(&mut self, update: Update) -> bool {
         if update == Update::Rebuild {
             self.needs_rebuild = true;
@@ -447,74 +497,4 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(ms: u64) -> Duration {
-        Duration::from_millis(ms)
-    }
-
-    #[test]
-    fn repeated_presses_climb_to_a_triple_click_and_then_stop() {
-        let origin = at(0);
-        let point = Point::new(10.0, 10.0);
-        let mut previous = None;
-        let mut counts = Vec::new();
-        for step in 0..4 {
-            let now = origin + std::time::Duration::from_millis(step * 10);
-            let count = click_count(previous, point, now);
-            previous = Some((point, now, count));
-            counts.push(count);
-        }
-        assert_eq!(counts, vec![1, 2, 3, 3]);
-    }
-
-    #[test]
-    fn a_press_far_away_or_long_after_starts_a_new_single_click() {
-        let origin = at(0);
-        let point = Point::new(10.0, 10.0);
-        let previous = Some((point, origin, 3));
-
-        let nearby = Point::new(12.0, 12.0);
-        let soon = origin + std::time::Duration::from_millis(100);
-        assert_eq!(
-            click_count(previous, nearby, soon),
-            3,
-            "still climbs, capped"
-        );
-
-        let far = Point::new(40.0, 10.0);
-        assert_eq!(click_count(previous, far, soon), 1, "a far press restarts");
-
-        let late = origin + std::time::Duration::from_millis(900);
-        assert_eq!(
-            click_count(previous, nearby, late),
-            1,
-            "a late press restarts"
-        );
-    }
-
-    #[test]
-    fn targets_compare_by_key_and_label_not_by_handle() {
-        let key = NodeKey::of("plus");
-        let first = Target {
-            node: NodeId::from_raw(1),
-            key,
-            label: Some("+".to_owned()),
-        };
-        let rebuilt = Target {
-            node: NodeId::from_raw(2),
-            key,
-            label: Some("+".to_owned()),
-        };
-        let other = Target {
-            node: NodeId::from_raw(3),
-            key: NodeKey::of("minus"),
-            label: Some("-".to_owned()),
-        };
-        assert!(same_control(Some(&first), Some(&rebuilt)));
-        assert!(!same_control(Some(&first), Some(&other)));
-        assert!(!same_control(Some(&first), None));
-        assert!(same_control(None, None));
-    }
-}
+mod tests;

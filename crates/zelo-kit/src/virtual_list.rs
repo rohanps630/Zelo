@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use zelo_core::{Arena, Edges, NodeId, Overflow, PhaseError, SemanticRole, Size};
+use zelo_core::{Arena, Edges, JustifyContent, NodeId, Overflow, PhaseError, SemanticRole, Size};
 
-use crate::El;
+use crate::{El, ScrollState, Theme, scrollbar_interactive_auto};
 
 /// Scroll state for a virtualized list of fixed-height rows.
 ///
@@ -64,6 +64,38 @@ impl VirtualList {
     #[must_use]
     pub fn max_scroll(&self) -> f32 {
         (self.total_height() - self.viewport_height).max(0.0)
+    }
+
+    /// True when the rows overflow the viewport (a scrollbar is owed).
+    #[must_use]
+    pub fn is_scrollable(&self) -> bool {
+        self.max_scroll() > 0.0
+    }
+
+    /// Position of the viewport inside the scroll range, in `0..=1`
+    /// (Phase 4, C6): the thumb fraction for `scrollbar_interactive_auto`.
+    #[must_use]
+    pub fn progress(&self) -> f32 {
+        let max = self.max_scroll();
+        if max <= 0.0 {
+            0.0
+        } else {
+            (self.offset / max).clamp(0.0, 1.0)
+        }
+    }
+
+    /// A [`ScrollState`] snapshot synced to this list (Phase 4, C6), for
+    /// callers that mount the interactive scrollbar themselves (the
+    /// catalog's list page does, keeping one state in step): drags and
+    /// steps on the snapshot read back through `offset()` here. The
+    /// snapshot is rebuilt per call — it owns no drag state between
+    /// frames, so a caller driving a thumb drag keeps its own
+    /// `ScrollState` and syncs offsets both ways (see the catalog).
+    #[must_use]
+    pub fn scroll_state(&self) -> ScrollState {
+        let mut state = ScrollState::new(self.total_height()).with_viewport(self.viewport_height);
+        let _ = state.scroll_to(self.offset);
+        state
     }
 
     #[must_use]
@@ -192,16 +224,51 @@ impl VirtualList {
     /// The container is the scroll viewport; a lead spacer pins the first mounted
     /// row to its exact scroll position, and a trailing spacer preserves the full
     /// scrollable height so offsets stay stable while rows recycle.
+    ///
+    /// This bare mount owns no chrome: callers that want the scrollbar
+    /// mount it themselves from [`Self::scroll_state`], or use
+    /// [`Self::mount_into_themed`] (Phase 4, C6).
     pub fn mount_into(
         &self,
         arena: &mut Arena,
         parent: NodeId,
+        row: impl FnMut(usize) -> El,
+    ) -> Result<usize, PhaseError> {
+        self.mount_rows(arena, parent, None, row)
+    }
+
+    /// [`Self::mount_into`] plus the interactive scrollbar (Phase 4, C6):
+    /// when the rows overflow, the existing `scrollbar_interactive_auto`
+    /// thumb overlays the container's right edge, sized and positioned
+    /// from a [`ScrollState`] snapshot synced to this list, labelled
+    /// `scrollbar_label` (a `Slider` with the scroll progress as its
+    /// value). Short and empty lists mount no bar. Dragging the thumb
+    /// is the caller's event wiring: read `state_of(scrollbar_label)`,
+    /// drive a kept `ScrollState`, and fold `offset()` back with
+    /// [`Self::scroll_to_offset`].
+    pub fn mount_into_themed(
+        &self,
+        arena: &mut Arena,
+        parent: NodeId,
+        theme: &Theme,
+        scrollbar_label: &str,
+        row: impl FnMut(usize) -> El,
+    ) -> Result<usize, PhaseError> {
+        self.mount_rows(arena, parent, Some((theme, scrollbar_label)), row)
+    }
+
+    fn mount_rows(
+        &self,
+        arena: &mut Arena,
+        parent: NodeId,
+        scrollbar: Option<(&Theme, &str)>,
         mut row: impl FnMut(usize) -> El,
     ) -> Result<usize, PhaseError> {
         let range = self.visible_range();
+        let container_height = self.viewport_height.max(self.item_height);
         let container = El::col()
             .role(SemanticRole::List)
-            .h(self.viewport_height.max(self.item_height))
+            .h(container_height)
             .overflow(Overflow::Hidden)
             .p(0.0)
             .mount(arena)?;
@@ -229,6 +296,20 @@ impl VirtualList {
         if trailing > 0.0 {
             let spacer = El::new().h(trailing).mount(arena)?;
             arena.append_child(rows_container, spacer)?;
+        }
+        if let Some((theme, label)) = scrollbar
+            && self.is_scrollable()
+        {
+            // Overlay row pinned to the container's right edge; the bar
+            // itself is the shared interactive scrollbar (a Slider).
+            let bar =
+                scrollbar_interactive_auto(theme, container_height, &self.scroll_state(), label);
+            let bar_row = El::row()
+                .overlay()
+                .justify(JustifyContent::End)
+                .child(bar)
+                .mount(arena)?;
+            arena.append_child(container, bar_row)?;
         }
         Ok(mounted)
     }

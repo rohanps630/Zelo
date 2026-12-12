@@ -27,6 +27,9 @@ pub(super) const SIDEBAR_SCROLLBAR: &str = "Sidebar scrollbar";
 pub(super) const SIDEBAR_DIVIDER: &str = "Sidebar divider";
 /// Compact-viewport button that shows or hides the page list.
 pub(super) const COMPONENTS: &str = "Components";
+/// Accessible name of the sidebar page list (Phase 6, J2). Distinct from
+/// [`COMPONENTS`] so the compact toggle and the list never share a label.
+pub(super) const PAGE_LIST: &str = "Pages";
 
 /// Theme toggle: the mode it switches to.
 pub(super) const THEME_DARK: &str = "Dark";
@@ -45,6 +48,8 @@ pub(super) const SPLIT_OUTER: &str = "Outer split";
 pub(super) const SPLIT_INNER: &str = "Inner split";
 /// The virtualized list's viewport, used to route wheel scrolling.
 pub(super) const VIRTUAL_LIST: &str = "Virtual list";
+/// The virtualized list page's draggable scrollbar (Phase 4, C6).
+pub(super) const LIST_SCROLLBAR: &str = "Virtual list scrollbar";
 /// The data table, used to route wheel scrolling.
 pub(super) const TABLE: &str = "Data table";
 
@@ -55,8 +60,14 @@ pub(super) const SELECT_OPTIONS: [&str; 3] = ["Alpha", "Beta", "Gamma"];
 pub(super) const STATEFUL_NUMBER: &str = "Quantity";
 /// Stateful page: range-slider label.
 pub(super) const STATEFUL_RANGE: &str = "Range";
-/// Stateful page: color-picker label.
+/// Stateful page: color-picker hue slider label (the picker's own label).
 pub(super) const STATEFUL_COLOR: &str = "Hue";
+/// Colour Picker saturation slider (Phase 5, F3; the kit slider's label).
+pub(super) const SATURATION: &str = "Saturation";
+/// Colour Picker value slider (Phase 5, F3; the kit slider's label).
+/// `stage::prop` rows named "Value" elsewhere paint text only — they
+/// carry no node label and never take focus.
+pub(super) const VALUE: &str = "Value";
 /// Stateful page: combobox placeholder.
 pub(super) const STATEFUL_COMBO_PLACEHOLDER: &str = "Pick a framework";
 /// Stateful page: combobox options.

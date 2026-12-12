@@ -12,6 +12,7 @@ use wasm_bindgen::closure::Closure;
 use zelo::app::App;
 
 mod access;
+mod font_loader;
 mod listeners;
 mod mount;
 mod presenter;

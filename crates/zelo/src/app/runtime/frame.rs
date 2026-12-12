@@ -2,7 +2,7 @@
 
 use zelo_core::FramePhase;
 use zelo_cpu::{EngineMeasure, RenderBackend};
-use zelo_paint::{DirtyRegions, emit_arena_with_interaction};
+use zelo_paint::{DirtyRegions, emit_arena_with_caret};
 
 use super::{MAX_DT, RESUME_DT, Runtime};
 use crate::app::{App, Update};
@@ -54,6 +54,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if self.needs_rebuild {
             self.rebuild();
         }
+        // J8: arm/disarm/reset the caret blink for the focus state the
+        // rebuilds above settled into (still InputMutation phase).
+        self.ensure_caret_blink();
         // Phase 2 — layout flush. Skipped entirely when viewport, scale and
         // the arena layout epoch are all unchanged since the last compute:
         // nothing that could move a node did (font registration happens
@@ -126,13 +129,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             if let Some(root) = self.root {
                 let hovered = self.interaction.hovered().map(|target| target.node);
                 let pressed = self.interaction.pressed().map(|target| target.node);
-                emit_arena_with_interaction(
+                emit_arena_with_caret(
                     &self.arena,
                     root,
                     &mut list,
                     &mut self.last_dirty,
                     hovered,
                     pressed,
+                    self.caret_visible,
                 );
                 self.last_dirty.coalesce();
                 // Pixels painted by subtrees removed this frame (outside

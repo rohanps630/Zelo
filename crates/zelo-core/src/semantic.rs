@@ -60,7 +60,12 @@ pub enum SemanticRole {
 /// against the arena's current hovered/pressed/focused node — so a hover or
 /// focus transition repaints two nodes instead of rebuilding the whole view.
 /// Every slot is optional; unset slots fall back to the node's base paint and
-/// then to less-specific states (active > hover > focus > base, per property).
+/// then to less-specific states. Fills resolve active > hover > focus > base;
+/// borders resolve focus > active > hover (Phase 3/B3), so a focused control
+/// under the pointer or a press keeps its focus-ring colour instead of
+/// washing out to the hover grey. The `focus_ring_*` slots are the outer
+/// ring (see [`InteractionStyles::focus_ring_width`]), painted outside the
+/// node's bounds with a clear gap, so focus reads on filled accents too.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct InteractionStyles {
     /// Fill while hovered.
@@ -83,10 +88,21 @@ pub struct InteractionStyles {
     pub focus_bg: Option<crate::geometry::Color>,
     /// Text/icon colour while keyboard-focused.
     pub focus_fg: Option<crate::geometry::Color>,
-    /// Border width while keyboard-focused (the classic focus ring).
+    /// Border width while keyboard-focused (the classic inset focus ring).
     pub focus_border_width: Option<f32>,
     /// Border colour while keyboard-focused.
     pub focus_border_color: Option<crate::geometry::Color>,
+    /// Width of the outer focus ring painted while keyboard-focused: a
+    /// stroked rounded rect expanded past the node's bounds by
+    /// `focus_ring_gap + focus_ring_width`, so the ring never touches the
+    /// fill (Phase 3/B1: one ring system, visible on filled accents).
+    /// Painted only when [`InteractionStyles::focus_ring_color`] is also set.
+    pub focus_ring_width: Option<f32>,
+    /// Colour of the outer focus ring.
+    pub focus_ring_color: Option<crate::geometry::Color>,
+    /// Clear space between the node's edge and the outer ring, in logical
+    /// pixels (`None` = the paint layer's 2px default).
+    pub focus_ring_gap: Option<f32>,
 }
 
 /// Live-region politeness for transient/status content: assistive technology

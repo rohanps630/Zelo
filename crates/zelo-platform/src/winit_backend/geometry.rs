@@ -15,9 +15,66 @@
 //! the following `Resized` event then delivers the exact
 //! physical/new-scale size.
 
-use zelo_core::Size;
+use winit::event_loop::ActiveEventLoop;
+use zelo_core::{Point, Size};
 
 use crate::PlatformEvent;
+
+/// First-window placement on the real monitors (Phase 7/J4, extracted
+/// for the LOC ratchet): (clamped logical size, logical position) for
+/// the primary monitor (falling back to the first), or just the
+/// min-clamped size when no monitor reports.
+pub(super) fn initial_placement(
+    event_loop: &ActiveEventLoop,
+    requested: Size,
+    min_size: Option<Size>,
+) -> (Size, Option<Point>) {
+    let mut size = requested;
+    if let Some(min) = min_size {
+        size.width = size.width.max(min.width);
+        size.height = size.height.max(min.height);
+    }
+    let Some(monitor) = event_loop
+        .primary_monitor()
+        .or_else(|| event_loop.available_monitors().next())
+    else {
+        return (size, None);
+    };
+    let scale = (monitor.scale_factor() as f32).max(0.01);
+    let monitor_size = Size::new(
+        monitor.size().width as f32 / scale,
+        monitor.size().height as f32 / scale,
+    );
+    let monitor_origin = Point::new(
+        monitor.position().x as f32 / scale,
+        monitor.position().y as f32 / scale,
+    );
+    // 28pt reserves the macOS menu bar (visible frame inset).
+    let (position, clamped) = centered_on_monitor(monitor_origin, monitor_size, size, 28.0);
+    (clamped, Some(position))
+}
+
+/// First-window placement (Phase 7/J4): centre `requested` on `monitor`
+/// (logical rect), clamped to the visible frame — `top_inset` is the menu
+/// bar height winit cannot report. Returns the clamped size and the
+/// logical top-left to place it at. A window larger than the display
+/// shrinks to fit instead of opening with its title bar off-screen.
+#[must_use]
+pub(super) fn centered_on_monitor(
+    monitor_origin: Point,
+    monitor_size: Size,
+    requested: Size,
+    top_inset: f32,
+) -> (Point, Size) {
+    let avail_h = (monitor_size.height - top_inset).max(1.0);
+    let size = Size::new(
+        requested.width.clamp(1.0, monitor_size.width.max(1.0)),
+        requested.height.clamp(1.0, avail_h),
+    );
+    let x = monitor_origin.x + ((monitor_size.width - size.width) / 2.0).max(0.0);
+    let y = monitor_origin.y + top_inset + ((avail_h - size.height) / 2.0).max(0.0);
+    (Point::new(x, y), size)
+}
 
 /// Logical size corresponding to a physical pixel size at `scale_factor`.
 #[must_use]
@@ -109,6 +166,29 @@ mod tests {
             scale_factor_changed_event(logical, 1.0),
             resized(logical, 1.0)
         );
+    }
+
+    #[test]
+    fn first_window_centres_on_the_monitor_inside_the_menu_bar() {
+        // 1920x1080 main display at the origin, 1100x740 requested.
+        let (pos, size) = centered_on_monitor(
+            Point::ZERO,
+            Size::new(1920.0, 1080.0),
+            Size::new(1100.0, 740.0),
+            28.0,
+        );
+        assert_eq!(size, Size::new(1100.0, 740.0));
+        assert_eq!(pos, Point::new(410.0, 184.0));
+        // Portrait side display at (-900, -260): fully on it, below the top.
+        let (pos, size) = centered_on_monitor(
+            Point::new(-900.0, -260.0),
+            Size::new(900.0, 1600.0),
+            Size::new(1100.0, 740.0),
+            28.0,
+        );
+        assert_eq!(size, Size::new(900.0, 740.0), "width clamps to the display");
+        assert_eq!(pos, Point::new(-900.0, 184.0));
+        assert!(pos.y >= -260.0 + 28.0, "title bar below the menu bar inset");
     }
 
     #[test]

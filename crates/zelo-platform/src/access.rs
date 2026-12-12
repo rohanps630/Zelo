@@ -17,15 +17,46 @@ use winit::window::Window;
 
 /// Shared bridge between AccessKit callbacks (which run on platform threads)
 /// and the window runner, so no `unsafe` and no panics are required.
-#[derive(Debug, Default)]
+///
+/// Phase 6 wake path: an activation (or an action) arriving on an idle
+/// window only set `wants_tree` and returned `None`, and the runner —
+/// parked in `ControlFlow::Wait` — never woke to publish, so a fresh
+/// client saw window chrome only (6 elements) until the user pressed a
+/// key. The bridge now carries a wake callback (the runner installs an
+/// `EventLoopProxy::send_event`): `request_tree`/`push_action` queue
+/// their work, release the lock, then wake the loop, and the runner's
+/// `user_event` publishes the current retained tree. The request stays
+/// queued (`wants_tree`, `frame_presented == false`) until the first
+/// content frame has been presented, so a client connecting during
+/// startup receives the laid-out tree from that first frame instead of
+/// an empty-bounds snapshot.
 pub struct AccessBridge {
     state: Mutex<BridgeState>,
+    waker: Mutex<Option<crate::WakeCallback>>,
+}
+
+impl std::fmt::Debug for AccessBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccessBridge").finish_non_exhaustive()
+    }
+}
+
+impl Default for AccessBridge {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(BridgeState::default()),
+            waker: Mutex::new(None),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 struct BridgeState {
     wants_tree: bool,
     active: bool,
+    /// A content frame has been presented at least once; publishing
+    /// before that would snapshot an unlaid-out arena.
+    frame_presented: bool,
     actions: Vec<ActionRequest>,
 }
 
@@ -39,10 +70,39 @@ impl AccessBridge {
         self.state.lock().ok().map(|mut guard| f(&mut guard))
     }
 
+    /// Installs the thread-safe callback that wakes a sleeping event loop
+    /// (the runner passes its `EventLoopProxy` sender).
+    pub fn set_waker(&self, waker: crate::WakeCallback) {
+        if let Ok(mut slot) = self.waker.lock() {
+            *slot = Some(waker);
+        }
+    }
+
+    fn wake(&self) {
+        let waker = self.waker.lock().ok().and_then(|slot| slot.clone());
+        if let Some(waker) = waker {
+            waker();
+        }
+    }
+
     /// True when assistive technology asked for a tree that has not been sent yet.
     #[must_use]
     pub fn wants_tree(&self) -> bool {
         self.with_state(|state| state.wants_tree).unwrap_or(false)
+    }
+
+    /// True once the runner has presented a first content frame; a queued
+    /// tree request must not be published before this lands.
+    #[must_use]
+    pub fn has_frame_presented(&self) -> bool {
+        self.with_state(|state| state.frame_presented)
+            .unwrap_or(false)
+    }
+
+    /// Records that a content frame reached the screen, releasing any
+    /// tree request queued during startup.
+    pub fn mark_frame_presented(&self) {
+        let _ = self.with_state(|state| state.frame_presented = true);
     }
 
     /// True once assistive technology activated the tree at least once.
@@ -69,11 +129,16 @@ impl AccessBridge {
             state.wants_tree = true;
             state.active = true;
         });
+        // Wake after releasing the lock: the callback posts a user event
+        // to the (possibly idle) loop, whose handler publishes once a
+        // frame has been presented.
+        self.wake();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn push_action(&self, request: ActionRequest) {
         let _ = self.with_state(|state| state.actions.push(request));
+        self.wake();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -91,7 +156,10 @@ struct Activation {
 #[cfg(not(target_arch = "wasm32"))]
 impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        // Publishing happens on the next presented frame from the live app state.
+        // No synchronous build here: this callback runs inside the
+        // platform AX query and cannot reach the retained arena. Queue +
+        // wake instead; the runner publishes the full current tree (or,
+        // during startup, right after the first presented frame).
         self.bridge.request_tree();
         None
     }
@@ -157,6 +225,12 @@ impl<A: crate::PlatformApp> crate::winit_backend::WinitRunner<A> {
         if !self.bridge.wants_tree() && !self.bridge.is_active() {
             return;
         }
+        // Never snapshot an unlaid-out arena: a request queued before the
+        // first presented frame stays queued and this same call succeeds
+        // from the first `RedrawRequested` publish.
+        if !self.bridge.has_frame_presented() {
+            return;
+        }
         let scale = self
             .active
             .as_ref()
@@ -196,5 +270,66 @@ mod tests {
         bridge.deactivate();
         assert!(!bridge.is_active());
         assert!(bridge.take_actions().is_empty());
+    }
+
+    #[test]
+    fn tree_and_action_requests_wake_the_loop_exactly_once_each() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let bridge = AccessBridge::new();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&wakes);
+        bridge.set_waker(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        bridge.request_tree();
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "activation wakes the loop");
+
+        bridge.push_action(ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node: accesskit::NodeId(7),
+            data: None,
+        });
+        assert_eq!(
+            wakes.load(Ordering::SeqCst),
+            2,
+            "an AX action wakes the loop"
+        );
+        assert_eq!(bridge.take_actions().len(), 1);
+
+        // Bookkeeping alone never wakes: only new platform work does.
+        bridge.mark_published();
+        bridge.deactivate();
+        bridge.mark_frame_presented();
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn request_before_the_first_frame_stays_queued_until_presented() {
+        let bridge = AccessBridge::new();
+        assert!(!bridge.has_frame_presented());
+
+        bridge.request_tree();
+        assert!(bridge.wants_tree(), "the request is queued, not dropped");
+        assert!(
+            !bridge.has_frame_presented(),
+            "no frame yet: publishing now would snapshot empty bounds"
+        );
+
+        bridge.mark_frame_presented();
+        assert!(bridge.has_frame_presented());
+        assert!(
+            bridge.wants_tree(),
+            "presentation releases the queued request"
+        );
+
+        bridge.mark_published();
+        assert!(!bridge.wants_tree());
+        assert!(
+            bridge.has_frame_presented(),
+            "later requests publish immediately"
+        );
     }
 }

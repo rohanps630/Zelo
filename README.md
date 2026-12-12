@@ -239,11 +239,12 @@ at the stated DPR and times construction through the first frame.
 
 `zelo check` sweeps all 32 catalog pages at 320, 800, and 1280 px wide, in both themes, at
 1.0/1.5/2.0 DPR (1728 frames), plus the Dialog, Menu, and Select overlays at 320 px. It
-reports geometry violations and the AccessKit state each page builds. Headless text always
-uses the bundled Inter font (`zelo-cpu`'s opt-in `bundled-font` feature, enabled by
-`zelo-harness`), so pixels and metrics are identical on every machine and OS — the golden
-pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
-`HeadlessSession::with_system_fonts` are the explicit opt-outs.
+reports geometry violations and the AccessKit state each page builds. Headless text uses the
+default font policy (bundled Inter primaries first, system/lazy fallback behind them —
+`zelo-cpu`'s `bundled-font` feature, the facade default since fix-batch P2), so Latin pixels
+and metrics are identical on every machine and OS — the golden pixel checksums therefore run
+on all platforms. `HeadlessSession::with_bundled_only` / `with_system_fonts` are the explicit
+policy opt-outs for sessions.
 
 ### What is *not* claimed
 
@@ -276,9 +277,10 @@ pixel checksums therefore run on all platforms. `Agent::with_system_fonts` /
 
 ## Known limitations
 
-Bundled-font builds (catalog, harness, web) carry no CJK/Arabic/Indic
-fonts and no colour emoji: such text is missing there by design, for
-deterministic rendering (see T35d in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
+Default builds shape CJK/Arabic/Indic/Thai/Hebrew and monochrome emoji
+for real (system fallback on desktop, lazy Noto subsets on web); colour
+emoji glyphs draw blank in the CPU atlas (see
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md)).
 
 See [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the platform support
 matrix and honest capability limits (fonts, IME, GPU recovery, web),

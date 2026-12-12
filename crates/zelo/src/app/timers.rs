@@ -241,6 +241,13 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let Some(message) = super::tasks::untag(message) else {
                 continue;
             };
+            let message = match self.take_caret_blink(message) {
+                Err(()) => {
+                    changed = true;
+                    continue;
+                }
+                Ok(message) => message,
+            };
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
@@ -258,6 +265,13 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         for message in self.timers.fire_due() {
             let Some(message) = super::tasks::untag(message) else {
                 continue;
+            };
+            let message = match self.take_caret_blink(message) {
+                Err(()) => {
+                    changed = true;
+                    continue;
+                }
+                Ok(message) => message,
             };
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
@@ -289,6 +303,18 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             AppEvent::KeyDown { key } => self.handle_key(key, true),
             AppEvent::KeyRepeat { key } => self.handle_key_repeat(key),
             AppEvent::KeyUp { key } => self.handle_key(key, false),
+            // Phase 8/G2: the direct-event path (web/harness) must track
+            // the cursor like the platform path does.
+            AppEvent::PointerMoved(position) => {
+                self.update_cursor(position);
+                let update = self.dispatch(AppEvent::PointerMoved(position));
+                self.apply(update)
+            }
+            AppEvent::PointerLeft => {
+                self.cursor_icon = Default::default();
+                let update = self.dispatch(AppEvent::PointerLeft);
+                self.apply(update)
+            }
             other => {
                 let update = self.dispatch(other);
                 self.apply(update)

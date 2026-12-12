@@ -9,7 +9,9 @@
 pub mod access;
 mod dirty;
 mod emit;
-pub use emit::{emit_arena, emit_arena_regions, emit_arena_with_interaction};
+pub use emit::{
+    emit_arena, emit_arena_regions, emit_arena_with_caret, emit_arena_with_interaction,
+};
 mod text_run;
 
 pub use text_run::TextRunSpec;

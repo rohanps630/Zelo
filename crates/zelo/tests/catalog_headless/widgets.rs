@@ -32,7 +32,10 @@ fn the_image_page_paints_the_decoded_png_and_the_raw_texture()
         }
     }
     assert!(ring > 100, "the decoded PNG painted its ring: {ring}");
-    assert!(warm > 100, "the RGBA8 texture painted its gradient: {warm}");
+    // Phase 5 (E1): previews display at the mark's native 48px (was
+    // 120px), so the warm-corner area scales by (48/120)^2 — the
+    // threshold follows the display size, the painted-check does not.
+    assert!(warm > 10, "the RGBA8 texture painted its gradient: {warm}");
 
     for fit in ["Contain", "Cover", "Fill"] {
         agent.click_label_nth(fit, 0)?;

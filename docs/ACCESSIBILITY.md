@@ -51,6 +51,22 @@ cargo test -p zelo --test a11y_text_selection # SetTextSelection handling
   a disabled control advertising Click/Focus, fails the test.
 - **Keyboard-only completion** (below): the reference `notes` app
   driven with no pointer at all.
+- **Catalog sidebar + initial tree** (Phase 6, G1/J1/J2):
+  `sidebar_is_a_named_list_with_selected_page_and_headings` and the
+  roving-focus test in `crates/zelo/tests/phase6_a11y.rs` pin the
+  sidebar as one named `List` ("Pages") of `ListItem` rows with
+  `Heading` sections and exactly one selected page (never a
+  checked/toggled button), in the arena, the AccessKit tree, and the
+  semantic JSON; `ax_click_opens_dialog_and_drawer_...` and
+  `ax_spot_checks_...` drive dialog/drawer/select/colour-picker/
+  developer-info through AccessKit Click actions. On macOS the
+  desktop bridge wakes the event loop when a client connects (or
+  sends an action) and publishes the retained tree without waiting
+  for input — a fresh client on an idle window no longer sees only
+  window chrome; the request stays queued until the first presented
+  frame so startup clients never receive an unlaid-out tree
+  (`zelo-platform` bridge tests + live AX evidence in the Phase 6
+  report; VoiceOver itself remains NOT VERIFIED).
 
 ### Keyboard-only completion script (reference app)
 
@@ -210,10 +226,13 @@ before they ship.
 | Collapsible | Button header | "Section …" label | expanded (body unmounts when collapsed) | Click, Focus, Expand/Collapse | header Tab stop | catalog Collapsible page |
 | Accordion | Button headers | "Section …" label | expanded per section (exclusive) | Click, Focus, Expand/Collapse | headers are Tab stops | catalog Accordion page |
 | Field helper (`field_with`) | Container + Label + control (+ help/error Text) | field label on the control; error text linked as description | invalid/required on the control; error live region (polite) | per control | per control | catalog TextFields page (Email/Username samples) |
+| Catalog sidebar | List > (Heading + ListItem rows) | list name "Pages"; row page titles; section headings `OVERVIEW`/`DISPLAY`/… | selected current page (from `checked`); heading level 0 (arena) | Click, Focus | one roving Tab stop (the selected row); Up/Down/Home/End/typeahead move in visual order; Enter opens the page | `phase6_a11y` tests; live AX evidence (Phase 6 report) |
 
 Notes on deliberate limits (also in `docs/LIMITATIONS.md`):
-catalog/widget headings carry no level (they are `Heading` nodes
-without `aria-level`; only tree rows publish a level); structured
+catalog/widget headings carry no level other than the sidebar's
+section headings (arena level 0, i.e. ARIA level 1; page/panel
+headings are `Heading` nodes without `aria-level`, and only tree
+rows otherwise publish a level); structured
 multi-run text selection is a
 single-run model (character indices address the text node itself);
 virtualized content reports only mounted rows.

@@ -69,9 +69,14 @@ impl DrawContext {
 
 /// Rasterizes one analytic drop shadow behind `rect`, clipped to the active clip.
 ///
-/// The falloff is a squared smoothstep over the blur band, which tracks a
-/// Gaussian's `erfc` profile closely while staying a handful of instructions
-/// per pixel: zero full-screen passes, crisp at 1x, 1.5x, and 2x.
+/// The falloff is a single smoothstep over the blur band. Phase 5 measured
+/// this against a Chrome twin rendering the same CSS shadow values: a
+/// Gaussian (`sigma = blur / 2`) crosses 50% at the rect edge, and one
+/// smoothstep matches that `erfc` profile within a few percent, while the
+/// previously used *squared* smoothstep sat at 25% at the edge — half as
+/// dark and about half as wide as Chrome for identical values. One
+/// smoothstep stays a handful of instructions per pixel: zero full-screen
+/// passes, crisp at 1x, 1.5x, and 2x.
 pub(crate) fn draw_box_shadow(
     surface: &mut SurfaceBuffer,
     rect: Rect,
@@ -173,7 +178,7 @@ fn shadow_pixel(
     let t = ((distance + shape.blur) / (2.0 * shape.blur)).clamp(0.0, 1.0);
     let smooth = 1.0 - t;
     let falloff = smooth * smooth * (3.0 - 2.0 * smooth);
-    let coverage = falloff * falloff * ctx.opacity * clipped;
+    let coverage = falloff * ctx.opacity * clipped;
     if coverage > 0.0 {
         surface.blend_pixel(x, y, shadow.color, coverage);
     }
@@ -245,6 +250,83 @@ mod tests {
         draw_box_shadow(&mut dense, rect, 8.0, shadow, dense_ctx);
         assert!(shadow_alpha(&dense, 160, 128) > 0);
         assert_eq!(shadow_alpha(&dense, 4, 4), 0);
+    }
+
+    #[test]
+    fn shadow_profile_against_chrome_twin() {
+        // Phase 5 (J15): recorded Chrome measurements (headless Chrome,
+        // 1x, white page, boxes 200x60, column at box centre below the
+        // bottom edge; effective alpha = darkness / shadow alpha):
+        //   sm (0 1px 2px rgba(16,20,30,.102)): peak d0=0.067, half=2
+        //   md (0 6px 18px rgba(16,20,30,.133)): peak d0=0.096, d10=0.046,
+        //      half=10, extent(>0.02)=15
+        //   lg (0 14px 36px rgba(16,20,30,.173)): peak d0=0.136, d10=0.102,
+        //      half=18, extent(>0.02)=34
+        // The pre-Phase-5 squared smoothstep measured md peak 0.073 /
+        // extent 8 (analytic) — about half as dark and half as wide.
+        let cases = [
+            (
+                "sm",
+                BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
+                0.050,
+                0.092,
+                1,
+                3,
+            ),
+            (
+                "md",
+                BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
+                0.082,
+                0.111,
+                8,
+                12,
+            ),
+            (
+                "lg",
+                BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
+                0.116,
+                0.157,
+                15,
+                22,
+            ),
+        ];
+        for (name, shadow, peak_lo, peak_hi, half_lo, half_hi) in cases {
+            let mut surface = SurfaceBuffer::new(500, 400);
+            let rect = Rect::new(100.0, 100.0, 200.0, 60.0);
+            let mut ctx = square_clip();
+            ctx.clip = [0, 0, 500, 400];
+            draw_box_shadow(&mut surface, rect, 0.0, shadow, ctx);
+            let bottom = 160_u32;
+            // Effective alpha over a white page is alpha/255 here: the
+            // transparent-buffer blend stores coverage x shadow alpha,
+            // and (255 - blended) / (255 - shadow_rgb) reduces to the
+            // same fraction for these near-black shadow colours.
+            let alpha_of =
+                |d: u32| -> f32 { f32::from(shadow_alpha(&surface, 200, bottom + d)) / 255.0 };
+            let peak = alpha_of(0);
+            assert!(
+                (peak_lo..=peak_hi).contains(&peak),
+                "{name} peak {peak:.3} outside [{peak_lo}, {peak_hi}] (Chrome twin)"
+            );
+            let half = (0..120_u32)
+                .find(|&d| alpha_of(d) < peak / 2.0)
+                .unwrap_or(999);
+            let extent = (0..120_u32)
+                .rev()
+                .find(|&d| alpha_of(d) > 0.02)
+                .unwrap_or(0);
+            assert!(
+                (half_lo..=half_hi).contains(&half),
+                "{name} half-decay {half} outside [{half_lo}, {half_hi}]"
+            );
+            if name != "sm" {
+                let (ext_lo, ext_hi) = if name == "md" { (13, 17) } else { (29, 39) };
+                assert!(
+                    (ext_lo..=ext_hi).contains(&extent),
+                    "{name} extent {extent} outside [{ext_lo}, {ext_hi}]"
+                );
+            }
+        }
     }
 
     #[test]

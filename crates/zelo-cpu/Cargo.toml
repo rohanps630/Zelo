@@ -12,9 +12,11 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-# Opt-in bundled Inter font (assets/Inter-Regular.ttf, SIL OFL 1.1) for
-# deterministic text rendering — enabled by zelo-harness (headless default)
-# and zelo-web. Default builds keep using host system fonts.
+# Bundled Inter stack (assets/Inter-*.otf, SIL OFL 1.1). Enabled by the
+# `zelo` facade default, zelo-harness, and zelo-web. With it, engines
+# default to FontPolicy::BundledWithSystemFallback (bundled primaries
+# first, system/web fallback behind); a bare zelo-cpu build without the
+# feature keeps host system fonts only (FontPolicy::SystemOnly).
 default = []
 bundled-font = []
 

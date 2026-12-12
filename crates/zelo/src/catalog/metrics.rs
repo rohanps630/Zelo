@@ -17,8 +17,10 @@ const HEADER_H: f32 = 64.0;
 const COMPACT_HEADER_H: f32 = 88.0;
 /// Width of a scrollbar lane, matching `scrollbar_interactive`.
 pub(super) const SCROLLBAR_W: f32 = 12.0;
-/// Thickness of the `split_pane` divider handle.
-const SPLIT_HANDLE_W: f32 = 6.0;
+/// Hit thickness of the `split_pane` divider handle (Phase 4, C4): the
+/// 12px strip matches the kit handle exactly — the painted line is 1px
+/// centred in it.
+const SPLIT_HANDLE_W: f32 = 12.0;
 /// Horizontal padding of the sidebar column.
 const SIDEBAR_PAD: f32 = 12.0;
 /// Height of the sidebar's search field.

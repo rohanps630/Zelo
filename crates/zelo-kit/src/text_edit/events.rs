@@ -44,10 +44,12 @@ impl TextEdit {
     /// `measure` maps a text prefix to logical pixels exactly as the
     /// painted run shapes it, and `wrap_width` is the field's inner
     /// content width. Supplied, vertical arrows travel wrapped visual
-    /// lines preserving measured x (`move_line_by_with`) and a
+    /// lines preserving measured x (`move_line_by_with`), a
     /// single-line field scrolls its caret into view by measured
-    /// prefix width after every key; without it, the logical-line and
-    /// 0.55em-approximation behaviour of [`Self::handle_key`] applies.
+    /// prefix width after every key, and a multiline field scrolls
+    /// its caret line into view vertically (H7); without it, the
+    /// logical-line and 0.55em-approximation behaviour of
+    /// [`Self::handle_key`] applies (multiline caret-follow included).
     /// The facade routes through this with the runtime's text engine
     /// and the focused field's laid-out inner width.
     pub fn handle_key_measured(
@@ -66,7 +68,13 @@ impl TextEdit {
         clip: &mut dyn ClipboardText,
         mut measured: Measured<'_>,
     ) -> EditOutcome {
-        let before = (self.text.clone(), self.cursor, self.anchor, self.scroll_x);
+        let before = (
+            self.text.clone(),
+            self.cursor,
+            self.anchor,
+            self.scroll_x,
+            self.scroll_y,
+        );
         let mut outcome = EditOutcome {
             handled: true,
             changed: false,
@@ -158,14 +166,28 @@ impl TextEdit {
                 return outcome;
             }
         }
-        // Measured path (T27d): keep a single-line caret inside its
-        // well by shaped width after any key that moved it.
+        // Keep the caret inside its well after any key that moved it:
+        // single-line horizontally by shaped width (measured path,
+        // T27d), multiline vertically by logical line (H7) at the
+        // model's viewport height, which is also the painted well
+        // height.
         if let Some((wrap_width, measure)) = measured
             && !self.multiline
         {
             self.scroll_caret_into_view_with(wrap_width, measure);
         }
-        outcome.changed = before != (self.text.clone(), self.cursor, self.anchor, self.scroll_x);
+        if self.multiline {
+            let height = self.view_height;
+            self.scroll_caret_into_view_h(height);
+        }
+        outcome.changed = before
+            != (
+                self.text.clone(),
+                self.cursor,
+                self.anchor,
+                self.scroll_x,
+                self.scroll_y,
+            );
         outcome
     }
 }

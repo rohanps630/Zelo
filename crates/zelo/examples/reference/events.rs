@@ -108,8 +108,30 @@ impl App for ReferenceApp {
         }
 
         match &event {
+            // J6/J7: follow OS appearance + accessibility display options.
+            AppEvent::ThemeChanged(dark) => {
+                if self.theme_override.is_none() && self.dark != *dark {
+                    self.dark = *dark;
+                    return Update::Rebuild;
+                }
+            }
+            AppEvent::AccessibilityChanged(settings) => {
+                if self.display != *settings {
+                    self.display = *settings;
+                    return Update::Rebuild;
+                }
+            }
             AppEvent::PointerMoved(position) => {
                 self.last_pointer = *position;
+                // Records scrollbar drag (H6): fold the thumb back
+                // into the virtual list (the catalog's pattern).
+                if self.records_bar_drag
+                    && let Some(bounds) = cx.bounds_of("Records scrollbar")
+                    && self.records_scroll.pointer_move(bounds, *position)
+                {
+                    self.list.scroll_to_offset(self.records_scroll.offset());
+                    return Update::Rebuild;
+                }
                 if self.split.is_dragging()
                     && let Some(bounds) = cx.bounds_of("Settings split area")
                     && self
@@ -121,12 +143,24 @@ impl App for ReferenceApp {
             }
             AppEvent::PointerDown { position, .. } => {
                 self.last_pointer = *position;
+                if cx
+                    .hit_label(*position)
+                    .is_some_and(|(label, _)| label == "Records scrollbar")
+                    && let Some(bounds) = cx.bounds_of("Records scrollbar")
+                    && self.records_scroll.pointer_down(bounds, *position)
+                {
+                    self.records_bar_drag = true;
+                    self.list.scroll_to_offset(self.records_scroll.offset());
+                    return Update::Rebuild;
+                }
                 if cx.pressed_label().as_deref() == Some("Settings split") {
                     self.split.pointer_down();
                 }
             }
             AppEvent::PointerUp { .. } => {
                 let _ = self.split.pointer_up();
+                self.records_bar_drag = false;
+                let _ = self.records_scroll.pointer_up();
             }
             AppEvent::Scroll { delta_y, .. } => {
                 if self.screen == Screen::Records
@@ -285,6 +319,25 @@ impl ReferenceApp {
                 .unwrap_or(0);
             self.set_screen(Screen::from_index(index));
             return Update::Rebuild;
+        }
+        if label == "Records scrollbar" {
+            // Keyboard stepping for the scrollbar thumb (H6), mirroring
+            // the catalog's `step_bar`: arrows nudge, big steps page,
+            // Home/End (MIN/MAX) jump to the ends.
+            let page = self.records_scroll.viewport_height() * 0.5;
+            let moved = match direction {
+                i32::MIN => self.records_scroll.scroll_to_start(),
+                i32::MAX => self.records_scroll.scroll_to_end(),
+                d if d <= -10 => self.records_scroll.scroll_by(-page),
+                d if d >= 10 => self.records_scroll.scroll_by(page),
+                d if d > 0 => self.records_scroll.scroll_by(40.0),
+                _ => self.records_scroll.scroll_by(-40.0),
+            };
+            if moved {
+                self.list.scroll_to_offset(self.records_scroll.offset());
+                return Update::Rebuild;
+            }
+            return Update::None;
         }
         if label == "Settings split" {
             let delta = match direction {

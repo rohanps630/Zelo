@@ -341,6 +341,10 @@ fn the_button_playground_drives_preview_code_and_a11y() -> Result<(), Box<dyn st
         .filter(|(_, node)| node.role.is_control() && node.label.as_deref() == Some("Save changes"))
         .all(|(_, node)| node.disabled);
     assert!(preview_disabled, "disabled prop disables the preview");
+    // Phase 5 (F2): the Accessibility panel lives inside the collapsed
+    // Developer-info disclosure; open it to read the panel words.
+    agent.click_label_nth("Section Developer info", 0)?;
+    agent.wait_until_quiescent(8)?;
     let a11y_disabled = agent
         .arena()
         .iter()

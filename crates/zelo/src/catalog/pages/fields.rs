@@ -4,8 +4,8 @@
 use zelo_core::AlignItems;
 use zelo_kit::{
     ButtonVariant, El, InteractionState, TextEdit, Theme, button_auto, checkbox_auto, col,
-    field_with, number_input_auto, range_slider, range_slider_auto, row, select, select_auto,
-    slider, slider_auto, text,
+    field_column_width, field_with_width, number_input_auto, range_slider, range_slider_auto, row,
+    select, select_auto, slider, slider_auto, text,
 };
 
 use super::super::metrics::Metrics;
@@ -19,10 +19,10 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
     match catalog.page() {
         PageId::Slider => slider_page(catalog, theme, cx, m),
         PageId::RangeSlider => range_page(catalog, theme, cx, m),
-        PageId::TextFields => text_fields_page(catalog, theme, cx),
-        PageId::NumberInput => number_page(catalog, theme, cx),
+        PageId::TextFields => text_fields_page(catalog, theme, cx, m),
+        PageId::NumberInput => number_page(catalog, theme, cx, m),
         PageId::Select => select_page(catalog, theme, cx),
-        PageId::Combobox => combobox_page(catalog, theme, cx),
+        PageId::Combobox => combobox_page(catalog, theme, cx, m),
         PageId::ColorPicker => color_page(catalog, theme, cx, m),
         other => stage::header(theme, other),
     }
@@ -159,9 +159,11 @@ fn range_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
 }
 
 /// Single-line and multi-line editing, with live character counts.
-fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
-    let input = catalog.input.view_auto(theme, true);
-    let area = catalog.area.view_auto(theme, true);
+fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
+    // One shared field column (Phase 4, C1) inside the focal panel.
+    let col_w = field_column_width(theme, (m.content_w - theme.space_lg * 2.0).max(0.0));
+    let input = catalog.input.view_auto(theme, true).w(col_w);
+    let area = catalog.area.view_auto(theme, true).w(col_w);
     let single = col().gap(theme.space_sm).child(input).child(stage::prop(
         theme,
         "Characters",
@@ -191,21 +193,23 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let field_demo = col()
         .gap(theme.space_md)
         .child(stage::label(theme, "Field helper"))
-        .child(field_with(
+        .child(field_with_width(
             theme,
             "Email",
             true,
             demo_email.view_state(theme, InteractionState::IDLE),
             Some("We never share your address."),
             None,
+            col_w,
         ))
-        .child(field_with(
+        .child(field_with_width(
             theme,
             "Username",
             true,
             demo_name.view_state(theme, InteractionState::IDLE),
             None,
             username_err.as_deref(),
+            col_w,
         ))
         .child(stage::caption(
             theme,
@@ -261,16 +265,20 @@ fn text_fields_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 }
 
 /// A numeric field with steppers; presets set the value and sync the text.
-fn number_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+fn number_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
+    let col_w = field_column_width(theme, (m.content_w - theme.space_lg * 2.0).max(0.0));
     let preview = col()
         .gap(theme.space_md)
-        .child(number_input_auto(
-            theme,
-            labels::STATEFUL_NUMBER,
-            &catalog.stateful_number,
-            &catalog.stateful_number_edit,
-            true,
-        ))
+        .child(
+            number_input_auto(
+                theme,
+                labels::STATEFUL_NUMBER,
+                &catalog.stateful_number,
+                &catalog.stateful_number_edit,
+                true,
+            )
+            .w(col_w),
+        )
         .child(stage::prop(
             theme,
             "Value",
@@ -385,14 +393,16 @@ fn select_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
 }
 
 /// A combobox: select field + in-flow option panel, playground chooses.
-fn combobox_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
+fn combobox_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
+    // Trigger and panel share the field column width (Phase 4, C1+C2).
+    let col_w = field_column_width(theme, (m.content_w - theme.space_lg * 2.0).max(0.0));
     let preview = col()
         .gap(theme.space_md)
         .child(zelo_kit::combobox_auto(
             theme,
             labels::STATEFUL_COMBO_PLACEHOLDER,
             &labels::STATEFUL_COMBO_OPTIONS,
-            220.0,
+            col_w,
             &catalog.stateful_combobox,
             true,
         ))
@@ -428,7 +438,9 @@ fn combobox_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             preview,
             labels::STATEFUL_COMBO_PLACEHOLDER.to_owned(),
             playground,
-            "combobox_auto(theme, \"Pick a framework\", &options, 220.0, &state, true)".to_owned(),
+            format!(
+                "combobox_auto(theme, \"Pick a framework\", &options, {col_w:.0}, &state, true)"
+            ),
             &[
                 "Enter / Space — toggle the panel",
                 "Arrows — move through options",
@@ -456,6 +468,16 @@ fn color_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
             theme,
             "Hue",
             &format!("{:.0}°", catalog.stateful_color.hue()),
+        ))
+        .child(stage::prop(
+            theme,
+            "Saturation",
+            &format!("{:.0}%", catalog.stateful_color.saturation() * 100.0),
+        ))
+        .child(stage::prop(
+            theme,
+            "Brightness",
+            &format!("{:.0}%", catalog.stateful_color.value() * 100.0),
         ));
     let playground = stage::chip_row(vec![
         button_auto(theme, "0°", ButtonVariant::Secondary, true),
@@ -470,10 +492,12 @@ fn color_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
             labels::STATEFUL_COLOR.to_owned(),
             playground,
             format!(
-                "color_picker(theme, \"Hue\", &state, width, state)\n// hue: {:.0}",
-                catalog.stateful_color.hue()
+                "color_picker_auto(theme, \"Hue\", &state, width, true)\n// hue: {:.0}° sat: {:.0}% val: {:.0}%",
+                catalog.stateful_color.hue(),
+                catalog.stateful_color.saturation() * 100.0,
+                catalog.stateful_color.value() * 100.0
             ),
-            &["Arrows left/right — hue", "Arrows up/down — saturation"],
+            &["Arrows — adjust the focused Hue, Saturation, or Value slider"],
         ),
         &mut catalog.a11y,
         &mut catalog.copy_snippet,

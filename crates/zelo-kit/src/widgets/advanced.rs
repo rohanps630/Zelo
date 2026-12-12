@@ -2,7 +2,7 @@
 //! comboboxes, and a colour picker — each a small state struct plus a view
 //! function that paints from it, mirroring the rest of the kit.
 
-use zelo_core::{FontWeight, Overflow, Point, Rect, SemanticRole, Size};
+use zelo_core::{AlignItems, FontWeight, IconKind, Overflow, Point, Rect, SemanticRole, Size};
 
 #[cfg(test)]
 use zelo_core::Color;
@@ -60,11 +60,31 @@ impl DrawerState {
 
 /// Full-height slide-over panel pinned to the left edge (a "sheet" when the
 /// app anchors it differently). Closed drawers mount nothing.
+///
+/// Phase 5 (D1): the sheet floats on the strong scrim (the page behind
+/// visibly recedes, as behind a dialog) and its header carries a real
+/// close icon button — a 34px (`control_h`) hit target labelled
+/// "Close drawer" — beside the title. Apps route that label (or
+/// Escape) to `DrawerState::close`.
 #[must_use]
 pub fn drawer(theme: &Theme, state: &DrawerState, body: El) -> El {
     if !state.is_open() {
         return El::new().w(0.0).h(0.0).pointer_events(false);
     }
+    let close =
+        super::controls::button_auto(theme, "", super::controls::ButtonVariant::Secondary, true)
+            .px(0.0, 0.0)
+            .w(theme.control_h)
+            .h(theme.control_h)
+            .label("Close drawer")
+            .child(
+                El::new()
+                    .w(16.0)
+                    .h(16.0)
+                    .flex_shrink(0.0)
+                    .fg(theme.text)
+                    .icon(IconKind::Close),
+            );
     crate::row().overlay().gap(0.0).children([
         crate::col()
             .role(SemanticRole::Dialog)
@@ -77,14 +97,21 @@ pub fn drawer(theme: &Theme, state: &DrawerState, body: El) -> El {
             .shadow(theme.shadow_lg)
             .overflow(Overflow::Hidden)
             .children([
-                crate::text(state.title())
-                    .font_size(theme.font_lg)
-                    .font_weight(FontWeight::SemiBold)
-                    .fg(theme.text),
+                crate::row()
+                    .align(AlignItems::Center)
+                    .gap(theme.space_sm)
+                    .children([
+                        crate::text(state.title())
+                            .font_size(theme.font_lg)
+                            .font_weight(FontWeight::SemiBold)
+                            .fg(theme.text)
+                            .flex_grow(1.0),
+                        close,
+                    ]),
                 body,
             ])
             .flex_shrink(0.0),
-        El::new().flex_grow(1.0).bg(theme.scrim),
+        El::new().flex_grow(1.0).bg(theme.scrim_strong),
     ])
 }
 
@@ -322,7 +349,8 @@ impl ComboboxState {
 }
 
 /// Select field with an in-flow option panel while open; filtering is the
-/// app's `TextEdit` query applied before calling this.
+/// app's `TextEdit` query applied before calling this. The trigger and
+/// the panel share the fixed 220px width (Phase 4, C2).
 #[must_use]
 pub fn combobox(
     theme: &Theme,
@@ -341,8 +369,12 @@ pub fn combobox(
     )
 }
 
-/// [`combobox`] with a custom placeholder, menu width, and per-option
-/// interaction states (hover/press/focus paint on the popup rows).
+/// [`combobox`] with a custom placeholder, trigger/panel width, and
+/// per-option interaction states (hover/press/focus paint on the popup
+/// rows). `width` is both widths (Phase 4, C2): the trigger takes it
+/// and the panel matches it exactly, so build it from the layout the
+/// trigger must fill (e.g. `field_column_width`) and clamp it to the
+/// window with `dropdown_panel_width` when the trigger can overflow.
 #[must_use]
 pub fn combobox_styled(
     theme: &Theme,
@@ -356,8 +388,9 @@ pub fn combobox_styled(
     let selected = state
         .selected()
         .and_then(|index| options.get(index).copied());
-    let field =
-        super::select::select(theme, placeholder, selected, interaction).expanded(state.is_open());
+    let field = super::select::select(theme, placeholder, selected, interaction)
+        .expanded(state.is_open())
+        .w(width);
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_xs)

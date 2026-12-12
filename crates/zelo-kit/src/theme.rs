@@ -24,12 +24,24 @@ pub struct Theme {
     pub surface_active: Color,
     /// Slightly recessed well behind text inputs, tracks, and segmented strips.
     pub input_bg: Color,
-    /// Structural hairline separating surfaces.
+    /// Structural hairline separating surfaces (cards, dividers, panel
+    /// edges): at least 1.5:1 against every surface it can sit on
+    /// (Phase 5, A6).
     pub border: Color,
-    /// Resting border of interactive controls, lifted on hover.
+    /// Resting border of interactive fields and ghost controls: at
+    /// least 3:1 against every surface fields sit on (Phase 5, A6;
+    /// the ghost hairline of Phase 3 B7 reads the same token).
     pub border_strong: Color,
     /// Crisp ring drawn around the keyboard-focused control.
     pub focus_ring: Color,
+    /// Clear space between a control's edge and its outer focus ring
+    /// (Phase 3: the ring sits outside the fill, gap showing the page).
+    pub focus_gap: f32,
+    /// Switch track while off: a mid-grey fill so "off" reads at a glance
+    /// on the page surface in both themes (B4).
+    pub switch_off: Color,
+    /// Switch track while off and hovered/pressed (one darker step).
+    pub switch_off_hover: Color,
     /// High-contrast primary text, titles, and headings.
     pub text: Color,
     /// Labels and subtitles supporting a primary line of text.
@@ -89,11 +101,11 @@ pub struct Theme {
     pub space_xl: f32,
     /// 24px — the generous gutter of a full-size window.
     pub space_2xl: f32,
-    /// 11.5px — badges, metadata, and shortcut hints.
+    /// 12px — badges, metadata, and shortcut hints.
     pub font_xs: f32,
-    /// 12.5px — control labels and list rows.
+    /// 13px — control labels and list rows.
     pub font_sm: f32,
-    /// 13px — body copy inside a card.
+    /// 14px — body copy inside a card.
     pub font_md: f32,
     /// 15px — a card's subordinate heading.
     pub font_lg: f32,
@@ -101,9 +113,31 @@ pub struct Theme {
     pub font_title: f32,
     /// 22px — the page heading.
     pub font_heading: f32,
-    /// Standard interactive control height (buttons, text fields, stepper
-    /// rows, accordion headers share one height so rows line up).
+    /// Standard interactive control height (buttons, text fields, selects,
+    /// stepper rows, accordion headers share one height so rows line up).
     pub control_h: f32,
+    /// Standard list/menu row height (menus, tabs, table body rows, tree
+    /// rows share one height).
+    pub row_h: f32,
+    /// Compact control-row height (checkbox/radio/switch rows, the slider
+    /// lane, and dense list rows).
+    pub row_h_compact: f32,
+    /// Table header row height (a documented variant taller than `row_h`).
+    pub header_h: f32,
+    /// Select/combobox option row height (a documented variant between
+    /// `row_h` and `control_h`).
+    pub option_h: f32,
+    /// Toast pill height (a documented variant taller than `control_h`).
+    pub toast_h: f32,
+    /// Inner padding of a scroll container's content area on every side.
+    /// 8px reserves the 4px outer focus-ring reach (`focus_gap` +
+    /// `border_thick`) plus 4px of breathing room, so a focused control
+    /// at the container edge keeps its full ring inside the clip.
+    pub scroll_pad: f32,
+    /// Widest shared form-field column (`field_with` wrappers and the
+    /// catalog's full-width fields cap here; narrower containers shrink
+    /// the column to fit — see `field_column_width` in `widgets::field`).
+    pub field_max_w: f32,
     /// Subtle depth for cards and resting buttons.
     pub shadow_sm: BoxShadow,
     /// Floating depth for select menus and toasts.
@@ -229,6 +263,54 @@ impl Theme {
         self.text_role_overrides[role.index()] = Some(style);
         self
     }
+
+    /// High-contrast variant (Phase 7/J7, applied when the OS reports
+    /// Increase Contrast): boundaries and secondary text strengthen to
+    /// the next token rung. Contrast targets only meet or beat the base
+    /// ramp (P5), never below it.
+    #[must_use]
+    pub fn high_contrast(mut self) -> Self {
+        self.border = self.border_strong;
+        self.border_strong = if self.dark {
+            Color::rgb(205, 211, 221)
+        } else {
+            Color::rgb(52, 60, 76)
+        };
+        self.text_muted = self.text_secondary;
+        self.disabled_fg = self.text_secondary;
+        self
+    }
+
+    /// Reduce-Transparency variant (Phase 7/J7): scrims go near-opaque
+    /// and the translucent accent tint strengthens, so overlays never
+    /// depend on seeing through them.
+    #[must_use]
+    pub fn opaque(mut self) -> Self {
+        self.scrim = Color::rgba(0, 0, 0, 205);
+        self.scrim_strong = Color::rgba(0, 0, 0, 235);
+        let tint = self.accent_subtle;
+        self.accent_subtle = Color::rgba(tint.r, tint.g, tint.b, tint.a.saturating_mul(3));
+        self
+    }
+
+    /// Scales the type ramp (Phase 7/J7). macOS exposes no global UI
+    /// text-scale API, so this app-level scale is the documented hook:
+    /// `theme.with_text_scale(1.25)` for larger-text modes.
+    #[must_use]
+    pub fn with_text_scale(mut self, scale: f32) -> Self {
+        let s = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        self.font_xs *= s;
+        self.font_sm *= s;
+        self.font_md *= s;
+        self.font_lg *= s;
+        self.font_title *= s;
+        self.font_heading *= s;
+        self
+    }
 }
 
 impl Theme {
@@ -236,18 +318,21 @@ impl Theme {
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            bg: Color::rgb(15, 17, 21),
-            surface: Color::rgb(23, 26, 33),
-            surface_elevated: Color::rgb(31, 36, 46),
-            surface_hover: Color::rgb(35, 40, 48),
-            surface_active: Color::rgb(44, 51, 61),
-            input_bg: Color::rgb(17, 19, 25),
-            border: Color::rgb(40, 45, 56),
+            bg: Color::rgb(17, 20, 25),
+            surface: Color::rgb(26, 30, 39),
+            surface_elevated: Color::rgb(35, 41, 51),
+            surface_hover: Color::rgb(41, 47, 57),
+            surface_active: Color::rgb(48, 55, 66),
+            input_bg: Color::rgb(12, 14, 19),
+            border: Color::rgb(68, 74, 86),
             border_strong: Color::rgb(130, 136, 150),
             focus_ring: Color::rgb(110, 168, 254),
+            focus_gap: 2.0,
+            switch_off: Color::rgb(130, 136, 150),
+            switch_off_hover: Color::rgb(110, 118, 132),
             text: Color::rgb(242, 244, 247),
             text_secondary: Color::rgb(185, 192, 204),
-            text_muted: Color::rgb(148, 155, 168),
+            text_muted: Color::rgb(155, 162, 175),
             accent: Color::rgb(110, 168, 254),
             accent_hover: Color::rgb(125, 179, 255),
             accent_active: Color::rgb(92, 151, 236),
@@ -259,7 +344,7 @@ impl Theme {
             danger_hover: Color::rgb(252, 165, 165),
             success: Color::rgb(74, 222, 128),
             disabled_fg: Color::rgb(125, 132, 145),
-            disabled_bg: Color::rgb(31, 36, 46),
+            disabled_bg: Color::rgb(35, 41, 51),
             warning: Color::rgb(251, 191, 36),
             info: Color::rgb(147, 197, 253),
             selection: Color::rgba(110, 168, 254, 140),
@@ -276,13 +361,20 @@ impl Theme {
             space_lg: 16.0,
             space_xl: 20.0,
             space_2xl: 24.0,
-            font_xs: 11.5,
-            font_sm: 12.5,
-            font_md: 13.0,
+            font_xs: 12.0,
+            font_sm: 13.0,
+            font_md: 14.0,
             font_lg: 15.0,
             font_title: 17.0,
             font_heading: 22.0,
             control_h: 34.0,
+            row_h: 28.0,
+            row_h_compact: 24.0,
+            header_h: 32.0,
+            option_h: 30.0,
+            toast_h: 38.0,
+            scroll_pad: 8.0,
+            field_max_w: 480.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
             text_role_overrides: [None; 7],
@@ -294,18 +386,21 @@ impl Theme {
     pub const fn light() -> Self {
         Self {
             dark: false,
-            bg: Color::rgb(246, 247, 249),
-            surface: Color::rgb(255, 255, 255),
+            bg: Color::rgb(232, 234, 239),
+            surface: Color::rgb(243, 245, 248),
             surface_elevated: Color::rgb(255, 255, 255),
-            surface_hover: Color::rgb(239, 242, 246),
-            surface_active: Color::rgb(229, 233, 240),
-            input_bg: Color::rgb(242, 244, 247),
-            border: Color::rgb(226, 230, 238),
+            surface_hover: Color::rgb(231, 234, 239),
+            surface_active: Color::rgb(220, 224, 231),
+            input_bg: Color::rgb(232, 235, 240),
+            border: Color::rgb(186, 192, 203),
             border_strong: Color::rgb(120, 130, 145),
             focus_ring: Color::rgb(26, 86, 210),
+            focus_gap: 2.0,
+            switch_off: Color::rgb(120, 130, 145),
+            switch_off_hover: Color::rgb(107, 118, 134),
             text: Color::rgb(20, 22, 26),
             text_secondary: Color::rgb(74, 81, 96),
-            text_muted: Color::rgb(95, 102, 116),
+            text_muted: Color::rgb(86, 93, 106),
             accent: Color::rgb(26, 86, 210),
             accent_hover: Color::rgb(38, 102, 230),
             accent_active: Color::rgb(20, 72, 180),
@@ -313,11 +408,11 @@ impl Theme {
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
-            danger: Color::rgb(205, 44, 44),
+            danger: Color::rgb(192, 37, 37),
             danger_hover: Color::rgb(220, 38, 38),
             success: Color::rgb(20, 118, 66),
             disabled_fg: Color::rgb(125, 132, 145),
-            disabled_bg: Color::rgb(239, 242, 246),
+            disabled_bg: Color::rgb(231, 234, 239),
             warning: Color::rgb(180, 83, 9),
             info: Color::rgb(37, 99, 235),
             selection: Color::rgba(26, 86, 210, 140),
@@ -334,13 +429,20 @@ impl Theme {
             space_lg: 16.0,
             space_xl: 20.0,
             space_2xl: 24.0,
-            font_xs: 11.5,
-            font_sm: 12.5,
-            font_md: 13.0,
+            font_xs: 12.0,
+            font_sm: 13.0,
+            font_md: 14.0,
             font_lg: 15.0,
             font_title: 17.0,
             font_heading: 22.0,
             control_h: 34.0,
+            row_h: 28.0,
+            row_h_compact: 24.0,
+            header_h: 32.0,
+            option_h: 30.0,
+            toast_h: 38.0,
+            scroll_pad: 8.0,
+            field_max_w: 480.0,
             shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
             shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
             text_role_overrides: [None; 7],
@@ -373,112 +475,4 @@ impl Theme {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_foreground_token_clears_wcag_on_every_surface() {
-        for theme in [Theme::dark(), Theme::light()] {
-            for (fg_name, fg) in theme.foregrounds() {
-                for (bg_name, bg) in theme.surfaces() {
-                    let ratio = fg.contrast_ratio(bg);
-                    assert!(ratio >= 4.5, "{fg_name} on {bg_name} is only {ratio:.2}:1");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn accent_fills_and_status_text_stay_readable() {
-        for theme in [Theme::dark(), Theme::light()] {
-            for fill in [theme.accent, theme.accent_hover, theme.accent_active] {
-                let ratio = theme.accent_text.contrast_ratio(fill);
-                assert!(ratio >= 4.5, "accent text is only {ratio:.2}:1");
-            }
-            for (name, fg) in [
-                ("danger", theme.danger),
-                ("success", theme.success),
-                ("accent", theme.accent),
-            ] {
-                for surface in [theme.bg, theme.surface] {
-                    let ratio = fg.contrast_ratio(surface);
-                    assert!(ratio >= 4.5, "{name} text is only {ratio:.2}:1");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn focus_ring_meets_non_text_contrast_against_every_surface() {
-        for theme in [Theme::dark(), Theme::light()] {
-            // WCAG 1.4.11: control boundaries/focus must reach 3:1.
-            for (surface_name, surface) in theme.surfaces() {
-                let ring_ratio = theme.focus_ring.contrast_ratio(surface);
-                assert!(
-                    ring_ratio >= 3.0,
-                    "focus ring on {surface_name} is only {ring_ratio:.2}:1"
-                );
-                // Primary buttons ring in `accent_text`, not `focus_ring`
-                // (in dark the ring colour equals the accent fill): the
-                // on-accent foreground must clear 3:1 against its fills.
-            }
-            for fill in [theme.accent, theme.accent_hover, theme.accent_active] {
-                let ratio = theme.accent_text.contrast_ratio(fill);
-                assert!(
-                    ratio >= 3.0,
-                    "primary ring (accent_text) on accent is {ratio:.2}:1"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn control_borders_meet_non_text_contrast() {
-        // T34a / WCAG 1.4.11: resting control borders >= 3:1 on the
-        // surfaces controls sit on, in both themes.
-        for theme in [Theme::dark(), Theme::light()] {
-            for (name, surface) in [
-                ("surface", theme.surface),
-                ("surface_elevated", theme.surface_elevated),
-                ("input_bg", theme.input_bg),
-            ] {
-                let ratio = theme.border_strong.contrast_ratio(surface);
-                assert!(
-                    ratio >= 3.0,
-                    "border_strong on {name} ({}) is only {ratio:.2}:1",
-                    if theme.dark { "dark" } else { "light" }
-                );
-            }
-            // Disabled foreground is its own token, distinct from
-            // text_muted, and legible (>= 3:1) on its fill and surface.
-            assert_ne!(theme.disabled_fg, theme.text_muted);
-            for surface in [theme.disabled_bg, theme.surface] {
-                let ratio = theme.disabled_fg.contrast_ratio(surface);
-                assert!(ratio >= 3.0, "disabled_fg ratio {ratio:.2}:1");
-            }
-            for (name, fg) in [("warning", theme.warning), ("info", theme.info)] {
-                let ratio = fg.contrast_ratio(theme.surface);
-                assert!(ratio >= 3.0, "{name} on surface is {ratio:.2}:1");
-            }
-        }
-    }
-
-    #[test]
-    fn the_surface_ramp_is_ordered_and_themes_stay_distinct() {
-        let dark = Theme::dark();
-        let light = Theme::light();
-        for theme in [dark, light] {
-            let canvas = theme.bg.relative_luminance();
-            let card = theme.surface.relative_luminance();
-            let elevated = theme.surface_elevated.relative_luminance();
-            assert!(canvas < card, "cards sit above the canvas");
-            assert!(card <= elevated, "elevated layers sit above cards");
-            assert!(theme.radius_sm < theme.radius_md);
-            assert!(theme.radius_md < theme.radius_lg);
-            assert!(theme.shadow_sm.blur < theme.shadow_md.blur);
-            assert!(theme.shadow_md.blur < theme.shadow_lg.blur);
-            assert!(theme.shadow_sm.is_visible() && theme.shadow_md.is_visible());
-        }
-        assert!(dark.bg.relative_luminance() < light.bg.relative_luminance());
-    }
-}
+mod tests;

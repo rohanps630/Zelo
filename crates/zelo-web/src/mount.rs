@@ -26,6 +26,29 @@ fn document() -> Result<web_sys::Document, String> {
         .ok_or_else(|| "no document".to_owned())
 }
 
+/// One `change` listener for a media query (Phase 8 dedupe for the gz
+/// budget): `theme` follows the colour scheme into the runtime,
+/// otherwise the match drives reduced motion.
+fn media_change<A: App>(
+    state: Rc<RefCell<WebState<A>>>,
+    query: web_sys::MediaQueryList,
+    theme: bool,
+) -> Closure<dyn FnMut(Event)> {
+    Closure::wrap(Box::new(move |_event: Event| {
+        let mut state = state.borrow_mut();
+        if theme {
+            state
+                .runtime
+                .handle_app_event(AppEvent::ThemeChanged(query.matches()));
+            if state.runtime.wants_frame() {
+                state.frame();
+            }
+        } else {
+            state.runtime.set_reduced_motion(query.matches());
+        }
+    }) as Box<dyn FnMut(Event)>)
+}
+
 /// Mounts `app` onto the `#zelo-canvas` element with a bundled font.
 ///
 /// The canvas keeps a generic `aria-label` and stays the keyboard/IME
@@ -73,7 +96,12 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         frame_callback: None,
         focus: FocusTracker::new(),
         access_mirror: None,
+        font_tracker: crate::font_loader::FallbackTracker::default(),
+        self_state: None,
+        last_cursor: None,
     }));
+    // Self-handle for async font-fetch completions (P2).
+    state.borrow_mut().self_state = Some(Rc::clone(&state));
     // Hidden semantic mirror (Phase 4b): synced after every frame
     // from the post-frame arena; removed when the handle drops
     // (the state's `AccessMirror` drop removes the container).
@@ -316,17 +344,25 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
             .borrow_mut()
             .runtime
             .set_reduced_motion(preference.matches());
-        let motion_state = Rc::clone(&state);
-        let motion_query = preference.clone();
         listen(
             preference.unchecked_ref::<web_sys::EventTarget>(),
             "change",
-            Closure::wrap(Box::new(move |_event: Event| {
-                motion_state
-                    .borrow_mut()
-                    .runtime
-                    .set_reduced_motion(motion_query.matches());
-            }) as Box<dyn FnMut(Event)>),
+            media_change(Rc::clone(&state), preference.clone(), false),
+        );
+    }
+
+    // OS colour scheme (Phase 8): seed ThemeChanged before the first
+    // frame and follow live changes, mirroring the native runner. Apps
+    // that pin their own theme ignore it (catalog J6 contract).
+    if let Ok(Some(preference)) = window.match_media("(prefers-color-scheme: dark)") {
+        state
+            .borrow_mut()
+            .runtime
+            .handle_app_event(AppEvent::ThemeChanged(preference.matches()));
+        listen(
+            preference.unchecked_ref::<web_sys::EventTarget>(),
+            "change",
+            media_change(Rc::clone(&state), preference.clone(), true),
         );
     }
 

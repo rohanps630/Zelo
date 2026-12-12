@@ -222,6 +222,124 @@ regular with `synthesis.embolden() == false`; italic runs report
 zero synthetic skew and paint slanted ink; a Regular-only engine
 still reports embolden+skew synthesis with unchanged advances.
 
+## Fix-batch P1 addendum: outline-phase X, snapped Y, real Medium/SemiBold, coverage curve (2026-12-12)
+
+Supersedes the placement half of the decision above for 1.0 DPR
+(the fractional-DPR half stands, unchanged):
+
+- **Y always snaps whole** at every scale. The old quarter-pixel Y
+  phase resampled an already-hinted mask vertically, smearing
+  horizontal strokes; there is no Y phase in the atlas anymore
+  (the request field and cache-key component are gone).
+- **X at 1.0 DPR rasterizes at the phase**: the hinted outline is
+  translated by the exact quarter-pixel phase (0/¼/½/¾) before
+  zeno computes analytic coverage, instead of box-filtering the
+  integer-origin mask afterwards. Shaped advances at 1.0 are the
+  reproducible case (stable cross-OS goldens today), and the phase
+  inputs are exact quarters. Fractional scales keep integer
+  placement — explicitly unchanged (finding H3): the documented
+  cross-compiler advance flips at fractional scales remain the
+  reason, and enabling quarter phases there needs an ubuntu/
+  windows CI golden trial this host cannot run. Pinning tests:
+  `atlas_phase_shifts_the_mask_by_the_fraction` (X centroid moves
+  ~0.5px, Y untouched) and
+  `vertical_centering_snaps_to_whole_pixels_and_frames_are_deterministic`
+  in `tests_subpixel.rs`; the fractional pin
+  `fractional_dpr_paints_integer_phases_only` still holds.
+- **Real Medium (500) and SemiBold (600) faces** (finding A2):
+  subset statics from the same Inter 3.19 release (zip SHA-256
+  `150ab623…cc0032`, as above; full desktop OTFs: Medium 269,692 B
+  `99dab2bd…c4`, SemiBold 270,760 B `8c1990b6…457`), subset with
+  the same fontTools command to `U+0000-00FF, U+0100-017F,
+  U+2000-206F, U+20A0-20BF,
+  U+2713, U+2714` (624 chars each — narrower than the Bold subset:
+  no Greek/Cyrillic/Latin-Extended-Additional/arrows in 500/600
+  runs; those glyphs fall back to the Regular face):
+
+  | face | raw B | standalone gz B | SHA-256 |
+  | --- | ---: | ---: | --- |
+  | `Inter-Medium.otf` (subset) | 68,176 | 30,839 | `7aaa398b…bfa815` |
+  | `Inter-SemiBold.otf` (subset) | 68,900 | 30,979 | `4217b1a2…aca8` |
+
+  Wider subsets were measured and rejected on the web budget:
+  the Bold-range subset pair added 75,391 gz bytes (margin
+  5,630 B); the shipped pair adds 61,701 gz bytes (wasm gz
+  1,491,843 → 1,553,544 B, margin 19,320 B). Synthetic embolden
+  is gated to display sizes (dilation ≥ 2px, physical ≳43px);
+  it never dilates at UI sizes. System-font (SFNS variable)
+  weight selection is unaffected.
+- **Coverage contrast curve** (finding A3): stored mask alphas
+  are boosted by `c' = c^(1/2)` (integer-square-root LUT in
+  `text/contrast.rs`, applied once at rasterize time so CPU and
+  GPU stay in parity). Measured against the headless-Chrome Inter
+  twin at 1x: ink within −3%…+8% of Chrome at 12–27.5px and
+  near-solid counts 78–95% of Chrome (was −24%…−9% ink, 21–81%
+  solid). Pinned by `tests_contrast.rs` ink windows.
+- **Type scale** (finding A4): theme `font_xs/sm/md` are now
+  12/13/14px (was 11.5/12.5/13); `control_h` stays 34.
+  **Goldens (deliberate, named cause: P1 text pipeline)**:
+  1.0x `377b34fa16065d94` → `4d338efc5f515551`, 1.5x
+  `df29eb9d783a92d8` → `8102f469f9e66302`, 2.0x
+  `05410b58d7101331` → `c899f50b85a61a8a`; all 66 lines of
+  `catalog-pages.txt` changed (every page carries text).
+
+## Fix-batch P2 addendum: one default stack, system + lazy web fallback (2026-12-12)
+
+Findings H1/H2. One explicit policy (`zelo_cpu::FontPolicy`, on
+`TextEngine::with_policy`) replaces the compile-time
+"bundled-font turns system fonts off" switch:
+
+- **`BundledWithSystemFallback` (default)** — bundled Inter/Plex
+  primaries are registered first; fontique returns the host system
+  generics *behind* the registered ones, so Latin/Greek/Cyrillic
+  still resolve to bundled Inter (P1 goldens and the harness hash
+  are byte-unchanged — proved by `tests_fallback.rs` face identity
+  plus the unchanged golden/harness tests) while CJK, Arabic,
+  Hebrew, Devanagari, Thai and (monochrome) emoji resolve through
+  system fallback. The facade default now carries `bundled-font`,
+  so a plain `zelo::run` app, the catalog, and the harness all use
+  this stack; `--no-default-features` keeps system-only.
+- **`BundledOnly`** — no system scan (golden/test opt-out:
+  `TextEngine::with_policy`, `HeadlessSession::with_bundled_only`).
+  Missing scripts shape `.notdef` and are reported by
+  `take_pending_fallback_scripts` (the web loader's trigger).
+- **`SystemOnly`** — host fonts only (bare `zelo-cpu` default).
+
+The host scan is cached process-wide as a pristine fontique
+template that engines clone (measured ≈30 ms first scan on this
+macOS host, release; clones are sub-ms and tests construct
+hundreds of engines). Nothing scans per frame.
+
+**Desktop emoji.** Host colour emoji (COLR/CBDT/sbix) shapes to a
+real glyph id but rasterizes blank in the CPU atlas, so bundled
+non-wasm engines append a monochrome Noto Emoji subset
+(`crates/zelo-cpu/assets/NotoEmoji-Regular-subset.ttf`, OFL —
+byte-identical to the web asset) behind the primaries. It is
+`cfg`-excluded from wasm.
+
+**Web.** `zelo-web` carries no fallback font bytes in the wasm.
+Per-script OFL subsets live in `crates/zelo-web/assets/fonts/`
+(manifest with sizes/hashes/ranges/licenses;
+`scripts/build_web.sh` copies them to `www/fonts/`). After each
+frame the loader drains pending scripts and fetches only those
+assets (`fonts/<script>.ttf`), registers them behind the
+primaries (`register_fallback_font_data`), and re-runs one frame;
+in-flight glyphs keep their `.notdef` advance as the documented
+transient placeholder, and a failed fetch logs once and is never
+retried in a loop (visible error state is P8). Asset sizes (raw):
+arabic 120,676 B, hebrew 13,724 B, devanagari 162,044 B,
+thai 17,408 B, cjk-zh 7,423,572 B, cjk-ja 124,016 B,
+cjk-ko 2,695,732 B, emoji 869,348 B (see the manifest for gz and
+SHA-256). Han ideographs (main block) ride the cjk-zh asset in
+Japanese/Korean runs; kana and Hangul have their own assets.
+
+**Wasm size (deviation, recorded):** gz 1,553,544 (P1) →
+**1,557,615 B** (+4,071 of loader/policy/detection code; no font
+bytes added), still under the 1,572,864 B hard cap with 15,233 B
+margin. The brief's ≤P1 target was not met; the hard cap and the
+"no font bytes in wasm" rule were. Fractional-DPR placement
+(H3), the contrast curve, and the type scale are untouched.
+
 ## Shaping cache bounds (measured)
 
 - Layout cache (`text/cache.rs`): 4,096 entries and 8 MiB of key

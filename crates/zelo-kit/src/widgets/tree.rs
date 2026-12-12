@@ -4,12 +4,15 @@ use zelo_core::{AlignItems, Color, IconKind, SemanticRole};
 
 use crate::{El, InteractionState, Theme};
 
-/// Height of one tree row.
-pub(super) const TREE_ROW_HEIGHT: f32 = 28.0;
 /// Indent per tree depth level.
 pub(super) const TREE_INDENT: f32 = 18.0;
 /// Diameter of a tree disclosure icon.
 pub(super) const DISCLOSURE_SIZE: f32 = 14.0;
+/// Width of the disclosure column reserved on every row (Phase 4, C8):
+/// branch rows paint their chevron here and leaf rows reserve the same
+/// column empty, so a root leaf's label aligns with a root branch's
+/// label instead of reading as its child. Row height is `theme.row_h`.
+pub(super) const TREE_DISCLOSURE_COL: f32 = DISCLOSURE_SIZE;
 
 /// One node of a [`tree`] forest.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,13 +141,14 @@ fn tree_row(
         Color::TRANSPARENT
     };
     let disclosure = if node.is_leaf() {
+        // Reserved column (C8): same width as the chevron, painted empty.
         El::new()
-            .w(DISCLOSURE_SIZE)
+            .w(TREE_DISCLOSURE_COL)
             .h(DISCLOSURE_SIZE)
             .flex_shrink(0.0)
     } else {
         El::new()
-            .w(DISCLOSURE_SIZE)
+            .w(TREE_DISCLOSURE_COL)
             .h(DISCLOSURE_SIZE)
             .flex_shrink(0.0)
             .fg(theme.text_muted)
@@ -162,7 +166,7 @@ fn tree_row(
         .disabled(!interaction.is_enabled())
         .align(AlignItems::Center)
         .gap(theme.space_xs)
-        .h(TREE_ROW_HEIGHT)
+        .h(theme.row_h)
         .px(TREE_INDENT * depth as f32 + theme.space_xs, 0.0)
         .bg(fill)
         .radius(theme.radius_sm)

@@ -200,12 +200,19 @@ fn inheritance_covers_press_focus_depth_and_nested_children() -> Result<(), zelo
         "focus border inherits two levels"
     );
 
-    // Pressed parent: grandchild paints the ACTIVE fill + border.
+    // Pressed parent: grandchild paints the ACTIVE fill, but the BORDER
+    // is the focus colour — Phase 3/B3 made borders focus-first, so a
+    // focused control under a press keeps its ring colour. (The parent
+    // is focused from birth in this fixture.)
     let (fill, border) = with_emitted(&arena, root, None, Some(parent), |list| {
         (fill_at(list, leaf_rect), border_at(list, leaf_rect))
     });
     assert_eq!(fill, Some(green), "press fill inherits");
-    assert_eq!(border, Some((3.0, green)), "press border inherits");
+    assert_eq!(
+        border,
+        Some((3.0, yellow)),
+        "focus border wins over press border"
+    );
 
     // Hovered parent: hover fill; nested part stays at rest.
     let (fill, nested_fill) = with_emitted(&arena, root, Some(parent), None, |list| {
@@ -219,5 +226,129 @@ fn inheritance_covers_press_focus_depth_and_nested_children() -> Result<(), zelo
         fill_at(list, nested_leaf_rect)
     });
     assert_eq!(nested_fill, Some(red), "nested part takes its own hover");
+    Ok(())
+}
+
+fn ring_rects(list: &PaintList<'_>, fill: Rect) -> Vec<Rect> {
+    list.commands()
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::RoundedRect {
+                rect,
+                fill: rounded_fill,
+                border_width,
+                ..
+            } if *rect != fill && *border_width > 0.0 && rounded_fill.a == 0 => Some(*rect),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn outer_focus_ring_paints_outside_bounds_and_expands_dirty_regions()
+-> Result<(), zelo_core::PhaseError> {
+    // Phase 3 focus system: the ring is a transparent-filled stroked
+    // rect expanded past the bounds by gap+width, painted only while
+    // (effectively) focused; dirty regions always include its reach so
+    // the frame that loses focus erases it and the frame that gains it
+    // repaints it.
+    let magenta = Color::rgb(255, 0, 255);
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(300.0),
+            height: Some(160.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let button = arena.insert(Node {
+        focusable: true,
+        label: Some("Ringed".to_owned()),
+        interaction_styles: Some(Box::new(zelo_core::InteractionStyles {
+            focus_ring_width: Some(2.0),
+            focus_ring_color: Some(magenta),
+            focus_ring_gap: Some(2.0),
+            ..zelo_core::InteractionStyles::default()
+        })),
+        layout: LayoutStyle {
+            width: Some(120.0),
+            height: Some(40.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    arena.append_child(root, button)?;
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(300.0, 160.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let rect = arena.get(button).map(|n| n.bounds).unwrap_or_default();
+    let mut paint = PaintArena::new();
+
+    // Unfocused baseline frame committed, then focus moves and the
+    // button alone is marked PAINT (what the runtime's B1 fix does).
+    {
+        let mut list = paint.begin_frame(1.0);
+        let _ = emit_arena_regions(&arena, root, &mut list);
+    }
+    arena.transition_phase(FramePhase::InputMutation)?;
+    arena.clear_all_dirty()?;
+    arena.commit_paint()?;
+    zelo_core::set_focus(&mut arena, Some(button))?;
+    arena.mark_dirty(button, zelo_core::DirtyFlags::PAINT)?;
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+    {
+        let mut list = paint.begin_frame(1.0);
+        let mut regions = DirtyRegions::new();
+        emit_arena_with_interaction(&arena, root, &mut list, &mut regions, None, None);
+        let rings = ring_rects(&list, rect);
+        assert_eq!(rings.len(), 1, "focused node paints one ring: {rings:?}");
+        let ring = rings.first().copied().unwrap_or_default();
+        assert_eq!(
+            ring,
+            Rect::new(
+                rect.x - 4.0,
+                rect.y - 4.0,
+                rect.width + 8.0,
+                rect.height + 8.0
+            ),
+            "ring sits 2px gap + 2px stroke outside the bounds"
+        );
+        let dirty = regions.bounding_rect();
+        assert!(
+            dirty.contains(Point::new(rect.x - 3.0, rect.y - 3.0))
+                && dirty.contains(Point::new(
+                    rect.x + rect.width + 3.0,
+                    rect.y + rect.height + 3.0
+                )),
+            "dirty regions cover the ring reach: {dirty:?}"
+        );
+    }
+
+    // Losing focus: no ring command, but the dirty region still covers
+    // the reach so the stale ring pixels erase.
+    arena.transition_phase(FramePhase::InputMutation)?;
+    arena.clear_all_dirty()?;
+    arena.commit_paint()?;
+    zelo_core::set_focus(&mut arena, Option::<NodeId>::None)?;
+    arena.mark_dirty(button, zelo_core::DirtyFlags::PAINT)?;
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+    let mut list = paint.begin_frame(1.0);
+    let mut regions = DirtyRegions::new();
+    emit_arena_with_interaction(&arena, root, &mut list, &mut regions, None, None);
+    assert!(
+        ring_rects(&list, rect).is_empty(),
+        "unfocused node paints no ring"
+    );
+    assert!(
+        regions
+            .bounding_rect()
+            .contains(Point::new(rect.x - 3.0, rect.y - 3.0)),
+        "losing focus still dirties the ring reach: {:?}",
+        regions.bounding_rect()
+    );
     Ok(())
 }

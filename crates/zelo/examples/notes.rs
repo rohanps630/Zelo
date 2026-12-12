@@ -20,6 +20,10 @@ pub struct NotesApp {
     pub error: Option<String>,
     pub dialog_open: bool,
     pub greeting: String,
+    /// Phase 7/J13 drop-target state: a file drag is hovering, and the
+    /// last dropped file's name + first line.
+    pub drop_hover: bool,
+    pub dropped: Option<String>,
 }
 
 impl Default for NotesApp {
@@ -38,6 +42,8 @@ impl NotesApp {
             error: None,
             dialog_open: false,
             greeting: String::new(),
+            drop_hover: false,
+            dropped: None,
         }
     }
 
@@ -80,6 +86,29 @@ impl App for NotesApp {
         if !self.greeting.is_empty() {
             root = root.child(text(self.greeting.clone()).fg(theme.text_muted));
         }
+        // J13 drop target: border/fill shift while a file drag hovers,
+        // and the dropped file's name + first line land below it.
+        let drop_label = if self.drop_hover {
+            "Release to drop\u{2026}"
+        } else {
+            "Drop a text file here"
+        };
+        let drop_zone = col()
+            .key("drop_zone")
+            .p(12.0)
+            .w(340.0)
+            .bg(if self.drop_hover {
+                theme.surface_hover
+            } else {
+                theme.surface
+            })
+            .border(1.0, theme.border_strong)
+            .radius(theme.radius_md)
+            .child(text(drop_label).fg(theme.text_secondary));
+        root = root.child(drop_zone);
+        if let Some(dropped) = &self.dropped {
+            root = root.child(text(dropped.clone()).fg(theme.text_muted));
+        }
         let mut list = col().key("list").gap(4.0);
         for (id, note) in &self.notes {
             // Keyed by stable identity: inserting at the front never
@@ -115,6 +144,42 @@ impl App for NotesApp {
             self.dialog_open = false;
             return Update::Rebuild;
         }
+        // J13 consumer: hover cue state, cancelled drags clear it, and a
+        // drop reads the file's first line into the drop zone readout.
+        match &event {
+            AppEvent::HoveredFile(_) if !self.drop_hover => {
+                self.drop_hover = true;
+                return Update::Rebuild;
+            }
+            AppEvent::HoveredFileCancelled if self.drop_hover => {
+                self.drop_hover = false;
+                return Update::Rebuild;
+            }
+            AppEvent::FileDropped(path) => {
+                self.drop_hover = false;
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let first = std::fs::read_to_string(path)
+                    .map(|c| {
+                        c.lines()
+                            .next()
+                            .unwrap_or_default()
+                            .chars()
+                            .take(80)
+                            .collect::<String>()
+                    })
+                    .unwrap_or_default();
+                self.dropped = Some(if first.is_empty() {
+                    format!("Dropped: {name}")
+                } else {
+                    format!("Dropped: {name} \u{2014} {first}")
+                });
+                return Update::Rebuild;
+            }
+            _ => {}
+        }
         Update::None
     }
 
@@ -143,6 +208,8 @@ impl App for NotesApp {
 
 pub fn main() -> std::process::ExitCode {
     let options = WindowOptions {
+        app_name: Some("Notes".to_owned()),
+        min_size: Some(Size::new(480.0, 360.0)),
         menu_bar: None,
         title: "Notes".to_owned(),
         size: Size::new(560.0, 420.0),

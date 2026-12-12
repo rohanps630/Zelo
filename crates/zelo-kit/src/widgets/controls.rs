@@ -1,15 +1,13 @@
 //! Compact, theme-aware control widgets with hover, press, focus, and disabled
 //! states resolved from an [`InteractionState`] the app builds while it renders.
 
-use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole, TextAlign};
+use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole};
 
 use crate::{El, InteractionState, Theme};
 
-/// Height of a standard button, tall enough for a comfortable pointer target.
-/// Height of a pill toggle and of a text field row.
-pub(super) const ROW_HEIGHT: f32 = 28.0;
-/// Height of a checkbox, radio, and switch row.
-pub(super) const CONTROL_ROW_HEIGHT: f32 = 24.0;
+// Row heights come from the shared metric scale (Phase 4, H11):
+// the toggle pill is `theme.row_h`; checkbox/radio/switch rows and
+// the slider lane are `theme.row_h_compact`.
 /// Side of a checkbox box and of a radio ring.
 pub(super) const BOX_SIZE: f32 = 18.0;
 /// Corner of a checkbox box, one pixel tighter than a small radius.
@@ -88,33 +86,21 @@ pub fn button_styled(
     } else {
         (rest, rest_fg)
     };
-    // Primary rings in `accent_text`, not `focus_ring`: on dark the ring
-    // colour *is* the accent fill (invisible), and `theme.text` measures
-    // only 2.2:1 against accent. `accent_text` is the on-accent foreground
-    // by construction (dark navy / white), clearing 3:1 on every fill —
-    // asserted in `theme::tests::focus_ring_meets_non_text_contrast...`.
-    let ring = if matches!(variant, ButtonVariant::Primary) {
-        theme.accent_text
-    } else {
-        theme.focus_ring
-    };
-    // Tactile response mirroring `button_auto`: hover and press thicken
-    // the border in the ring colour on top of the fill step.
+    // Phase 3 state system (docs/INTERACTION.md): hover and press are
+    // fill-only — no thick border, so neither can be mistaken for focus.
+    // Focus is the outer ring in `focus_ring` past a `focus_gap` of page,
+    // on every variant including primary (the gap separates the ring from
+    // the accent fill it would otherwise match). Ghost rests with a
+    // hairline `border_strong` border (B7) so tertiary actions still read
+    // as controls, distinct from secondary's filled surface.
     let border = if !state.is_enabled() {
         Some((theme.border_hairline, theme.border))
-    } else if state.is_focused() || state.is_pressed() {
-        Some((theme.border_thick, ring))
-    } else if state.is_hovered() {
-        let hover_ring = if matches!(variant, ButtonVariant::Primary) {
-            ring
-        } else {
-            theme.border_strong
-        };
-        Some((theme.border_thick, hover_ring))
-    } else if matches!(variant, ButtonVariant::Secondary) {
-        Some((theme.border_hairline, theme.border))
     } else {
-        None
+        match variant {
+            ButtonVariant::Primary => None,
+            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border)),
+            ButtonVariant::Ghost => Some((theme.border_hairline, theme.border_strong)),
+        }
     };
 
     let mut el = crate::button(label)
@@ -130,6 +116,13 @@ pub fn button_styled(
         .disabled(!state.is_enabled());
     if let Some((width, color)) = border {
         el = el.border(width, color);
+    }
+    if state.is_focused() {
+        el = el
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
     }
     el
 }
@@ -171,14 +164,8 @@ pub fn button_auto(
     } else {
         rest_fg
     };
-    let ring = if matches!(variant, ButtonVariant::Primary) {
-        theme.accent_text
-    } else {
-        theme.focus_ring
-    };
-    // Tactile response: hover and press thicken the border (in the ring
-    // colour) on top of the fill step, so a click reads at a glance and
-    // at arm's length — a fill-only nudge was effectively invisible.
+    // Phase 3: hover/press are fill-only (no thick borders — B2); focus
+    // is the outer ring on every variant, primary included (B1/B3).
     let (bg, fg) = if enabled {
         (rest, rest_fg)
     } else {
@@ -191,86 +178,49 @@ pub fn button_auto(
         .fg(fg)
         .hover_bg(hover)
         .hover_fg(live_fg)
-        .hover_border_width(theme.border_thick)
-        .hover_border_color(if matches!(variant, ButtonVariant::Primary) {
-            ring
-        } else {
-            theme.border_strong
-        })
         .active_bg(active)
         .active_fg(live_fg)
-        .active_border_width(theme.border_thick)
-        .active_border_color(ring)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(ring)
+        .focus_ring_width(theme.border_thick)
+        .focus_ring_gap(theme.focus_gap)
+        .focus_ring_color(theme.focus_ring)
         .focusable(enabled)
         .pointer_events(enabled)
         .disabled(!enabled)
         .font_size(theme.font_md)
         .font_weight(FontWeight::Medium)
         .radius(theme.radius_sm);
-    if matches!(variant, ButtonVariant::Secondary) || !enabled {
-        el = el.border(theme.border_hairline, theme.border);
+    match variant {
+        ButtonVariant::Primary if enabled => {}
+        ButtonVariant::Ghost if enabled => {
+            el = el.border(theme.border_hairline, theme.border_strong);
+        }
+        _ => {
+            el = el.border(theme.border_hairline, theme.border);
+        }
     }
     el
-}
-
-/// Pill toggle used as an on/off switch chip.
-#[must_use]
-pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> El {
-    let (bg, fg) = if !state.is_enabled() {
-        (theme.surface, theme.text_muted)
-    } else if on {
-        let fill = if state.is_pressed() {
-            theme.accent_active
-        } else if state.is_hovered() {
-            theme.accent_hover
-        } else {
-            theme.accent
-        };
-        (fill, theme.accent_text)
-    } else {
-        let fill = if state.is_pressed() {
-            theme.surface_active
-        } else if state.is_hovered() {
-            theme.surface_hover
-        } else {
-            theme.surface
-        };
-        (fill, theme.text_secondary)
-    };
-    let border = if state.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else if on && state.is_enabled() {
-        (theme.border_hairline, theme.accent)
-    } else {
-        (theme.border_hairline, theme.border)
-    };
-
-    El::new()
-        .role(SemanticRole::Switch)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
-        .checked(on)
-        .label(label)
-        .text_display(label)
-        .text_align(TextAlign::Center)
-        .center_vertical(true)
-        .px(theme.space_md, theme.space_sm - 2.0)
-        .h(ROW_HEIGHT)
-        .bg(bg)
-        .fg(fg)
-        .font_size(theme.font_sm)
-        .font_weight(FontWeight::Medium)
-        .border(border.0, border.1)
-        .radius(theme.radius_full)
 }
 
 /// Checkbox with an 18px box, a crisp vector check mark, and a label.
 #[must_use]
 pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionState) -> El {
-    let (box_bg, mark) = if !state.is_enabled() {
-        (theme.input_bg, theme.text_muted)
+    // B5: disabled keeps a visible box — a 2px `border_strong` edge on
+    // the input well when unchecked, and a muted *filled* box (strong
+    // edge, surface check) when checked, never a floating check.
+    let (box_bg, mark, border) = if !state.is_enabled() && checked {
+        // Muted fill, not `border_strong`: the surface check must clear
+        // 4.5:1 on it in both themes (light strong grey gives 3.89:1).
+        (
+            theme.text_muted,
+            theme.surface,
+            (theme.border_thick, theme.border_strong),
+        )
+    } else if !state.is_enabled() {
+        (
+            theme.input_bg,
+            theme.text_muted,
+            (theme.border_thick, theme.border_strong),
+        )
     } else if checked {
         let fill = if state.is_pressed() {
             theme.accent_active
@@ -279,27 +229,29 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
         } else {
             theme.accent
         };
-        (fill, theme.accent_text)
+        (
+            fill,
+            theme.accent_text,
+            (theme.border_hairline, theme.accent),
+        )
     } else if state.is_pressed() {
-        (theme.surface_active, theme.text_muted)
+        (
+            theme.surface_active,
+            theme.text_muted,
+            (theme.border_hairline, theme.border_strong),
+        )
     } else if state.is_hovered() {
-        (theme.surface_hover, theme.text_muted)
+        (
+            theme.surface_hover,
+            theme.text_muted,
+            (theme.border_hairline, theme.accent),
+        )
     } else {
-        (theme.input_bg, theme.text_muted)
-    };
-    let border = if state.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else if checked {
-        let edge = if state.is_enabled() {
-            theme.accent
-        } else {
-            theme.border
-        };
-        (theme.border_hairline, edge)
-    } else if state.is_hovered() {
-        (theme.border_hairline, theme.accent)
-    } else {
-        (theme.border_hairline, theme.border_strong)
+        (
+            theme.input_bg,
+            theme.text_muted,
+            (theme.border_hairline, theme.border_strong),
+        )
     };
 
     let mut box_el = El::new()
@@ -308,6 +260,13 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
         .bg(box_bg)
         .border(border.0, border.1)
         .radius(BOX_RADIUS);
+    if state.is_focused() {
+        box_el = box_el
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
     if checked {
         box_el = box_el.fg(mark).icon(IconKind::Check);
     }
@@ -325,7 +284,7 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
         .label(label)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(CONTROL_ROW_HEIGHT)
+        .h(theme.row_h_compact)
         .children([
             box_el,
             crate::text(label).font_size(theme.font_md).fg(label_color),
@@ -335,10 +294,10 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
 /// Radio option with an 18px ring and a filled dot when selected.
 #[must_use]
 pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState) -> El {
+    // B5: the disabled ring keeps the strong 2px edge (never the faint
+    // `border` hairline tone); focus is the outer ring, not a recolour.
     let ring = if !state.is_enabled() {
-        theme.border
-    } else if state.is_focused() {
-        theme.focus_ring
+        theme.border_strong
     } else if state.is_pressed() {
         theme.accent_active
     } else if selected || state.is_hovered() {
@@ -356,6 +315,13 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
         .h(BOX_SIZE)
         .border(theme.border_thick, ring)
         .radius(theme.radius_full);
+    if state.is_focused() {
+        dot = dot
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
     if selected {
         let inset = (BOX_SIZE - DOT_SIZE) * 0.5;
         dot = dot.child(
@@ -381,7 +347,7 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
         .label(label)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(CONTROL_ROW_HEIGHT)
+        .h(theme.row_h_compact)
         .children([
             dot,
             crate::text(label).font_size(theme.font_md).fg(label_color),
@@ -392,8 +358,15 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
 #[must_use]
 pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: InteractionState) -> El {
     let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
+    // B4: off is a mid-grey track (`switch_off`, ≥3:1 on the surface and
+    // under its knob in both themes), never the near-white input well.
+    // Disabled keeps a muted track in both states (B5).
     let track = if !state.is_enabled() {
-        theme.surface_active
+        if on {
+            theme.text_muted
+        } else {
+            theme.surface_active
+        }
     } else if on {
         if state.is_pressed() {
             theme.accent_active
@@ -402,30 +375,35 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
         } else {
             theme.accent
         }
-    } else if state.is_pressed() {
-        theme.surface_active
-    } else if state.is_hovered() {
-        theme.surface_hover
+    } else if state.is_pressed() || state.is_hovered() {
+        theme.switch_off_hover
     } else {
-        theme.input_bg
+        theme.switch_off
     };
-    let border = if state.is_focused() {
-        (theme.border_thick, theme.focus_ring)
-    } else if on && state.is_enabled() {
+    let border = if on && state.is_enabled() {
         (theme.border_hairline, theme.accent)
     } else {
         (theme.border_hairline, theme.border_strong)
     };
+    // Disabled knob: surface on the muted on-track, muted on the off
+    // track — visible in both themes, unlike the enabled knob colours.
+    let knob_color = if state.is_enabled() {
+        knob(theme, on)
+    } else if on {
+        theme.surface
+    } else {
+        theme.text_muted
+    };
     let travel = SWITCH_WIDTH - KNOB_SIZE - KNOB_INSET * 2.0;
 
-    El::new()
+    let mut el = El::new()
         .role(SemanticRole::Switch)
         .focusable(state.is_enabled())
         .disabled(!state.is_enabled())
         .checked(on)
         .label(label)
         .w(SWITCH_WIDTH)
-        .h(CONTROL_ROW_HEIGHT)
+        .h(theme.row_h_compact)
         .bg(track)
         .border(border.0, border.1)
         .radius(theme.radius_full)
@@ -434,16 +412,24 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
                 .w(KNOB_SIZE)
                 .h(KNOB_SIZE)
                 .at(KNOB_INSET, KNOB_INSET + position * travel)
-                .bg(knob(theme, on && state.is_enabled()))
+                .bg(knob_color)
                 .radius(theme.radius_full)
                 .shadow(theme.shadow_sm),
-        )
+        );
+    if state.is_focused() {
+        el = el
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
+    el
 }
 
 /// Slider with a recessed 5px track, an accent fill, and a 16px thumb.
 ///
 /// While the thumb is held it grows a soft accent halo, and a focused slider
-/// draws its ring on the thumb instead of around the whole lane. `label` names
+/// draws the outer ring around the whole lane. `label` names
 /// the control for assistive technology and for the app's own `state_of(..)`.
 #[must_use]
 pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: InteractionState) -> El {
@@ -464,11 +450,9 @@ pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: Interac
     } else {
         theme.surface_active
     };
-    let thumb_edge = if state.is_focused() {
-        theme.focus_ring
-    } else {
-        fill
-    };
+    // Focus rings the whole lane (outer ring on the root), not the thumb
+    // edge — one treatment for every control (Phase 3).
+    let thumb_edge = fill;
 
     let mut el = El::new()
         .role(SemanticRole::Slider)
@@ -477,16 +461,24 @@ pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: Interac
         .numeric(f64::from(value), 0.0, 1.0)
         .label(label)
         .w(width)
-        .h(CONTROL_ROW_HEIGHT)
+        .h(theme.row_h_compact)
         .bg(Color::TRANSPARENT);
-    let half = (CONTROL_ROW_HEIGHT - TRACK_THICKNESS) * 0.5;
-    let halo = thumb_left - (CONTROL_ROW_HEIGHT - THUMB_SIZE) * 0.5;
+    if state.is_focused() {
+        el = el
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring)
+            .paint_focus_ring(true);
+    }
+    let lane = theme.row_h_compact;
+    let half = (lane - TRACK_THICKNESS) * 0.5;
+    let halo = thumb_left - (lane - THUMB_SIZE) * 0.5;
     if state.is_pressed() {
         el = el.child(
             El::new()
-                .w(CONTROL_ROW_HEIGHT)
-                .h(CONTROL_ROW_HEIGHT)
-                .at(0.0, halo.clamp(0.0, (width - CONTROL_ROW_HEIGHT).max(0.0)))
+                .w(lane)
+                .h(lane)
+                .at(0.0, halo.clamp(0.0, (width - lane).max(0.0)))
                 .bg(theme.accent_subtle)
                 .radius(theme.radius_full),
         );
@@ -511,7 +503,7 @@ pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: Interac
         El::new()
             .w(THUMB_SIZE)
             .h(THUMB_SIZE)
-            .at((CONTROL_ROW_HEIGHT - THUMB_SIZE) * 0.5, thumb_left)
+            .at((lane - THUMB_SIZE) * 0.5, thumb_left)
             .bg(knob(theme, false))
             .border(theme.border_thick, thumb_edge)
             .radius(theme.radius_full)

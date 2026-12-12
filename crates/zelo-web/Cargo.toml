@@ -31,3 +31,9 @@ web-time.workspace = true
 zelo.workspace = true
 zelo-core.workspace = true
 zelo-cpu = { workspace = true, features = ["bundled-font"] }
+
+
+# Lazy web-font fetch executor (P2): linked on wasm32 only, where the
+# loader's async fetch runs; host tests compile the pure tracker only.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures.workspace = true

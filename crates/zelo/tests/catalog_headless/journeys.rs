@@ -5,7 +5,7 @@ use super::harness::*;
 
 use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
-use zelo_core::{Key, Modifiers, Size};
+use zelo_core::{Key, Modifiers, Point, Size};
 use zelo_harness::{Agent, HarnessTarget};
 
 /// Expanded state announced by the visible node carrying `label`.
@@ -139,6 +139,27 @@ fn every_pages_playground_moves_its_preview() -> Result<(), Box<dyn std::error::
                 assert_eq!(numeric_of(&agent, "Range"), Some(100.0));
             }
             PageId::TextFields => {
+                // The fix-batch P1 type-scale bump pushed the
+                // playground row just below the 900px fold; scroll
+                // the stage to it like a user would (the click and
+                // the fill assertion below are unchanged).
+                for _ in 0..12 {
+                    let in_view = label_bounds(&agent, "Fill sample").is_some_and(|bounds| {
+                        agent.viewport_rect().contains(Point::new(
+                            bounds.x + bounds.width * 0.5,
+                            bounds.y + bounds.height * 0.5,
+                        ))
+                    });
+                    if in_view {
+                        break;
+                    }
+                    let rect = agent.viewport_rect();
+                    agent.target_mut().pointer_move(Point::new(
+                        rect.x + rect.width * 0.7,
+                        rect.y + rect.height * 0.5,
+                    ));
+                    agent.scroll(0.0, 320.0)?;
+                }
                 agent.click_label_nth("Fill sample", 0)?;
                 assert_eq!(
                     field_text(&agent, "Type your name…").as_deref(),

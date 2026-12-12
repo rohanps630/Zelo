@@ -100,9 +100,9 @@ pub trait HarnessTarget {
     fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
         None
     }
-    /// Registers the bundled deterministic font before the first frame
-    /// (provided no-op for targets without a font backend). `Agent::new`
-    /// calls this by default; `Agent::with_system_fonts` opts out.
+    /// Registers bundled primaries before the first frame (no-op for
+    /// font-less targets). `Agent::new` calls this; it does not disable
+    /// system fallback behind the primaries (P2 default policy).
     fn register_bundled_font(&mut self) {}
 }
 
@@ -119,9 +119,9 @@ pub struct Agent<T: HarnessTarget> {
 }
 
 impl<T: HarnessTarget> Agent<T> {
-    /// Wraps `target`, registers the bundled deterministic font (so text
-    /// renders identically on every machine/OS), and applies
-    /// `scale_factor` before the first frame.
+    /// Wraps `target`, registers bundled primaries (Latin renders
+    /// identically on every machine/OS under the default policy), and
+    /// applies `scale_factor` before the first frame.
     #[must_use]
     pub fn new(target: T, scale_factor: f32) -> Self {
         Self::with_fonts(target, scale_factor, true)
@@ -139,9 +139,10 @@ impl<T: HarnessTarget> Agent<T> {
         Ok(Self::with_fonts(target, scale_factor, true))
     }
 
-    /// Like [`Agent::new`] but keeps the host's system fonts — text metrics
-    /// then depend on the machine, which is exactly what headless
-    /// verification exists to avoid. Escape hatch for font-specific probes.
+    /// Like [`Agent::new`] but skips bundled registration — the target's
+    /// engine policy then decides (a `SystemOnly` target keeps pure host
+    /// fonts). Escape hatch for font-specific probes; the default
+    /// `Agent::new` path is the tested bundled+fallback stack (P2).
     #[must_use]
     pub fn with_system_fonts(target: T, scale_factor: f32) -> Self {
         Self::with_fonts(target, scale_factor, false)

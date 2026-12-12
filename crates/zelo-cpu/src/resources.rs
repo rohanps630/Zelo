@@ -8,7 +8,7 @@
 use zelo_core::{ImageStore, PathStore};
 
 use crate::path::PathMaskCache;
-use crate::text::TextEngine;
+use crate::text::{FontPolicy, TextEngine};
 
 /// All renderer-owned resource stores, in one swappable bundle.
 #[derive(Debug)]
@@ -28,8 +28,15 @@ impl Default for RenderResources {
 impl RenderResources {
     #[must_use]
     pub fn new() -> Self {
+        Self::with_policy(FontPolicy::default())
+    }
+
+    /// Resources whose text engine uses `policy` (fix-batch P2;
+    /// see `text::FontPolicy`).
+    #[must_use]
+    pub fn with_policy(policy: FontPolicy) -> Self {
         Self {
-            text: TextEngine::new(),
+            text: TextEngine::with_policy(policy),
             images: ImageStore::new(),
             paths: PathStore::new(),
             path_masks: PathMaskCache::new(),
@@ -94,6 +101,21 @@ impl RenderResources {
     #[must_use]
     pub fn split_mut(&mut self) -> (&mut TextEngine, &mut ImageStore, &mut PathStore) {
         (&mut self.text, &mut self.images, &mut self.paths)
+    }
+}
+
+impl crate::CpuRenderer {
+    /// CPU renderer whose text engine uses `policy` (fix-batch P2).
+    #[must_use]
+    pub fn with_policy(physical_width: u32, physical_height: u32, policy: FontPolicy) -> Self {
+        Self {
+            surface: crate::SurfaceBuffer::new(physical_width, physical_height),
+            resources: RenderResources::with_policy(policy),
+            clip_stack: Vec::new(),
+            transform_stack: Vec::new(),
+            dirty_scratch: Vec::new(),
+            icon_cache: crate::shapes::IconCache::default(),
+        }
     }
 }
 

@@ -3,20 +3,26 @@
 //! Both are out-of-flow layers (`El::at`), so opening a menu or hinting a badge
 //! never moves the layout underneath it.
 
-use zelo_core::{AlignItems, Color, FontWeight, Overflow, Point, Rect, SemanticRole, Size};
+use zelo_core::{
+    AlignItems, Color, FontWeight, IconKind, Overflow, Point, Rect, SemanticRole, Size,
+};
 
 use crate::{El, InteractionState, Theme};
 
 /// Gap between a hint and the anchor it floats under.
 const TOOLTIP_GAP: f32 = 6.0;
-/// Height of a floating hint pill.
-const TOOLTIP_HEIGHT: f32 = 22.0;
+/// Height of a floating hint pill (Phase 5, D2: 12px text plus
+/// 6px vertical padding each side, up from the old cramped 22px).
+const TOOLTIP_HEIGHT: f32 = 28.0;
 /// Width of a floating command menu.
 const MENU_WIDTH: f32 = 200.0;
-/// Height of one command row.
-const MENU_ROW_HEIGHT: f32 = 28.0;
+// Command rows use the shared `theme.row_h` (Phase 4, H11).
 /// Horizontal padding of one command row.
 const MENU_ROW_PAD: f32 = 10.0;
+/// Side of the selected-check glyph column (Phase 5, D4; matches the
+/// select dropdown's check). Unselected rows reserve the same column
+/// empty so labels never shift when the selection moves.
+const MENU_CHECK_SIZE: f32 = 12.0;
 
 /// Compact floating hint anchored just below `anchor`.
 ///
@@ -50,19 +56,32 @@ pub fn tooltip_in_viewport(
 }
 
 fn tooltip_panel(theme: &Theme, hint: &str, position: Point) -> El {
-    crate::text(hint)
+    // Phase 5 (D2): the conventional dark tooltip in both themes —
+    // near-black surface with light text in light mode, the lifted
+    // active surface with primary text in dark mode (where `text`
+    // itself is the light colour), Regular weight, roomy padding,
+    // and `shadow_md` elevation instead of a bordered white label.
+    let (bg, fg) = if theme.dark {
+        (theme.surface_active, theme.text)
+    } else {
+        (theme.text, theme.surface)
+    };
+    let mut pill = crate::text(hint)
         .at(position.y, position.x)
         .pointer_events(false)
         .font_size(theme.font_xs)
-        .font_weight(FontWeight::Medium)
-        .fg(theme.text)
+        .font_weight(FontWeight::Regular)
+        .fg(fg)
         .center_vertical(true)
-        .px(theme.space_sm, theme.space_xs * 0.5)
+        .px(theme.space_md, theme.space_sm - 2.0)
         .h(TOOLTIP_HEIGHT)
-        .bg(theme.surface_elevated)
-        .border(theme.border_hairline, theme.border)
+        .bg(bg)
         .radius(theme.radius_sm)
-        .shadow(theme.shadow_sm)
+        .shadow(theme.shadow_md);
+    if theme.dark {
+        pill = pill.border(theme.border_hairline, theme.border);
+    }
+    pill
 }
 
 /// One command row inside a [`menu`].
@@ -75,6 +94,10 @@ pub struct MenuItem<'a> {
     pub destructive: bool,
     /// Disabled commands are skipped by the pointer and by focus traversal.
     pub disabled: bool,
+    /// The currently-chosen option (Phase 5, D4): paints the check
+    /// column and the `accent_subtle` selected fill, and announces
+    /// `checked` like a select-menu row.
+    pub selected: bool,
 }
 
 impl<'a> MenuItem<'a> {
@@ -85,6 +108,7 @@ impl<'a> MenuItem<'a> {
             shortcut: None,
             destructive: false,
             disabled: false,
+            selected: false,
         }
     }
 
@@ -103,6 +127,13 @@ impl<'a> MenuItem<'a> {
     #[must_use]
     pub const fn disabled(mut self) -> Self {
         self.disabled = true;
+        self
+    }
+
+    /// Marks this item as the currently-chosen option (Phase 5, D4).
+    #[must_use]
+    pub const fn selected(mut self) -> Self {
+        self.selected = true;
         self
     }
 
@@ -134,7 +165,7 @@ pub fn menu_size(theme: &Theme, items: &[MenuItem<'_>]) -> Size {
         height += if item.is_divider() {
             theme.border_hairline
         } else {
-            MENU_ROW_HEIGHT
+            theme.row_h
         };
     }
     Size::new(MENU_WIDTH, height)
@@ -200,8 +231,22 @@ pub fn menu_auto(theme: &Theme, items: &[MenuItem<'_>]) -> El {
         .children(rows)
 }
 
-/// One command row, state-free: label, optional shortcut, declarative
-/// hover/press/focus fills.
+/// Leading check column of one command row (Phase 5, D4): the accent
+/// check on the chosen item, an empty reserved slot otherwise.
+fn menu_check_slot(theme: &Theme, selected: bool) -> El {
+    let slot = El::new()
+        .w(MENU_CHECK_SIZE)
+        .h(MENU_CHECK_SIZE)
+        .flex_shrink(0.0);
+    if selected {
+        slot.fg(theme.accent).icon(IconKind::Check)
+    } else {
+        slot
+    }
+}
+
+/// One command row, state-free: check column, label, optional
+/// shortcut, declarative hover/press/focus fills.
 fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
     let enabled = !item.disabled;
     let fg = if !enabled {
@@ -212,22 +257,45 @@ fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
         theme.text
     };
 
+    // Phase 5 (D4): the chosen row keeps the select dropdown's
+    // `accent_subtle` fill in every state; keyboard focus adds a
+    // visible fill (`surface_hover`, or the selected tint) on top of
+    // the inset focus border — hover/press/focus no longer differ by
+    // border alone.
+    let (fill, hover_fill, active_fill, focus_fill) = if item.selected {
+        (
+            theme.accent_subtle,
+            theme.accent_subtle,
+            theme.accent_subtle,
+            theme.accent_subtle,
+        )
+    } else {
+        (
+            Color::TRANSPARENT,
+            theme.surface_hover,
+            theme.surface_active,
+            theme.surface_hover,
+        )
+    };
     let mut row = crate::row()
         .role(SemanticRole::MenuItem)
         .focusable(enabled)
         .pointer_events(enabled)
         .disabled(!enabled)
+        .checked(item.selected)
         .label(item.label)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(MENU_ROW_HEIGHT)
+        .h(theme.row_h)
         .px(MENU_ROW_PAD, 0.0)
-        .bg(Color::TRANSPARENT)
-        .hover_bg(theme.surface_hover)
-        .active_bg(theme.surface_active)
+        .bg(fill)
+        .hover_bg(hover_fill)
+        .active_bg(active_fill)
+        .focus_bg(focus_fill)
         .focus_border_width(theme.border_thick)
         .focus_border_color(theme.focus_ring)
         .radius(theme.radius_sm)
+        .child(menu_check_slot(theme, item.selected))
         .child(
             crate::text(item.label)
                 .font_size(theme.font_sm)
@@ -251,11 +319,16 @@ fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
 /// One command row: label, optional right-aligned shortcut, and its states.
 fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
     let enabled = !item.disabled;
+    // Phase 5 (D4): selected rows hold `accent_subtle`; a focused row
+    // shows a hover-level fill in addition to its focus border, so
+    // keyboard position reads at a glance in the open menu.
     let fill = if !enabled {
         Color::TRANSPARENT
+    } else if item.selected {
+        theme.accent_subtle
     } else if state.is_pressed() {
         theme.surface_active
-    } else if state.is_hovered() {
+    } else if state.is_hovered() || state.is_focused() {
         theme.surface_hover
     } else {
         Color::TRANSPARENT
@@ -273,13 +346,15 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
         .focusable(enabled)
         .pointer_events(enabled)
         .disabled(!enabled)
+        .checked(item.selected)
         .label(item.label)
         .gap(theme.space_sm)
         .align(AlignItems::Center)
-        .h(MENU_ROW_HEIGHT)
+        .h(theme.row_h)
         .px(MENU_ROW_PAD, 0.0)
         .bg(fill)
         .radius(theme.radius_sm)
+        .child(menu_check_slot(theme, item.selected))
         .child(
             crate::text(item.label)
                 .font_size(theme.font_sm)

@@ -1,5 +1,6 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+mod fonts;
 mod frame;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,6 +101,17 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) renderer: R,
     pub(super) clipboard: Clipboard,
     pub(super) cursor_icon: CursorIcon,
+    /// Latest OS accessibility-display snapshot (Phase 7/J7).
+    pub(super) display: zelo_platform::DisplaySettings,
+    /// Caret-blink state (Phase 7/J8): visibility phase, generation of
+    /// the pending toggle, its timer id, and the last focused node the
+    /// blink was armed for.
+    pub(super) caret_visible: bool,
+    pub(super) caret_gen: u64,
+    pub(super) caret_timer: Option<super::timers::TimerId>,
+    pub(super) caret_focus: Option<NodeId>,
+    /// Window (OS) focus; blink pauses while inactive (Phase 7/J8).
+    pub(super) window_focused: bool,
     pub(super) wakeups: WakeupQueue,
     pub(super) timers: TimerQueue,
     /// Wakeup-drop count already reported (deduped reporting, T23c).
@@ -187,6 +199,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             renderer,
             clipboard: Clipboard::new(),
             cursor_icon: CursorIcon::Default,
+            display: zelo_platform::DisplaySettings::default(),
+            caret_visible: true,
+            caret_gen: 0,
+            caret_timer: None,
+            caret_focus: None,
+            window_focused: true,
             wakeups: WakeupQueue::new(),
             timers: TimerQueue::new(),
             wakeup_drops_seen: 0,
@@ -344,6 +362,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.viewport
     }
 
+    /// Latest OS accessibility-display snapshot (Phase 7/J7).
+    #[must_use]
+    pub fn display_settings(&self) -> zelo_platform::DisplaySettings {
+        self.display
+    }
+
     /// Updates the viewport without dispatching an event (headless resizing).
     ///
     /// The viewport is an input to `view()` (`cx.viewport`), so a changed size
@@ -368,12 +392,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     #[must_use]
     pub fn scale_factor(&self) -> f32 {
         self.scale_factor
-    }
-
-    /// Registers the bundled deterministic font on the backend (headless
-    /// verification calls this via `HarnessTarget::register_bundled_font`).
-    pub fn use_bundled_font(&mut self) {
-        self.renderer.use_bundled_font();
     }
 
     #[must_use]

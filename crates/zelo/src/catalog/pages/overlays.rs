@@ -265,8 +265,8 @@ fn drawer_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
         ))
         .child(stage::caption(
             theme,
-            "A closed drawer mounts nothing. Open, it pins a panel to the left edge over a scrim; \
-             Escape or the drawer's Close action dismisses it.",
+            "A closed drawer mounts nothing. Open, it pins a panel to the left edge over a strong \
+             scrim; Escape or the header's close icon dismisses it.",
         ));
     template::page(
         theme,

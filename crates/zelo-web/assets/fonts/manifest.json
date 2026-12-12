@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "note": "Lazy per-script web fallback fonts. Copied next to the wasm by scripts/build_web.sh; fetched only when a run needs the script.",
+  "fonts": [
+    {
+      "id": "arabic",
+      "file": "fonts/arabic.ttf",
+      "family": "Noto Sans Arabic",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosansarabic.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosansarabic/v33/nwpxtLGrOAZMl5nJ_wfgRg3DrWFZWsnVBJ_sS6tlqHHFlhQ5l3sQWIHPqzCfyGyvuw.ttf",
+      "source_bytes": 192144,
+      "bytes": 120676,
+      "gzip_bytes": 51494,
+      "sha256": "569ba4addc05b8b70209a60a7f86088f0a034fff31903da805686c0a4ab51be3",
+      "unicode_ranges": [
+        "U+0600-06FF",
+        "U+0750-077F",
+        "U+08A0-08FF",
+        "U+FB50-FDFF",
+        "U+FE70-FEFF"
+      ]
+    },
+    {
+      "id": "hebrew",
+      "file": "fonts/hebrew.ttf",
+      "family": "Noto Sans Hebrew",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosanshebrew.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosanshebrew/v50/or3HQ7v33eiDljA1IufXTtVf7V6RvEEdhQlk0LlGxCyaeNKYZC0sqk3xXGiXd4qtog.ttf",
+      "source_bytes": 46496,
+      "bytes": 13724,
+      "gzip_bytes": 7431,
+      "sha256": "e6c4a40dd562f7ab0da68c326f4a0fd17b60110fcfab6376071e52667bc0a05c",
+      "unicode_ranges": [
+        "U+0590-05FF",
+        "U+FB1D-FB4F"
+      ]
+    },
+    {
+      "id": "devanagari",
+      "file": "fonts/devanagari.ttf",
+      "family": "Noto Sans Devanagari",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosansdevanagari.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosansdevanagari/v33/TuGoUUFzXI5FBtUq5a8bjKYTZjtRU6Sgv3NaV_SNmI0b8QQCQmHn6B2OHjbL_08AlXQly-A.ttf",
+      "source_bytes": 215028,
+      "bytes": 162044,
+      "gzip_bytes": 59220,
+      "sha256": "0c868099f9346c46a5e16ee83c2a463a7788c100faee839325c9989eb304d678",
+      "unicode_ranges": [
+        "U+0900-097F",
+        "U+A8E0-A8FF"
+      ]
+    },
+    {
+      "id": "thai",
+      "file": "fonts/thai.ttf",
+      "family": "Noto Sans Thai",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosansthai.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosansthai/v29/iJWnBXeUZi_OHPqn4wq6hQ2_hbJ1xyN9wd43SofNWcd1MKVQt_So_9CdU5RtpzE.ttf",
+      "source_bytes": 45660,
+      "bytes": 17408,
+      "gzip_bytes": 9966,
+      "sha256": "9c68d8eadbf3c547663f5bd5d145f7088e3ab2c3aadf66193ba547857cf8aff1",
+      "unicode_ranges": [
+        "U+0E00-0E7F"
+      ]
+    },
+    {
+      "id": "cjk-zh",
+      "file": "fonts/cjk-zh.ttf",
+      "family": "Noto Sans SC",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosanssc.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG9_FnYw.ttf",
+      "source_bytes": 10540644,
+      "bytes": 7423572,
+      "gzip_bytes": 4458167,
+      "sha256": "090efd677433da407b22e59973f26adebddfead698218e6a3e3c600a96fcc024",
+      "unicode_ranges": [
+        "U+3000-303F",
+        "U+4E00-9FFF",
+        "U+F900-FAFF",
+        "U+FF00-FFEF"
+      ]
+    },
+    {
+      "id": "cjk-ja",
+      "file": "fonts/cjk-ja.ttf",
+      "family": "Noto Sans JP",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosansjp.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosansjp/v57/-F6jfjtqLzI2JPCgQBnw7HFyzSD-AsregP8VFBEj75s.ttf",
+      "source_bytes": 5703608,
+      "bytes": 124016,
+      "gzip_bytes": 77635,
+      "sha256": "3d5b0f0c769e5fec31f8bb194694cc5287b03bb9d7cee1eaebac7153f0f2b7c8",
+      "unicode_ranges": [
+        "U+3000-303F",
+        "U+3040-309F",
+        "U+30A0-30FF",
+        "U+31F0-31FF",
+        "U+FF66-FF9D"
+      ]
+    },
+    {
+      "id": "cjk-ko",
+      "file": "fonts/cjk-ko.ttf",
+      "family": "Noto Sans KR",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notosanskr.txt",
+      "source_url": "https://fonts.gstatic.com/s/notosanskr/v40/PbyxFmXiEBPT4ITbgNA5Cgms3VYcOA-vvnIzzuoyeLQ.ttf",
+      "source_bytes": 6170740,
+      "bytes": 2695732,
+      "gzip_bytes": 991120,
+      "sha256": "3b49e1d55ae7252a2542a59795509e30ce436c3c1ef577f040de5613e7c9b983",
+      "unicode_ranges": [
+        "U+1100-11FF",
+        "U+3130-318F",
+        "U+A960-A97F",
+        "U+AC00-D7AF",
+        "U+D7B0-D7FF"
+      ]
+    },
+    {
+      "id": "emoji",
+      "file": "fonts/emoji.ttf",
+      "family": "Noto Emoji",
+      "license": "SIL OFL 1.1",
+      "license_file": "fonts/licenses/notoemoji.txt",
+      "source_url": "https://fonts.gstatic.com/s/notoemoji/v65/bMrnmSyK7YY-MEu6aWjPDs-ar6uWaGWuob-r0jwv.ttf",
+      "source_bytes": 885544,
+      "bytes": 869348,
+      "gzip_bytes": 572542,
+      "sha256": "34c9934d0164c1b13f1324607aad5736888c48bda41efe6a9b0c3f80e372b6ce",
+      "unicode_ranges": [
+        "U+2000-206F",
+        "U+20E3-20E3",
+        "U+2300-23FF",
+        "U+2600-27BF",
+        "U+1F000-1FAFF",
+        "U+FE00-FE0F"
+      ]
+    }
+  ]
+}

@@ -26,28 +26,42 @@ fn nodes(el: El) -> Vec<Node> {
 
 #[test]
 fn button_auto_hover_and_focus_rings_differ_for_non_primary() {
+    // Phase 3 (B2): hover is fill-only on every variant — the thick
+    // strong border that used to read as focus/pressed is gone — and
+    // focus is the single outer ring in every variant, primary included.
     let theme = Theme::dark();
-    let plan = button_auto(&theme, "Save", ButtonVariant::Secondary, true).into_plan();
-    let styles = plan
-        .node
-        .interaction_styles
-        .as_deref()
-        .cloned()
-        .unwrap_or_default();
-    assert_eq!(
-        styles.hover_border_color,
-        Some(theme.border_strong),
-        "non-primary hover ring matches the styled button"
-    );
-    assert_eq!(
-        styles.focus_border_color,
-        Some(theme.focus_ring),
-        "focus ring stays the accent ring"
-    );
-    assert_ne!(
-        styles.hover_border_color, styles.focus_border_color,
-        "hover and keyboard focus must not look identical"
-    );
+    for variant in [
+        ButtonVariant::Primary,
+        ButtonVariant::Secondary,
+        ButtonVariant::Ghost,
+    ] {
+        let plan = button_auto(&theme, "Save", variant, true).into_plan();
+        let styles = plan
+            .node
+            .interaction_styles
+            .as_deref()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(
+            styles.hover_border_color, None,
+            "hover carries no border colour"
+        );
+        assert_eq!(
+            styles.hover_border_width, None,
+            "hover carries no border width"
+        );
+        assert_eq!(
+            styles.active_border_color, None,
+            "press carries no border colour"
+        );
+        assert_eq!(
+            styles.focus_ring_color,
+            Some(theme.focus_ring),
+            "focus is the outer ring in focus_ring"
+        );
+        assert_eq!(styles.focus_ring_width, Some(theme.border_thick));
+        assert_eq!(styles.focus_ring_gap, Some(theme.focus_gap));
+    }
 }
 
 #[test]
@@ -73,7 +87,8 @@ fn text_helpers_are_state_aware() {
         .as_deref()
         .cloned()
         .unwrap_or_default();
-    assert_eq!(styles.focus_border_width, Some(theme.border_thick));
+    assert_eq!(styles.focus_ring_width, Some(theme.border_thick));
+    assert_eq!(styles.focus_ring_color, Some(theme.focus_ring));
 
     let area = TextEdit::multiline().with_text("body");
     let plan = textarea(&area, &theme).into_plan();
