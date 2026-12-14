@@ -4,7 +4,7 @@ use accesskit::{
     Action, Node as AccessNode, NodeId as AccessNodeId, Rect as AccessRect, Role, TextPosition,
     TextSelection, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
-use zelo_core::{Arena, Live, NodeId, Rect, SemanticRole};
+use zelo_core::{Arena, Live, NodeId, Point, Rect, SemanticRole};
 
 /// Maps an arena [`NodeId`] one-to-one onto its AccessKit identity.
 #[must_use]
@@ -74,15 +74,36 @@ pub fn build_tree_update(
 ) -> TreeUpdate {
     let root_id = access_node_id(root);
     let mut nodes: Vec<(AccessNodeId, AccessNode)> = Vec::new();
-    let mut stack = vec![root];
+    // Paint offsets above `root` (only present when the update starts
+    // below the arena root) seed the accumulation, so every node's
+    // published bounds match `zelo_core::effective_bounds`.
+    let mut root_parent_offset = Point::ZERO;
+    let mut cursor = arena.get(root).and_then(|node| node.parent);
+    let mut steps = 0_usize;
+    while let Some(id) = cursor {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            break;
+        }
+        let Some(parent) = arena.get(id) else {
+            break;
+        };
+        root_parent_offset = root_parent_offset + parent.offset;
+        cursor = parent.parent;
+    }
+    // Each stack entry carries the parent's accumulated paint offset;
+    // a node's own offset is added when it is popped, keeping the
+    // whole build O(n) instead of walking ancestors per node.
+    let mut stack = vec![(root, root_parent_offset)];
 
-    while let Some(id) = stack.pop() {
+    while let Some((id, parent_offset)) = stack.pop() {
         let Some(node) = arena.get(id) else {
             continue;
         };
         if !node.visible {
             continue;
         }
+        let total_offset = parent_offset + node.offset;
 
         let mut access = AccessNode::new(access_role(node.role));
         // Name: the node's own label, or (for unlabeled controls wrapping
@@ -123,7 +144,10 @@ pub fn build_tree_update(
                 },
             });
         }
-        access.set_bounds(access_bounds(node.bounds, scale_factor));
+        access.set_bounds(access_bounds(
+            node.bounds.translated(total_offset),
+            scale_factor,
+        ));
 
         // One name per labelled control (V6-22): a `Text` child whose
         // text/label equals its parent control's accessible name is
@@ -226,7 +250,7 @@ pub fn build_tree_update(
 
         nodes.push((access_node_id(id), access));
         for &child in effective.iter().rev() {
-            stack.push(child);
+            stack.push((child, total_offset));
         }
     }
 
