@@ -32,7 +32,10 @@ mod presenter;
 mod render;
 mod shader;
 mod shared_gpu;
+mod staging;
 
+#[cfg(test)]
+mod staging_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

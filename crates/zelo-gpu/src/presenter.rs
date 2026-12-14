@@ -367,11 +367,14 @@ impl Presenter for WgpuPresenter {
         let total = padded_row as usize * height as usize;
         self.staging_data.resize(total, 0);
         let row_bytes = width as usize * 4;
+        let bgra = crate::staging::is_bgra_format(self.config.format);
         for row in 0..height as usize {
             let src = row * row_bytes;
             let dst = row * padded_row as usize;
-            if let Some(bytes) = rgba.get(src..src + row_bytes) {
-                self.staging_data[dst..dst + row_bytes].copy_from_slice(bytes);
+            if let Some(bytes) = rgba.get(src..src + row_bytes)
+                && let Some(dst_bytes) = self.staging_data.get_mut(dst..dst + row_bytes)
+            {
+                crate::staging::copy_row(dst_bytes, bytes, bgra);
             }
         }
         let buffer = match self.staging.take() {
