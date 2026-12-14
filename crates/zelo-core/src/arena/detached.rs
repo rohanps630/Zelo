@@ -14,18 +14,28 @@ impl Arena {
     /// Records the painted rects of the subtree at `root` (bounds union
     /// previous bounds, shadow reach, ancestor-clipped) before removal.
     pub fn record_detached_dirty(&mut self, root: NodeId) {
-        // Ancestor screen-space offset and clip, accumulated upward.
-        let mut base_offset = Point::ZERO;
-        let mut base_clip: Option<Rect> = None;
+        // Ancestor screen-space offset and clip. Collect the chain
+        // upward first, then walk it top-down: an ancestor's clip must
+        // be translated by its own offset plus every offset above it,
+        // which a bottom-up accumulation cannot know yet when it
+        // reaches that ancestor.
+        let mut chain: Vec<NodeId> = Vec::new();
         let mut cursor = self.nodes.get(root).and_then(|node| node.parent);
-        let mut steps = 0usize;
         while let Some(id) = cursor {
-            steps += 1;
-            if steps > self.nodes.len() + 1 {
+            if chain.len() > self.nodes.len() {
                 break;
             }
             let Some(node) = self.nodes.get(id) else {
                 break;
+            };
+            chain.push(id);
+            cursor = node.parent;
+        }
+        let mut base_offset = Point::ZERO;
+        let mut base_clip: Option<Rect> = None;
+        for &id in chain.iter().rev() {
+            let Some(node) = self.nodes.get(id) else {
+                continue;
             };
             base_offset = base_offset + node.offset;
             if matches!(
@@ -41,7 +51,6 @@ impl Arena {
                     None => screen,
                 });
             }
-            cursor = node.parent;
         }
 
         let mut stack = vec![(root, base_offset, base_clip)];

@@ -5,8 +5,10 @@ use zelo_core::{Arena, Color, DirtyFlags, NodeId, Overflow, Point, Rect, Size};
 use super::{DirtyRegions, PaintList, TextRunSpec};
 
 mod helpers;
+mod hidden;
 
 use helpers::{dirty_bounds, focus_ring_of};
+use hidden::dirty_hidden_subtree;
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
 pub fn emit_arena(
@@ -69,6 +71,9 @@ pub fn emit_arena_with_caret(
             child_clip: None,
             child_inherited: InheritedInteraction::default(),
             next_child: 0,
+            prev_accum: Point::ZERO,
+            prev_clip: None,
+            prev_child_clip: None,
         },
     );
 }
@@ -209,6 +214,13 @@ struct EmitFrame {
     child_clip: Option<Rect>,
     child_inherited: InheritedInteraction,
     next_child: usize,
+    /// Accumulated `prev_offset`s of the ancestors above this node, and
+    /// the previous-frame ancestor clip: the hidden-subtree path needs
+    /// where the subtree *was* painted, which the current offsets and
+    /// clip cannot reconstruct once an ancestor moved this frame.
+    prev_accum: Point,
+    prev_clip: Option<Rect>,
+    prev_child_clip: Option<Rect>,
 }
 
 fn emit_tree(
@@ -228,17 +240,18 @@ fn emit_tree(
         if !stack[top].entered {
             stack[top].entered = true;
             if !node.visible {
-                // The node emits no paint now, but the pixels it painted
-                // in the last frame are still on screen. A hidden node
-                // under a `LAYOUT`-only ancestor would otherwise return
-                // without dirtying them, leaving a ghost where the node
-                // used to be.
-                dirty_bounds(
-                    node.prev_bounds
-                        .translated(stack[top].accum + node.prev_offset),
-                    node.shadow,
-                    focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
-                    stack[top].clip,
+                // The subtree emits no paint now, but the pixels it
+                // painted in the last frame are still on screen —
+                // including descendants' extents (a child's shadow, a
+                // focus ring) past this node's own previous bounds.
+                // Dirty the whole subtree's previous pixels; after
+                // paint commits their `prev_bounds` are empty, so a
+                // still-hidden subtree does not re-dirty every frame.
+                dirty_hidden_subtree(
+                    arena,
+                    id,
+                    stack[top].prev_accum,
+                    stack[top].prev_clip,
                     dirty,
                 );
                 stack.pop();
@@ -436,6 +449,23 @@ fn emit_tree(
             } else {
                 stack[top].clip
             };
+            // The previous-frame counterpart of `child_clip`, from this
+            // node's previous bounds and offsets, for hidden subtrees.
+            stack[top].prev_child_clip = if matches!(
+                node.layout.overflow,
+                Overflow::Hidden | Overflow::Clip | Overflow::Scroll
+            ) && !node.prev_bounds.is_empty()
+            {
+                let screen_bounds = node
+                    .prev_bounds
+                    .translated(stack[top].prev_accum + node.prev_offset);
+                Some(match stack[top].prev_clip {
+                    Some(clip) => clip.intersect(screen_bounds),
+                    None => screen_bounds,
+                })
+            } else {
+                stack[top].prev_clip
+            };
             stack[top].child_inherited = InheritedInteraction {
                 hovered: pass_down(hovered, own_hovered, boundary),
                 pressed: pass_down(pressed, own_pressed, boundary),
@@ -464,6 +494,9 @@ fn emit_tree(
                 child_clip: None,
                 child_inherited: InheritedInteraction::default(),
                 next_child: 0,
+                prev_accum: stack[top].prev_accum + node.prev_offset,
+                prev_clip: stack[top].prev_child_clip,
+                prev_child_clip: None,
             });
             continue;
         }
