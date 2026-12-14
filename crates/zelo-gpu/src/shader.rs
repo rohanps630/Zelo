@@ -65,9 +65,14 @@ fn vs(@builtin(vertex_index) index: u32) -> VertexOut {
 }
 
 fn rounded_distance(p: vec2<f32>, rect: vec4<f32>, radius: f32) -> f32 {
-    let half = rect.zw * 0.5;
-    let r = min(radius, min(half.x, half.y));
-    let center = rect.xy + half;
+    // Mirror the CPU SDF: half-extents clamp at 0 and the radius clamps into
+    // 0..=min(half). A negative-spread shadow can invert its rect (negative
+    // w/h) and drive radius + spread below zero; unclamped, both corrupt
+    // the distance instead of degrading to the degenerate box the CPU paints.
+    let raw_half = rect.zw * 0.5;
+    let half = max(raw_half, vec2<f32>(0.0, 0.0));
+    let r = min(max(radius, 0.0), min(half.x, half.y));
+    let center = rect.xy + raw_half;
     let q = abs(p - center) - (half - vec2<f32>(r, r));
     return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
 }

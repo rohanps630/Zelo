@@ -156,7 +156,9 @@ impl GpuRenderer {
                         expanded.width * scale,
                         expanded.height * scale,
                     ];
-                    base.radius = (radius + shadow.spread) * scale;
+                    // CPU parity (`shadow.rs`): the spread-adjusted shadow
+                    // radius clamps at 0 when a negative spread exceeds it.
+                    base.radius = (radius * scale + shadow.spread * scale).max(0.0);
                     base.kind = 2.0;
                     base.angle = shadow.blur * scale;
                     base.fill = rgba(shadow.color);

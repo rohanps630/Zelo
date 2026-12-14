@@ -44,6 +44,8 @@ mod tests_clip;
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_multiframe;
+#[cfg(test)]
+mod tests_regression;
 
 use encode::{DrawUniforms, rgba};
 
@@ -136,7 +138,11 @@ struct GpuDevice {
     dummy_view: wgpu::TextureView,
     uniform_buffer: Option<wgpu::Buffer>,
     uniform_capacity: u64,
-    shaded_groups: Vec<wgpu::BindGroup>,
+    /// The single shaded bind group, identical for every shaded draw
+    /// because the per-draw uniform offset is dynamic; built lazily on
+    /// first use and dropped (set to `None`) when the uniform buffer is
+    /// recreated.
+    shaded_group: Option<wgpu::BindGroup>,
     /// Textured bind groups cached by stable texture identity
     /// (`(id, linear)`), so a frame creates none in steady state. Cleared
     /// when the uniform buffer is recreated (their bindings would point
@@ -339,6 +345,17 @@ impl GpuRenderer {
     #[must_use]
     pub fn mirror_allocated_bytes(&self) -> usize {
         self.mirror.pixels().len()
+    }
+
+    /// Number of shaded bind groups currently held (0 or 1): shaded draws
+    /// all share one group because their uniform offset is dynamic.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn shaded_group_count(&self) -> usize {
+        self.device
+            .as_ref()
+            .and_then(|gpu| gpu.shaded_group.as_ref())
+            .map_or(0, |_| 1)
     }
 
     /// Uploads a vector path into the shared path store.

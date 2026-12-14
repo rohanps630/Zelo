@@ -187,7 +187,7 @@ pub(super) fn build_gpu_device(
         dummy_view,
         uniform_buffer: None,
         uniform_capacity: 0,
-        shaded_groups: Vec::new(),
+        shaded_group: None,
         textured_groups: std::collections::HashMap::new(),
         readback_buffer: None,
         device_error: error_sink,

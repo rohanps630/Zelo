@@ -92,8 +92,8 @@ impl GpuRenderer {
                 packed.resize(packed.len() + DRAW_STRIDE as usize - remainder, 0);
             }
         }
-        // Pooled uniform buffer, grown on demand; shaded bind groups keyed by
-        // draw index are rebuilt only when it is recreated.
+        // Pooled uniform buffer, grown on demand; the single shaded bind
+        // group is rebuilt only when it is recreated.
         let needed = packed.len() as u64;
         if gpu.uniform_buffer.is_none() || gpu.uniform_capacity < needed {
             let capacity = needed.max(32768);
@@ -104,7 +104,7 @@ impl GpuRenderer {
                 mapped_at_creation: false,
             }));
             gpu.uniform_capacity = capacity;
-            gpu.shaded_groups.clear();
+            gpu.shaded_group = None;
             gpu.textured_groups.clear();
         }
         let uniform_buffer = gpu
@@ -113,7 +113,7 @@ impl GpuRenderer {
             .ok_or_else(|| "uniform buffer missing".to_owned())?
             .clone();
         gpu.queue.write_buffer(&uniform_buffer, 0, &packed);
-        while gpu.shaded_groups.len() < draws.len() {
+        if gpu.shaded_group.is_none() && draws.iter().any(|draw| matches!(draw, Draw::Shaded(_))) {
             let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("zelo-gpu shaded draw"),
                 layout: &gpu.bind_group_layout,
@@ -136,7 +136,7 @@ impl GpuRenderer {
                     },
                 ],
             });
-            gpu.shaded_groups.push(group);
+            gpu.shaded_group = Some(group);
         }
         let (pipeline, textured_pipeline) = {
             let pair = gpu.pipelines_for(gpu.target_format);
@@ -193,7 +193,7 @@ impl GpuRenderer {
                             pass.set_pipeline(&pipeline);
                             textured_active = false;
                         }
-                        if let Some(group) = gpu.shaded_groups.get(index) {
+                        if let Some(group) = gpu.shaded_group.as_ref() {
                             pass.set_bind_group(0, group, &[dynamic]);
                         }
                     }
