@@ -421,6 +421,9 @@ pub(crate) fn draw_icon(
 }
 
 #[cfg(test)]
+mod icon_determinism_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

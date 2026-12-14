@@ -100,4 +100,7 @@ js-sys = "0.3.107"
 wasm-bindgen-futures = "0.4"
 unicode-segmentation = "1.13"
 winit = "0.30"
-zeno = "0.3"
+# `libm` instead of the default `std`: zeno then runs acos/atan2/sin_cos/tan
+# in pure Rust, so stroked icon masks are bit-identical on every OS (Apple
+# libm returns acosf(-1.0) one ulp under pi; see zelo-cpu shapes tests).
+zeno = { version = "0.3", default-features = false, features = ["eval", "libm"] }

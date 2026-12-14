@@ -87,13 +87,12 @@ fn golden_dir() -> PathBuf {
         .join("golden")
 }
 
-/// The golden file this OS compares against. macOS (where goldens are
-/// regenerated) uses `<name>`. Off macOS a sibling `<stem>.not-macos.txt`,
-/// when present, pins that platform family's exact checksum instead: at
-/// 2.0x the catalog renders one pixel one channel-step apart on Linux and
-/// Windows (identical to each other; an x86_64 build under Rosetta matches
-/// macOS, so it is an OS difference, not float arithmetic). Both stay exact;
-/// CI uploads the off-macOS frame (`golden-actual-*`) when one drifts.
+/// The golden file this OS compares against: `<name>` everywhere. Off macOS
+/// a sibling `<stem>.not-macos.txt`, when present, pins that platform
+/// family's exact checksum instead. None exist today: the one OS difference
+/// (Apple libm's `acosf(-1.0)` inside zeno's round caps) is gone because
+/// zeno runs on the pure-Rust `libm` crate, so all three OSes share each
+/// checksum. CI uploads the off-macOS frame (`golden-actual-*`) on drift.
 fn golden_path(name: &str) -> PathBuf {
     let primary = golden_dir().join(name);
     if cfg!(target_os = "macos") {
