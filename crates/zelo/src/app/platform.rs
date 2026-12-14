@@ -199,9 +199,7 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn wants_animation(&self) -> bool {
-        self.needs_redraw
-            || self.motion.is_active()
-            || !self.arena().iter().all(|(_, node)| node.dirty.is_empty())
+        self.wants_paint_frame()
     }
 
     fn next_timer_deadline(&self) -> Option<Instant> {

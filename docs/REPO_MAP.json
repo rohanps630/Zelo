@@ -126,7 +126,7 @@
   },
   "zelo-web": {
    "path": "crates/zelo-web",
-   "role": "Opt-in WebAssembly canvas backend: Canvas2D dirty-rect presenter over CpuRenderer, bundled OFL font, DOM input bridge, rAF-gated loop",
+   "role": "Opt-in WebAssembly canvas backend: Canvas2D dirty-rect presenter over CpuRenderer, bundled OFL font, DOM input bridge, rAF/timeout-gated loop (rAF only for paint frames, one timeout for timer-only wakes)",
    "allowed_internal": [
     "zelo",
     "zelo-core",

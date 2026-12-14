@@ -324,6 +324,21 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         handled
     }
 
+    /// True when a paint frame is needed with timers excluded: a redraw
+    /// is pending, an animation is active, or nodes are dirty.
+    ///
+    /// Frontends that drive frames with `requestAnimationFrame` (the web
+    /// backend) schedule rAF from this alone and arm a single timeout
+    /// for [`Runtime::next_timer_in`] when only timers are pending, so a
+    /// long timer never spins rAF at display rate. Native unchanged:
+    /// `wants_animation` is exactly this check.
+    #[must_use]
+    pub fn wants_paint_frame(&self) -> bool {
+        self.needs_redraw
+            || self.motion.is_active()
+            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+    }
+
     /// True while another frame is needed: pending animations, timers, or
     /// dirty nodes. Frontends sleep (or stop `requestAnimationFrame`) on false.
     #[must_use]

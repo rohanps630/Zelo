@@ -11,9 +11,10 @@ use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
 use zelo_core::{Arena, Key, KeyChord, NodeId, Rect, SemanticRole, Size};
 
-use crate::presenter::{CanvasPresenter, js_err, log_error};
+use crate::presenter::CanvasPresenter;
 
 mod focus;
+mod frame_loop;
 pub(crate) use focus::FocusTracker;
 
 /// Hard cap on canvas backing-store dimensions (hostile CSS/DPR guard).
@@ -36,6 +37,16 @@ pub(crate) struct WebState<A: App> {
     pub(super) window: web_sys::Window,
     pub(super) last_tick: Instant,
     pub(super) frame_callback: Option<Rc<Closure<dyn FnMut()>>>,
+    /// Timeout-wake closure (timer-only wakes); see `frame_loop`.
+    pub(super) timeout_callback: Option<Rc<Closure<dyn FnMut()>>>,
+    /// Browser handle of the pending rAF, if any. Guards against
+    /// stacked rAF chains: `schedule` is a no-op while this is `Some`.
+    pub(super) pending_raf: Option<i32>,
+    /// Browser handle of the pending timer timeout, if any. At most
+    /// one is ever armed; re-armed (clear + arm) per frame decision.
+    pub(super) pending_timeout: Option<i32>,
+    /// Set at teardown: cancels pending wakes and makes `frame()` inert.
+    pub(super) wakes_cancelled: bool,
     pub(super) focus: FocusTracker,
     /// Hidden semantic mirror (Phase 4b); `None` when the document
     /// refused it, in which case the canvas label is all AT gets.
@@ -43,9 +54,11 @@ pub(crate) struct WebState<A: App> {
     /// Lazy web-font fetch bookkeeping (P2); see `font_loader.rs`.
     pub(super) font_tracker: crate::font_loader::FallbackTracker,
     /// Self-handle for async font-fetch completions; set by `mount`
-    /// right after the `Rc` is created (weak upgrades would also
-    /// work, but the handle owns the state, so a plain Rc clone in
-    /// the fetch task matches the frame-callback ownership).
+    /// right after the `Rc` is created. The fetch task clones this
+    /// `Rc`, so the field itself forms a self-cycle that only this
+    /// handle's teardown clearing (`cancel_pending_wakes` sets it to
+    /// `None`) breaks — the frame/timeout closures by contrast capture
+    /// a `Weak`, so they never extend the state's life.
     pub(super) self_state: Option<Rc<RefCell<WebState<A>>>>,
     /// Last CSS cursor written to the canvas (Phase 8/G2); `None`
     /// before the first sync. Compared so pointermove never churns
@@ -71,9 +84,7 @@ fn focus_listener<A: App>(
                 .runtime
                 .handle_app_event(AppEvent::FocusChanged(focused));
         }
-        if state.runtime.wants_frame() {
-            state.frame();
-        }
+        state.frame_if_wanted();
     }) as Box<dyn FnMut(Event)>)
 }
 
@@ -197,26 +208,13 @@ pub(super) fn register_mirror_bridge<A: App>(
                 let _ = canvas.focus();
                 let mut state = shared.borrow_mut();
                 activate_mirror(&mut state, raw, click);
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
+                state.frame_if_wanted();
             }) as Box<dyn FnMut(Event)>),
         );
     }
 }
 
 impl<A: App> WebState<A> {
-    fn physical_size(&self) -> (u32, u32) {
-        (
-            self.presenter.canvas().width().clamp(1, MAX_CANVAS_DIM),
-            self.presenter.canvas().height().clamp(1, MAX_CANVAS_DIM),
-        )
-    }
-
-    pub(super) fn wants_more_frames(&self) -> bool {
-        self.runtime.wants_frame()
-    }
-
     /// Applies the runtime's cursor shape to the canvas, writing the
     /// DOM style only when it changed (Phase 8/G2).
     pub(super) fn sync_cursor(&mut self) {
@@ -224,28 +222,6 @@ impl<A: App> WebState<A> {
         if self.last_cursor != Some(css) {
             self.last_cursor = Some(css);
             let _ = self.presenter.canvas().style().set_property("cursor", css);
-        }
-    }
-
-    pub(super) fn frame(&mut self) {
-        let now = Instant::now();
-        let dt = now.duration_since(self.last_tick);
-        self.last_tick = now;
-        if self.runtime.next_timer_in().is_some() {
-            let _ = self.runtime.advance_timers(dt);
-        }
-        let (width, height) = self.physical_size();
-        let dt_secs = dt.as_secs_f32();
-        self.runtime.frame_with_dt(width, height, dt_secs);
-        self.sync_mirror();
-        if let Err(error) = self.present_dirty() {
-            log_error("zelo-web present failed", &error);
-        }
-        // P2: start lazy fallback fetches for any script this frame
-        // shaped to .notdef; completions register + re-frame.
-        self.poll_fallback_fonts();
-        if self.wants_more_frames() {
-            self.schedule();
         }
     }
 
@@ -287,16 +263,6 @@ impl<A: App> WebState<A> {
             self.presenter.present(surface, Some(crop))?;
         }
         Ok(())
-    }
-
-    fn schedule(&mut self) {
-        let Some(callback) = self.frame_callback.clone() else {
-            return;
-        };
-        let function: &js_sys::Function = (*callback).as_ref().unchecked_ref();
-        if let Err(error) = self.window.request_animation_frame(function) {
-            log_error("zelo-web requestAnimationFrame failed", &js_err(error));
-        }
     }
 }
 

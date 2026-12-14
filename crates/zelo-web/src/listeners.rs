@@ -272,9 +272,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
             state.sync_cursor();
             // Hover paints only through a frame; without this the
             // pointermove path stalls until some other event frames.
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     let down = Rc::clone(state);
@@ -309,9 +307,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 button,
                 position: point,
             });
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     let up = Rc::clone(state);
@@ -338,9 +334,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 button,
                 position: point,
             });
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     // A cancelled touch/pen gesture (browser takeover) still ends the
@@ -364,9 +358,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 button: pointer_button(event.button()),
                 position: point,
             });
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     // Leaving the canvas element clears hover/press through the
@@ -381,9 +373,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
             let mut state = left.borrow_mut();
             state.runtime.handle_app_event(AppEvent::PointerLeft);
             state.sync_cursor();
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     let context = Rc::clone(state);
@@ -407,9 +397,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
             if let Some(event) = context_menu_event(state.runtime.arena(), point) {
                 state.runtime.handle_app_event(event);
             }
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
     let wheel = Rc::clone(state);
@@ -427,9 +415,7 @@ pub(crate) fn register_pointer_bridge<A: App>(
                 delta_x: wheel_delta(event.delta_x(), event.delta_mode(), viewport.width),
                 delta_y: wheel_delta(event.delta_y(), event.delta_mode(), viewport.height),
             });
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
 }

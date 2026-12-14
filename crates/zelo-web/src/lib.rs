@@ -59,8 +59,17 @@ impl<A: App> Drop for WebHandle<A> {
             observer.disconnect();
         }
         self._listeners.remove_all();
-        // resize_callback / _state drop with the fields: the closures'
-        // captured state clones release the runtime and frame loop.
+        // Cancel pending wakes and free the wake closures + self-handle
+        // *before* the fields drop: the frame/timeout closures capture
+        // only a `Weak`, so clearing them plus cancelling the browser
+        // handles breaks the only paths that could keep firing (or
+        // keep the state alive) after unmount. A state already being
+        // borrowed (drop racing a callback) is left to its borrower;
+        // the pending handles are then inert no-ops on upgrade failure.
+        if let Ok(mut state) = self._state.try_borrow_mut() {
+            state.cancel_pending_wakes();
+        }
+        // resize_callback / _state drop with the fields.
     }
 }
 

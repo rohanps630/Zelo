@@ -40,9 +40,7 @@ fn media_change<A: App>(
             state
                 .runtime
                 .handle_app_event(AppEvent::ThemeChanged(query.matches()));
-            if state.runtime.wants_frame() {
-                state.frame();
-            }
+            state.frame_if_wanted();
         } else {
             state.runtime.set_reduced_motion(query.matches());
         }
@@ -94,6 +92,10 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         window: window.clone(),
         last_tick: Instant::now(),
         frame_callback: None,
+        timeout_callback: None,
+        pending_raf: None,
+        pending_timeout: None,
+        wakes_cancelled: false,
         focus: FocusTracker::new(),
         access_mirror: None,
         font_tracker: crate::font_loader::FallbackTracker::default(),
@@ -109,12 +111,25 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         state.borrow_mut().access_mirror = Some(mirror);
     }
 
-    // Frame loop callback (kept alive inside the shared state).
-    let frame_state = Rc::clone(&state);
+    // Frame loop callbacks (kept alive inside the shared state). Both
+    // capture a `Weak` — an `Rc` clone here would cycle
+    // state -> closure -> state and leak the runtime after unmount.
+    // A failed upgrade (state already dropped) is a no-op, and each
+    // callback clears its own pending handle before framing.
+    let frame_weak = Rc::downgrade(&state);
     let frame_callback = Closure::wrap(Box::new(move || {
-        frame_state.borrow_mut().frame();
+        if let Some(state) = frame_weak.upgrade() {
+            state.borrow_mut().frame_from_raf();
+        }
     }) as Box<dyn FnMut()>);
     state.borrow_mut().frame_callback = Some(Rc::new(frame_callback));
+    let timeout_weak = Rc::downgrade(&state);
+    let timeout_callback = Closure::wrap(Box::new(move || {
+        if let Some(state) = timeout_weak.upgrade() {
+            state.borrow_mut().frame_from_timeout();
+        }
+    }) as Box<dyn FnMut()>);
+    state.borrow_mut().timeout_callback = Some(Rc::new(timeout_callback));
 
     let mut listeners = MountListeners::new();
     let listener_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
@@ -199,9 +214,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                         state.runtime.handle_app_event(AppEvent::Text(key_name));
                     }
                 }
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
+                state.frame_if_wanted();
             }) as Box<dyn FnMut(Event)>),
         );
         let up = Rc::clone(&state);
@@ -257,9 +270,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                     text: (!data.is_empty()).then(|| data.clone()),
                     cursor: None,
                 });
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
+                state.frame_if_wanted();
             }) as Box<dyn FnMut(Event)>),
         );
         let ended = Rc::clone(&state);
@@ -286,9 +297,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                 if !data.is_empty() {
                     state.runtime.handle_app_event(AppEvent::Text(data));
                 }
-                if state.runtime.wants_frame() {
-                    state.frame();
-                }
+                state.frame_if_wanted();
             }) as Box<dyn FnMut(Event)>),
         );
     }
