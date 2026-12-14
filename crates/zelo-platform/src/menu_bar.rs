@@ -115,7 +115,7 @@ pub(crate) fn build_default_menu(app_name: &str) -> Option<muda::Menu> {
     use muda::accelerator::{Accelerator, Code, Modifiers};
 
     fn accel(code: Code) -> Option<Accelerator> {
-        Accelerator::new(Modifiers::META, code).into()
+        Accelerator::new(Some(Modifiers::META), code).into()
     }
     fn item(id: &str, title: &str, code: Code) -> muda::MenuItem {
         muda::MenuItem::with_id(muda::MenuId::new(id), title, true, accel(code))
@@ -154,7 +154,7 @@ pub(crate) fn build_default_menu(app_name: &str) -> Option<muda::Menu> {
         muda::MenuId::new("edit.redo"),
         "Redo",
         true,
-        Accelerator::new(Modifiers::META | Modifiers::SHIFT, Code::KeyZ).into(),
+        Accelerator::new(Some(Modifiers::META | Modifiers::SHIFT), Code::KeyZ).into(),
     );
     let _ = edit.append(&redo);
     let _ = sep(&edit);

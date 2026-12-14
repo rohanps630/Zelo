@@ -35,7 +35,7 @@ web-sys.workspace = true
 # `zelo-web` provides its own canvas presenter and browser-native clipboard.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit_winit.workspace = true
-muda = "0.20"
+muda = "0.19"
 arboard.workspace = true
 rfd.workspace = true
 softbuffer.workspace = true
