@@ -15,6 +15,8 @@ mod words;
 mod tests;
 #[cfg(test)]
 mod tests_stress;
+#[cfg(test)]
+mod undo_budget_tests;
 
 use std::borrow::Cow;
 
@@ -198,6 +200,7 @@ impl TextEdit {
         self.cursor = self.text.len();
         self.anchor = self.cursor;
         self.undo.clear();
+        self.undo_bytes = 0;
         self.redo.clear();
         self.preedit = None;
         self.preedit_cursor = None;

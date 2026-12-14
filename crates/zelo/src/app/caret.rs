@@ -115,6 +115,25 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
     }
 
+    /// Hides the caret for a window blur (Phase 3): cancels the pending
+    /// blink and, when a visible caret was painted, marks the focused
+    /// node `PAINT` and sets `needs_redraw` so the caret is erased
+    /// instead of staying on screen in the inactive window.
+    pub(super) fn hide_caret_for_blur(&mut self) {
+        let was_visible = self.caret_visible;
+        self.caret_visible = false;
+        self.caret_gen = self.caret_gen.wrapping_add(1);
+        if let Some(id) = self.caret_timer.take() {
+            self.timers.cancel(id);
+        }
+        if was_visible {
+            if let Some(focused) = self.arena.focused() {
+                let _ = self.arena.mark_dirty(focused, zelo_core::DirtyFlags::PAINT);
+            }
+            self.needs_redraw = true;
+        }
+    }
+
     /// Per-frame caret bookkeeping (Phase 1 of the frame transaction):
     /// a focus change onto/off a text input resets or disarms the blink;
     /// a steady text focus keeps exactly one toggle pending.

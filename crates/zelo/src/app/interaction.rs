@@ -260,11 +260,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             if focused {
                 self.reset_caret_blink();
             } else {
-                self.caret_visible = false;
-                self.caret_gen = self.caret_gen.wrapping_add(1);
-                if let Some(id) = self.caret_timer.take() {
-                    self.timers.cancel(id);
-                }
+                self.hide_caret_for_blur();
             }
         }
         let changed = self.sync_interaction(&event);

@@ -86,7 +86,7 @@ impl TimerQueue {
     /// Folds real elapsed wall time into the queue clock.
     fn sync(&mut self) {
         let elapsed = self.wall_anchor.elapsed();
-        self.now += elapsed;
+        self.now = self.now.saturating_add(elapsed);
         self.wall_anchor = Instant::now();
     }
 
@@ -107,7 +107,7 @@ impl TimerQueue {
         self.next_seq = self.next_seq.wrapping_add(1);
         self.timers.push(Timer {
             id,
-            deadline: self.now + delay,
+            deadline: self.now.saturating_add(delay),
             seq,
             message,
         });
@@ -163,7 +163,7 @@ impl TimerQueue {
 
     /// Advances the clock by `dt` and returns the messages that became due.
     pub(super) fn tick(&mut self, dt: Duration) -> Vec<WorkerMessage> {
-        self.now += dt;
+        self.now = self.now.saturating_add(dt);
         self.wall_anchor = Instant::now();
         self.take_due()
     }

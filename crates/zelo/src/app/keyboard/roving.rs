@@ -286,7 +286,7 @@ impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
         {
             let members = group_members(&self.arena, parent, role);
             if members.len() <= 1 {
-                return Some(false);
+                return None;
             }
             let needle = c.to_lowercase().next().unwrap_or(c);
             let start = members.iter().position(|id| *id == focused).unwrap_or(0);
@@ -306,7 +306,7 @@ impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
                     return Some(self.focus_to(Some(focused), candidate));
                 }
             }
-            return Some(false);
+            return None;
         }
         let step = step?;
         // Key sets per role (T28, minimal WAI-ARIA patterns).
