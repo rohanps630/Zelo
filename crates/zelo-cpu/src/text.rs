@@ -26,6 +26,8 @@ mod tests_faces;
 #[cfg(test)]
 mod tests_fallback;
 #[cfg(test)]
+mod tests_han_fallback;
+#[cfg(test)]
 mod tests_italic;
 #[cfg(test)]
 mod tests_scripts;

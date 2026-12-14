@@ -23,7 +23,7 @@ const LATIN: &str = "Hello world 123 Zelo";
 const GREEK: &str = "\u{0393}\u{03b5}\u{03b9}\u{03b1} \u{03c3}\u{03bf}\u{03c5}";
 #[cfg(feature = "bundled-font")]
 const CYRILLIC: &str = "\u{041f}\u{0440}\u{0438}\u{0432}\u{0435}\u{0442} \u{043c}\u{0438}\u{0440}";
-const CHINESE: &str = "\u{4f60}\u{597d}\u{4e16}\u{754c}\u{8fd9}\u{662f}\u{6d4b}\u{8bd5}";
+pub(super) const CHINESE: &str = "\u{4f60}\u{597d}\u{4e16}\u{754c}\u{8fd9}\u{662f}\u{6d4b}\u{8bd5}";
 const JAPANESE: &str = "\u{3053}\u{3093}\u{306b}\u{3061}\u{306f}\u{4e16}\u{754c}";
 const KOREAN: &str = "\u{c548}\u{b155}\u{d558}\u{c138}\u{acc4}";
 const ARABIC: &str = "\u{0645}\u{0631}\u{062d}\u{0628}\u{0627}";
@@ -50,7 +50,7 @@ fn bundled_only_engine() -> TextEngine {
 }
 
 /// (glyph count, .notdef count, font blob lengths) for one run.
-fn run_stats(engine: &mut TextEngine, text: &str) -> (usize, usize, Vec<usize>) {
+pub(super) fn run_stats(engine: &mut TextEngine, text: &str) -> (usize, usize, Vec<usize>) {
     let layout = engine.build_layout(
         text,
         24.0,

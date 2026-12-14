@@ -189,6 +189,50 @@ impl FallbackScript {
     }
 }
 
+/// Common CJK UI families appended (when installed) behind the system
+/// Han pick, covering Simplified, Traditional and Japanese.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const HAN_FALLBACK_FAMILIES: &[&str] = &[
+    "Microsoft YaHei",
+    "Microsoft YaHei UI",
+    "SimSun",
+    "Microsoft JhengHei",
+    "Yu Gothic",
+    "Meiryo",
+    "PingFang SC",
+    "Hiragino Sans GB",
+    "Noto Sans CJK SC",
+    "Noto Sans SC",
+    "Source Han Sans SC",
+    "WenQuanYi Micro Hei",
+    "Droid Sans Fallback",
+];
+
+/// Widens the Han (no locale) fallback list. Fontique stores ONE
+/// system-picked family per (script, locale) key; on Windows that is
+/// a locale-dependent face (often Japanese or Traditional) lacking
+/// Simplified-only characters, which then shape as `.notdef`. The
+/// system pick stays first (hosts where it already covers everything
+/// are unchanged); installed common CJK UI families follow, in
+/// order. Parley tries the list per cluster and keeps the first
+/// family whose charmap maps it, so the extras only matter for
+/// characters the system pick lacks.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn widen_han_fallbacks(collection: &mut Collection) {
+    let key =
+        parley::fontique::FallbackKey::new(parley::fontique::Script::from_bytes(*b"Hani"), None);
+    let mut ids: Vec<_> = collection.fallback_families(key).collect();
+    let system_len = ids.len();
+    for name in HAN_FALLBACK_FAMILIES {
+        if let Some(id) = collection.family_id(name)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    collection.append_fallbacks(key, ids.drain(system_len..));
+}
+
 /// Process-wide template for the (expensive) host system-font scan.
 /// Fontique clones are independent collections that share nothing,
 /// so engines clone this pristine template instead of re-scanning
@@ -200,10 +244,12 @@ impl FallbackScript {
 fn system_collection_template() -> Collection {
     static TEMPLATE: OnceLock<Mutex<Collection>> = OnceLock::new();
     let cell = TEMPLATE.get_or_init(|| {
-        Mutex::new(Collection::new(parley::fontique::CollectionOptions {
+        let mut collection = Collection::new(parley::fontique::CollectionOptions {
             shared: false,
             system_fonts: true,
-        }))
+        });
+        widen_han_fallbacks(&mut collection);
+        Mutex::new(collection)
     });
     match cell.lock() {
         Ok(guard) => guard.clone(),
