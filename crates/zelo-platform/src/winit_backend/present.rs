@@ -56,25 +56,28 @@ impl<A: PlatformApp> WinitRunner<A> {
 
     /// Routes queued native menu clicks into typed app actions.
     /// Default-menu window commands act on the window/loop here
-    /// (Phase 7/J3): Quit exits the loop, Close goes through the app's
-    /// veto-able `CloseRequested`, Minimize/Zoom hit the winit window.
-    /// Everything else (custom specs, the default Edit items) routes to
-    /// the app; the runtime replays Edit items as text-edit chords.
+    /// (Phase 7/J3): Quit and Close both go through the app's
+    /// veto-able `CloseRequested` and exit only when it allows,
+    /// Minimize/Zoom hit the winit window. Everything else (custom
+    /// specs, the default Edit items) routes to the app; the runtime
+    /// replays Edit items as text-edit chords.
     pub(super) fn drain_menu_actions(&mut self, event_loop: &ActiveEventLoop) {
         let actions = crate::menu_bar::drain_menu_events(self.menu_spec.as_ref());
         let mut redraw = false;
         for action in actions {
-            match action.name() {
-                "window.quit" => {
+            // Quit (Cmd+Q) honours the same CloseRequested veto as
+            // Close: an app with unsaved changes can refuse both.
+            let exit = super::menu_action::menu_requests_exit(action.name(), || {
+                self.app.on_event(PlatformEvent::CloseRequested)
+            });
+            if let Some(exit) = exit {
+                if exit {
                     event_loop.exit();
                     return;
                 }
-                "window.close" => {
-                    if self.app.on_event(PlatformEvent::CloseRequested) {
-                        event_loop.exit();
-                        return;
-                    }
-                }
+                continue;
+            }
+            match action.name() {
                 "window.minimize" => {
                     if let Some(active) = self.active.as_ref() {
                         active.window.set_minimized(true);

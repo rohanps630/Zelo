@@ -12,6 +12,7 @@ use winit::window::{Window, WindowId};
 use zelo_core::{Point, Rect, Size};
 
 mod geometry;
+mod menu_action;
 mod present;
 mod settings;
 
