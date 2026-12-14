@@ -247,13 +247,15 @@ pub fn next_focusable(arena: &Arena, root: NodeId, current: Option<NodeId>) -> O
 
 /// Moves keyboard focus to `target`, clearing every other focused node.
 ///
-/// Only a visible, focusable, enabled control can take focus; asking for any
-/// other node clears focus instead of leaving a ring on an inert element.
+/// Only a visible, focusable, enabled control can take focus, and every
+/// ancestor must be visible and enabled too; asking for any other node
+/// clears focus instead of leaving a ring on an inert element.
 pub fn set_focus(arena: &mut Arena, target: Option<NodeId>) -> Result<(), PhaseError> {
+    let eligible = target.is_some_and(|id| crate::focus_gate::can_hold_focus(arena, id));
     let ids: Vec<NodeId> = arena.iter().map(|(id, _)| id).collect();
     for id in ids {
         if let Some(node) = arena.get_mut(id)? {
-            node.focused = Some(id) == target && node.visible && node.focusable && !node.disabled;
+            node.focused = eligible && Some(id) == target;
         }
     }
     Ok(())

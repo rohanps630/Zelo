@@ -66,7 +66,8 @@ pub(super) fn activation_target(arena: &Arena, chord: KeyChord) -> Option<NodeId
     }
     let focused = arena.focused()?;
     let node = arena.get(focused)?;
-    (node.visible && !node.disabled && node.role != SemanticRole::TextInput).then_some(focused)
+    (zelo_core::is_effectively_visible(arena, focused) && node.role != SemanticRole::TextInput)
+        .then_some(focused)
 }
 
 /// Node + relative step `chord` requests, when it is an arrow/page/home/end
@@ -88,8 +89,7 @@ pub(super) fn step_target(arena: &Arena, chord: KeyChord) -> Option<(NodeId, i32
     };
     let focused = arena.focused()?;
     let node = arena.get(focused)?;
-    let operable = node.visible
-        && !node.disabled
+    let operable = zelo_core::is_effectively_visible(arena, focused)
         && matches!(node.role, SemanticRole::Slider | SemanticRole::Tab);
     operable.then_some((focused, direction))
 }
@@ -196,16 +196,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Steps a range control for AccessKit Increment/Decrement (T24b):
     /// the same `AppEvent::Step` the keyboard produces.
     pub(crate) fn step_access_node(&mut self, node: NodeId, direction: i32) -> bool {
-        let Some((key, label, operable)) = self.arena.get(node).map(|target| {
-            (
-                target.key,
-                target.label.clone(),
-                target.visible && !target.disabled,
-            )
-        }) else {
+        let Some((key, label)) = self
+            .arena
+            .get(node)
+            .map(|target| (target.key, target.label.clone()))
+        else {
             return false;
         };
-        if !operable {
+        if !zelo_core::is_effectively_visible(&self.arena, node) {
             return false;
         }
         let update = self.dispatch(AppEvent::Step {
@@ -234,10 +232,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
     /// Moves focus to `node` when assistive technology requests `Action::Focus`.
     pub(crate) fn focus_access_node(&mut self, node: NodeId) -> bool {
-        let Some(target) = self.arena.get(node) else {
-            return false;
-        };
-        if !target.visible || !target.focusable || target.disabled {
+        if !zelo_core::can_hold_focus(&self.arena, node) {
             return false;
         }
         if self.arena.focused() == Some(node) {
@@ -261,7 +256,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let Some(target) = self.arena.get(node) else {
             return false;
         };
-        if target.disabled || !target.visible {
+        if !zelo_core::is_effectively_visible(&self.arena, node) {
             return false;
         }
         let action = target.action;

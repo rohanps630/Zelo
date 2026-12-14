@@ -3,6 +3,7 @@
 pub mod action;
 pub mod arena;
 pub mod dirty;
+pub mod focus_gate;
 pub mod geometry;
 pub mod hit_test;
 pub mod image;
@@ -18,6 +19,7 @@ pub use action::{Action, ActionId, Keymap};
 pub use arena::{
     Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeId, PhaseError, SemanticRole,
 };
+pub use focus_gate::{can_hold_focus, is_effectively_visible};
 pub use geometry::{
     BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, PointerButton, Rect,
     Size,

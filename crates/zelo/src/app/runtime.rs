@@ -1,5 +1,6 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+mod focus_restore;
 mod fonts;
 mod frame;
 
@@ -492,22 +493,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
 
         if let Some(key) = focused_key {
-            // Fast path: the previously focused node usually survives the
-            // rebuild in place — check it before scanning the whole arena.
-            let current = self.arena.focused().filter(|id| {
-                self.arena.get(*id).is_some_and(|node| {
-                    node.visible && node.focusable && !node.disabled && node.key == Some(key)
-                })
-            });
-            let target = current.or_else(|| {
-                self.arena
-                    .iter()
-                    .find(|(_, node)| {
-                        node.visible && node.focusable && !node.disabled && node.key == Some(key)
-                    })
-                    .map(|(id, _)| id)
-            });
-            let focused = zelo_core::set_focus(&mut self.arena, target);
+            let focused = focus_restore::restore_focus(&mut self.arena, key);
             let _ = self.note("set_focus", focused);
         }
         self.interaction.prune(&self.arena);
