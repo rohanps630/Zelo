@@ -71,6 +71,10 @@ fn body_text_ink_matches_the_chrome_twin() {
     let (ink13, solid13) = measure(BODY, 13.0, FontWeight::Regular, BODY_FG);
     let (ink14, solid14) = measure(BODY, 14.0, FontWeight::Regular, BODY_FG);
     assert!(ink13 > 0.0 && ink14 > 0.0, "body text paints ink");
+    #[cfg(not(feature = "bundled-font"))]
+    {
+        let _ = (solid13, solid14);
+    }
     #[cfg(feature = "bundled-font")]
     {
         assert!(
@@ -98,6 +102,10 @@ fn heading_ink_matches_the_chrome_twin() {
     // Zelo with the curve: 732 / 533. Plain linear: ~667.
     let (ink, solid) = measure("Overview", 22.0, FontWeight::Bold, HEAD_FG);
     assert!(ink > 0.0, "heading paints ink");
+    #[cfg(not(feature = "bundled-font"))]
+    {
+        let _ = solid;
+    }
     #[cfg(feature = "bundled-font")]
     {
         assert!(

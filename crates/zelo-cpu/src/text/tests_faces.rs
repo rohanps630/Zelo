@@ -12,6 +12,7 @@ use super::*;
 use crate::CpuRenderer;
 use zelo_paint::{DirtyRegions, PaintArena, Renderer, TextRunSpec};
 
+#[cfg(feature = "bundled-font")]
 const REGULAR_ONLY: &[u8] = include_bytes!("../../assets/Inter-Regular.ttf");
 
 fn layout_runs(

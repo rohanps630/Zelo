@@ -32,6 +32,23 @@ const DEVANAGARI: &str = "\u{0928}\u{092e}\u{0938}\u{094d}\u{0924}\u{0947} \u{09
 const THAI: &str = "\u{0e2a}\u{0e27}\u{0e31}\u{0e2a}\u{0e14}\u{0e35} \u{0e0a}\u{0e32}\u{0e27}\u{0e42}\u{0e25}\u{0e01}";
 const EMOJI: &str = "\u{1f44b} \u{1f600} \u{1f389}";
 
+#[cfg(not(feature = "bundled-font"))]
+const BARE_INTER: &[u8] = include_bytes!("../../assets/Inter-Regular.ttf");
+
+/// `BundledOnly` engine for tests that also register a shipped
+/// per-script subset. Under `bundled-font`, `with_policy` already
+/// registers Inter; bare, `crate::BUNDLED_SANS` does not exist
+/// (feature-gated in `lib.rs`), so register the same Inter bytes
+/// directly — otherwise the ASCII space in samples such as
+/// `DEVANAGARI` has no face and shapes `.notdef`.
+#[allow(unused_mut)]
+fn bundled_only_engine() -> TextEngine {
+    let mut engine = TextEngine::with_policy(FontPolicy::BundledOnly);
+    #[cfg(not(feature = "bundled-font"))]
+    engine.register_font_data(BARE_INTER.to_vec());
+    engine
+}
+
 /// (glyph count, .notdef count, font blob lengths) for one run.
 fn run_stats(engine: &mut TextEngine, text: &str) -> (usize, usize, Vec<usize>) {
     let layout = engine.build_layout(
@@ -218,7 +235,7 @@ fn shipped_web_assets_shape_each_script_for_real() {
     ];
     for (script, text, name) in cases {
         let bytes = shipped_asset(script);
-        let mut engine = TextEngine::with_policy(FontPolicy::BundledOnly);
+        let mut engine = bundled_only_engine();
         assert!(
             engine.register_fallback_font_data(bytes.clone()),
             "{name} asset registers a face"
@@ -243,6 +260,11 @@ fn shipped_web_assets_shape_each_script_for_real() {
         }
         let ink = paint_ink_with(
             |e| {
+                // Bare paint engine is SystemOnly; give it the same
+                // Inter primary (before the fallback append) so the
+                // sample's spaces shape deterministically.
+                #[cfg(not(feature = "bundled-font"))]
+                e.register_font_data(BARE_INTER.to_vec());
                 let _ = e.register_fallback_font_data(bytes.clone());
                 if script == FallbackScript::CjkJa {
                     let _ = e.register_fallback_font_data(shipped_asset(FallbackScript::CjkZh));
@@ -258,7 +280,7 @@ fn shipped_web_assets_shape_each_script_for_real() {
 fn devanagari_clusters_and_cjk_advances() {
     // Devanagari conjuncts: glyphs fewer than codepoints (clusters).
     let bytes = shipped_asset(FallbackScript::Devanagari);
-    let mut engine = TextEngine::with_policy(FontPolicy::BundledOnly);
+    let mut engine = bundled_only_engine();
     assert!(engine.register_fallback_font_data(bytes));
     let (total, notdef, _) = run_stats(&mut engine, DEVANAGARI);
     assert_eq!(notdef, 0, "devanagari real glyphs");
@@ -269,7 +291,7 @@ fn devanagari_clusters_and_cjk_advances() {
     );
     // CJK ideographs advance ~1em each at 24px.
     let zh = shipped_asset(FallbackScript::CjkZh);
-    let mut zh_engine = TextEngine::with_policy(FontPolicy::BundledOnly);
+    let mut zh_engine = bundled_only_engine();
     assert!(zh_engine.register_fallback_font_data(zh));
     let measured = zh_engine.measure_text_styled(CHINESE, 24.0, FontWeight::Regular, None, 1.0);
     let expect = CHINESE.chars().count() as f32 * 24.0;
@@ -300,7 +322,7 @@ fn bundled_only_reports_pending_fallback_scripts() {
     // bundled face (append, not replace).
     #[cfg(feature = "bundled-font")]
     {
-        let mut e2 = TextEngine::with_policy(FontPolicy::BundledOnly);
+        let mut e2 = bundled_only_engine();
         assert!(e2.register_fallback_font_data(shipped_asset(FallbackScript::Arabic)));
         let (_, notdef, fonts) = run_stats(&mut e2, LATIN);
         assert_eq!(notdef, 0, "latin still shapes after fallback append");
