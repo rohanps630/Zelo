@@ -2,7 +2,7 @@
 //! WAI-ARIA-style arrow/typeahead movement for radio groups, tab
 //! strips, menus, lists, trees, and table rows.
 
-use zelo_core::{Arena, Key, KeyChord, NodeId, NodeKey, SemanticRole, set_focus};
+use zelo_core::{Arena, Key, KeyChord, NodeId, NodeKey, SemanticRole, can_hold_focus, set_focus};
 
 use super::Runtime;
 use crate::app::AppEvent;
@@ -59,6 +59,68 @@ fn group_members(arena: &Arena, parent: Option<NodeId>, role: SemanticRole) -> V
                 .is_some_and(|child| child.visible && !child.disabled && child.role == role)
         })
         .collect()
+}
+
+/// First child of a flat (kit-style) tree row: the next visible,
+/// enabled sibling TreeItem after `focused`, when it sits exactly one
+/// `level` deeper. `group_members` already filters hidden/disabled
+/// rows, so a disabled first child is skipped for the next candidate.
+fn flat_first_child(
+    arena: &Arena,
+    focused: NodeId,
+    parent: Option<NodeId>,
+    level: u32,
+) -> Option<NodeId> {
+    let child_level = level.checked_add(1)?;
+    let members = group_members(arena, parent, SemanticRole::TreeItem);
+    let index = members.iter().position(|id| *id == focused)?;
+    let candidate = *members.get(index + 1)?;
+    arena
+        .get(candidate)
+        .filter(|node| node.level == Some(child_level))
+        .map(|_| candidate)
+}
+
+/// Parent of a flat tree row: the nearest previous sibling TreeItem
+/// one `level` shallower than `focused`. The search is structural over
+/// ALL sibling TreeItems (hidden/disabled rows included), so a
+/// disabled parent row stops the search instead of being skipped for
+/// an unrelated row further back; the parent is returned only when it
+/// can hold focus. Rows deeper than the parent level (siblings, their
+/// subtrees) are skipped; a row shallower than the parent level means
+/// no parent row exists.
+fn flat_parent(
+    arena: &Arena,
+    focused: NodeId,
+    parent: Option<NodeId>,
+    level: u32,
+) -> Option<NodeId> {
+    let parent_level = level.checked_sub(1)?;
+    let parent = parent?;
+    let members: Vec<NodeId> = arena
+        .get(parent)?
+        .children
+        .iter()
+        .copied()
+        .filter(|id| {
+            arena
+                .get(*id)
+                .is_some_and(|child| child.role == SemanticRole::TreeItem)
+        })
+        .collect();
+    let index = members.iter().position(|id| *id == focused)?;
+    for candidate in members[..index].iter().rev() {
+        let Some(candidate_level) = arena.get(*candidate).and_then(|node| node.level) else {
+            continue;
+        };
+        if candidate_level == parent_level {
+            return can_hold_focus(arena, *candidate).then_some(*candidate);
+        }
+        if candidate_level < parent_level {
+            break;
+        }
+    }
+    None
 }
 
 /// Tab stops inside `scope` in document order, with roving groups
@@ -331,19 +393,29 @@ impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
     }
 
     /// Tree Left/Right: expand/collapse via Activate, else move to the
-    /// parent item / first child item.
+    /// parent item / first child item. Flat kit rows (siblings carrying
+    /// `level`) resolve through their sibling rows; the nested shape
+    /// (TreeItem children) remains as the fallback.
     fn tree_side_key(&mut self, focused: NodeId, right: bool) -> bool {
-        let (expanded, parent) = {
+        let (expanded, parent, level) = {
             let Some(node) = self.arena.get(focused) else {
                 return false;
             };
-            (node.expanded, node.parent)
+            (node.expanded, node.parent, node.level)
         };
         if right {
             if expanded == Some(false) {
                 return self.activate_node(focused);
             }
-            // Move to the first visible child tree item, if any.
+            // Flat rows: an expanded row's first child is the next
+            // sibling row one level deeper.
+            if expanded == Some(true)
+                && let Some(level) = level
+                && let Some(child) = flat_first_child(&self.arena, focused, parent, level)
+            {
+                return self.focus_to(Some(focused), child);
+            }
+            // Nested fallback: move to the first visible child item.
             let first_child = self.arena.get(focused).and_then(|node| {
                 node.children.iter().copied().find(|child| {
                     self.arena.get(*child).is_some_and(|n| {
@@ -356,7 +428,14 @@ impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
         if expanded == Some(true) {
             return self.activate_node(focused);
         }
-        // Collapsed: move focus to the parent tree item.
+        // Flat rows: a row below the top level moves to its parent row,
+        // the nearest previous sibling one level shallower.
+        if let Some(level) = level
+            && let Some(parent_item) = flat_parent(&self.arena, focused, parent, level)
+        {
+            return self.focus_to(Some(focused), parent_item);
+        }
+        // Nested fallback: move focus to the parent tree item.
         let mut cursor = parent;
         let mut steps = 0usize;
         while let Some(id) = cursor {
