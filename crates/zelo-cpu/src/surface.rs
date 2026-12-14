@@ -247,7 +247,7 @@ impl SurfaceBuffer {
             u32::from(src.r) * scale,
             u32::from(src.g) * scale,
             u32::from(src.b) * scale,
-            u32::from(src.a) * scale,
+            255 * scale,
         );
         for chunk in slice.as_chunks_mut::<4>().0 {
             chunk[0] = ((r + u32::from(chunk[0]) * inverse) / 255) as u8;
