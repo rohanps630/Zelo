@@ -1,8 +1,10 @@
-//! Removed subtrees release their uploaded path ids for the runtime to
-//! free (T37c): `remove_subtree` collects `Node::path` ids and
-//! `take_detached_paths` drains them exactly once.
+//! Paths are app-owned and are not released by subtree removal
+//! (PL-0003 phase 2): `remove_subtree` drops the nodes carrying
+//! `Node::path` ids, but the uploaded paths stay in the app's store so
+//! re-showing the same `PathId` later still paints. Apps release a path
+//! explicitly (see `Cx::remove_path` in `zelo`).
 
-use zelo_core::{Arena, Color, Node, PathData, PathId, PathSegment, PathStyle, Point};
+use zelo_core::{Arena, Color, Node, PathData, PathSegment, PathStyle, Point};
 
 fn triangle() -> PathData {
     PathData {
@@ -17,7 +19,8 @@ fn triangle() -> PathData {
 }
 
 #[test]
-fn removing_a_subtree_releases_its_path_ids_once() -> Result<(), zelo_core::PhaseError> {
+fn removing_a_subtree_with_paths_removes_the_nodes_but_not_the_paths()
+-> Result<(), zelo_core::PhaseError> {
     let mut store = zelo_core::PathStore::new();
     let first = store.insert(triangle());
     let second = store.insert(triangle());
@@ -38,20 +41,17 @@ fn removing_a_subtree_releases_its_path_ids_once() -> Result<(), zelo_core::Phas
     })?;
     arena.append_child(root, child)?;
     arena.append_child(child, grandchild)?;
+    assert_eq!(arena.len(), 3);
 
-    arena.remove_subtree(child)?;
-    let released = arena.take_detached_paths();
-    assert_eq!(released, vec![first, second]);
-    assert!(
-        arena.take_detached_paths().is_empty(),
-        "drain is exactly-once"
-    );
+    let removed = arena.remove_subtree(child)?;
+    assert_eq!(removed, 2, "child and grandchild nodes are removed");
+    assert_eq!(arena.len(), 1, "only the root remains");
+    assert!(arena.get(child).is_none());
+    assert!(arena.get(grandchild).is_none());
 
-    // Removing a pathless subtree releases nothing.
-    let plain = arena.insert(Node::default())?;
-    arena.append_child(root, plain)?;
-    arena.remove_subtree(plain)?;
-    assert!(arena.take_detached_paths().is_empty());
-    let _ = PathId::from_raw(0);
+    // App-owned paths survive the unmount untouched.
+    assert!(store.get(first).is_some(), "first path survives removal");
+    assert!(store.get(second).is_some(), "second path survives removal");
+    assert_eq!(store.len(), 2);
     Ok(())
 }

@@ -27,9 +27,10 @@ impl Arena {
         while let Some(id) = stack.pop() {
             if let Some(node) = self.nodes.remove(id) {
                 removed += 1;
-                if let Some(path) = node.path {
-                    self.detached_paths.push(path);
-                }
+                // `node.path` is app-owned (PL-0003): unmounting the node
+                // must not release the uploaded path, so a re-shown element
+                // drawing the same `PathId` still paints. Apps release
+                // paths explicitly through `Cx::remove_path`.
                 stack.extend(node.children);
             }
         }

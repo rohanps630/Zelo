@@ -236,9 +236,6 @@ pub struct Arena {
     nodes: SlotMap<NodeId, Node>,
     dirty_queue: Vec<NodeId>,
     detached_dirty: Vec<Rect>,
-    /// Path ids of removed subtrees, drained by the runtime each frame
-    /// so renderers free the uploaded path + masks (T37c).
-    detached_paths: Vec<crate::path::PathId>,
     phase: FramePhase,
     structure_epoch: u64,
     layout_epoch: u64,
@@ -257,7 +254,6 @@ impl Arena {
             nodes: SlotMap::with_key(),
             dirty_queue: Vec::new(),
             detached_dirty: Vec::new(),
-            detached_paths: Vec::new(),
             phase: FramePhase::InputMutation,
             structure_epoch: 0,
             layout_epoch: 0,

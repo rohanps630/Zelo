@@ -144,11 +144,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 for rect in self.arena.take_detached_dirty() {
                     self.last_dirty.push(rect);
                 }
-                // Free uploaded paths of removed subtrees (T37c) so the
-                // path store and mask cache cannot leak dead entries.
-                for path_id in self.arena.take_detached_paths() {
-                    self.renderer.remove_path(path_id);
-                }
                 self.last_dirty.coalesce();
             }
             if !self.surface_valid || !self.last_dirty.is_empty() {

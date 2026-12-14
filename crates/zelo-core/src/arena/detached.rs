@@ -11,12 +11,6 @@ impl Arena {
         std::mem::take(&mut self.detached_dirty)
     }
 
-    /// Drains path ids released by subtree removals since the last drain
-    /// (T37c); the runtime forwards them to the renderer's path store.
-    pub fn take_detached_paths(&mut self) -> Vec<crate::path::PathId> {
-        std::mem::take(&mut self.detached_paths)
-    }
-
     /// Records the painted rects of the subtree at `root` (bounds union
     /// previous bounds, shadow reach, ancestor-clipped) before removal.
     pub fn record_detached_dirty(&mut self, root: NodeId) {

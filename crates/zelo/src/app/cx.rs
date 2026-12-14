@@ -246,6 +246,18 @@ impl Cx<'_> {
         self.paths.insert(data)
     }
 
+    /// Removes a vector path from the renderer's path store, returning
+    /// `true` when the id was live.
+    ///
+    /// The app owns the id: call this when it no longer needs the path.
+    /// Unmounting a node that draws the path never removes it, so a
+    /// hidden-and-reshown element keeps painting. Cached masks of removed
+    /// paths are evicted by the renderer's bounded mask cache, and ids
+    /// are never reused.
+    pub fn remove_path(&mut self, id: PathId) -> bool {
+        self.paths.remove(id).is_some()
+    }
+
     /// Opens the native "open file" dialog and returns the chosen path.
     ///
     /// **Blocking**: this call runs on the UI thread until the user
