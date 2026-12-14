@@ -77,15 +77,13 @@ fn coverage(distance: f32) -> f32 {
 }
 
 fn clip_coverage(p: vec2<f32>) -> f32 {
-    // T37a: minimum over the two innermost rounded boxes.
-    var cov = 1.0;
-    if u.clip_radius > 0.0 {
-        cov = min(cov, coverage(rounded_distance(p, u.clip_rect, u.clip_radius)));
-    }
-    if u.clip_radius2 > 0.0 {
-        cov = min(cov, coverage(rounded_distance(p, u.clip_rect2, u.clip_radius2)));
-    }
-    return cov;
+    // T37a: minimum over the two innermost rounded boxes. A radius of 0 is a
+    // plain box, not "no clip": the default full-surface box has coverage 1
+    // at every pixel centre (0.5 px inside each edge), so applying both
+    // boxes unconditionally keeps the no-clip case a no-op.
+    let cov1 = coverage(rounded_distance(p, u.clip_rect, u.clip_radius));
+    let cov2 = coverage(rounded_distance(p, u.clip_rect2, u.clip_radius2));
+    return min(cov1, cov2);
 }
 
 fn sample_stops(t: f32) -> vec4<f32> {

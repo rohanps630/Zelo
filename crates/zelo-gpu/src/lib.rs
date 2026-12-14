@@ -36,6 +36,8 @@ mod shared_gpu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_clip;
+#[cfg(test)]
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_multiframe;

@@ -178,18 +178,19 @@ impl GpuRenderer {
                         rect.height,
                     );
                     let full = Rect::new(0.0, 0.0, width as f32 / scale, height as f32 / scale);
-                    let (top_rect, top_radius, top_parent, top_parent_radius) =
+                    let (top_rect, top_radius, _top_parent, _top_parent_radius) =
                         *self.clip_stack.last().unwrap_or(&(full, 0.0, full, 0.0));
                     // T37a: previous rounded box becomes the parent box.
                     let intersected = if radius > 0.0 {
                         (top_rect.intersect(translated), radius, top_rect, top_radius)
                     } else {
-                        (
-                            top_rect.intersect(translated),
-                            top_radius,
-                            top_parent,
-                            top_parent_radius,
-                        )
+                        // Square clip: it becomes the innermost box with
+                        // radius 0 and the previous innermost box (possibly
+                        // rounded) becomes the parent, so shader coverage is
+                        // the intersection of the two. Keeping the previous
+                        // radius on the intersected rect would round the
+                        // square's corners by the ancestor's radius.
+                        (top_rect.intersect(translated), 0.0, top_rect, top_radius)
                     };
                     self.clip_stack.push(intersected);
                 }
