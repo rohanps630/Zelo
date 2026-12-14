@@ -26,12 +26,6 @@ impl<A: PlatformApp> WinitRunner<A> {
             active.window.set_visible(true);
             active.shown = true;
         }
-
-        // The frame is on screen; a live drag no longer needs the resize fast path.
-        if active.live_resize {
-            active.live_resize = false;
-            let _ = self.app.on_event(PlatformEvent::LiveResizeChanged(false));
-        }
     }
 
     /// Builds and attaches the native menu (Phase 7/J3): a custom spec
@@ -112,10 +106,6 @@ impl PlatformWindow for ActiveWindow {
 
     fn scale_factor(&self) -> f32 {
         self.window.scale_factor() as f32
-    }
-
-    fn in_live_resize(&self) -> bool {
-        self.live_resize
     }
 
     fn request_redraw(&mut self) {

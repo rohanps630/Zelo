@@ -35,7 +35,6 @@ pub(crate) struct ActiveWindow {
     clipboard: Clipboard,
     cursor: Point,
     modifiers: zelo_core::Modifiers,
-    live_resize: bool,
     last_ime_area: Option<Rect>,
     /// An IME composition is in progress (key text is suppressed, T11a/c).
     composing: bool,
@@ -210,7 +209,6 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             clipboard: Clipboard::new(),
             cursor: Point::ZERO,
             modifiers: zelo_core::Modifiers::NONE,
-            live_resize: false,
             last_ime_area: None,
             composing: false,
             touch_tracker: crate::input_map::TouchTracker::default(),
@@ -252,10 +250,6 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                     active.modifiers = map_modifiers(modifiers.state());
                 }
                 WindowEvent::Resized(phys) => {
-                    if !active.live_resize {
-                        active.live_resize = true;
-                        events.push(PlatformEvent::LiveResizeChanged(true));
-                    }
                     active.logical_size = geometry::logical_size(phys.width, phys.height, scale);
                     events.push(geometry::resized_event(phys.width, phys.height, scale));
                 }

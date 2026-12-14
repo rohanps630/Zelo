@@ -176,35 +176,44 @@ pub(super) fn collect_tab_stops(arena: &Arena, scope: NodeId) -> Vec<NodeId> {
     stops
 }
 
+/// Next Tab stop from the currently focused node, wrapping at both
+/// ends of the stops inside the trapping scope. Returns `None` when
+/// there is no scope or no stop. Pure: never moves focus.
+pub(super) fn next_tab_stop(arena: &Arena, reverse: bool) -> Option<NodeId> {
+    let scope = focus_scope(arena)?;
+    let stops = collect_tab_stops(arena, scope);
+    if stops.is_empty() {
+        return None;
+    }
+    let current = arena.focused();
+    let pos = current.and_then(|cur| stops.iter().position(|id| *id == cur));
+    let next = match pos {
+        Some(index) => {
+            if reverse {
+                stops[(index + stops.len() - 1) % stops.len()]
+            } else {
+                stops[(index + 1) % stops.len()]
+            }
+        }
+        None => {
+            if reverse {
+                stops.last().copied().unwrap_or(scope)
+            } else {
+                stops[0]
+            }
+        }
+    };
+    Some(next)
+}
+
 impl<A: crate::app::App, R: RenderBackend> Runtime<A, R> {
     /// Moves focus within `scope` by one roving Tab stop. Returns true
     /// when focus actually moved.
     pub(super) fn traverse_roving(&mut self, reverse: bool) -> bool {
-        let Some(scope) = focus_scope(&self.arena) else {
+        let Some(next) = next_tab_stop(&self.arena, reverse) else {
             return false;
         };
-        let stops = collect_tab_stops(&self.arena, scope);
-        if stops.is_empty() {
-            return false;
-        }
         let current = self.arena.focused();
-        let pos = current.and_then(|cur| stops.iter().position(|id| *id == cur));
-        let next = match pos {
-            Some(index) => {
-                if reverse {
-                    stops[(index + stops.len() - 1) % stops.len()]
-                } else {
-                    stops[(index + 1) % stops.len()]
-                }
-            }
-            None => {
-                if reverse {
-                    *stops.last().unwrap_or(&scope)
-                } else {
-                    stops[0]
-                }
-            }
-        };
         if Some(next) == current {
             // Single-stop scope: focus stays put but Tab is still handled
             // (legacy focus_next wrapped onto the same node).

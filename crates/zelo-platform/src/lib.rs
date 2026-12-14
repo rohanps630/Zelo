@@ -140,7 +140,6 @@ pub enum PlatformEvent {
         size: Size,
         scale_factor: f32,
     },
-    LiveResizeChanged(bool),
     PointerMoved(Point),
     PointerDown {
         button: PointerButton,
@@ -270,7 +269,6 @@ pub trait PlatformApp {
 pub trait PlatformWindow {
     fn logical_size(&self) -> Size;
     fn scale_factor(&self) -> f32;
-    fn in_live_resize(&self) -> bool;
     fn request_redraw(&mut self);
     fn set_title(&mut self, title: &str);
     fn set_cursor(&mut self, icon: CursorIcon);

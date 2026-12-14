@@ -25,7 +25,6 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 let _ = self.apply(update);
                 true
             }
-            PlatformEvent::LiveResizeChanged(_) => false,
             PlatformEvent::PointerMoved(position) => {
                 self.update_cursor(position);
                 let update = self.dispatch(AppEvent::PointerMoved(position));

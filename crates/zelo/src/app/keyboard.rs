@@ -18,43 +18,6 @@ use roving::focus_scope;
 use super::{App, AppEvent, Runtime};
 use zelo_cpu::RenderBackend;
 
-/// Moves focus by one Tab stop inside the trapping scope.
-///
-/// Returns `true` when focus actually moved, so the runtime rebuilds and
-/// repaints exactly when a focus ring has to move.
-#[cfg(test)]
-pub(super) fn traverse(arena: &mut Arena, reverse: bool) -> bool {
-    let Some(scope) = focus_scope(arena) else {
-        return false;
-    };
-    let stops = roving::collect_tab_stops(arena, scope);
-    if stops.is_empty() {
-        return false;
-    }
-    let current = arena.focused();
-    let pos = current.and_then(|cur| stops.iter().position(|id| *id == cur));
-    let next = match pos {
-        Some(index) => {
-            if reverse {
-                stops[(index + stops.len() - 1) % stops.len()]
-            } else {
-                stops[(index + 1) % stops.len()]
-            }
-        }
-        None => {
-            if reverse {
-                *stops.last().unwrap_or(&scope)
-            } else {
-                stops[0]
-            }
-        }
-    };
-    if Some(next) == current {
-        return matches!(zelo_core::set_focus(arena, Some(next)), Ok(()));
-    }
-    matches!(zelo_core::set_focus(arena, Some(next)), Ok(()))
-}
-
 /// Node that `chord` activates, when it is an activation key.
 ///
 /// Enter and Space activate the focused control; a text field keeps them for
@@ -398,13 +361,29 @@ mod tests {
         Ok((arena, page, modal))
     }
 
+    /// Moves focus to the stop the runtime's shared picker chooses.
+    ///
+    /// Returns `true` when a stop was picked (a single-stop scope stays
+    /// put, matching `traverse_roving`), so tests exercise the real
+    /// picker rather than a copy of its logic.
+    fn move_to_next_stop(arena: &mut Arena, reverse: bool) -> Result<bool, zelo_core::PhaseError> {
+        let Some(next) = super::roving::next_tab_stop(arena, reverse) else {
+            return Ok(false);
+        };
+        if Some(next) == arena.focused() {
+            return Ok(true);
+        }
+        zelo_core::set_focus(arena, Some(next))?;
+        Ok(true)
+    }
+
     #[test]
     fn tab_traps_focus_inside_an_open_dialog() -> Result<(), zelo_core::PhaseError> {
         let (mut page_only, root, controls) = column()?;
         assert_eq!(focus_scope(&page_only), Some(root));
-        assert!(traverse(&mut page_only, false));
+        assert!(move_to_next_stop(&mut page_only, false)?);
         assert_eq!(page_only.focused(), Some(controls[0]));
-        assert!(traverse(&mut page_only, true));
+        assert!(move_to_next_stop(&mut page_only, true)?);
         assert_eq!(
             page_only.focused(),
             Some(controls[2]),
@@ -419,7 +398,7 @@ mod tests {
             Some(Some("Delete everything?".to_owned()))
         );
         for _ in 0..5 {
-            assert!(traverse(&mut arena, false));
+            assert!(move_to_next_stop(&mut arena, false)?);
             let focused = arena.focused();
             assert!(
                 !focused.is_some_and(|focused| page.contains(&focused)),
