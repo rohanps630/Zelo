@@ -235,18 +235,21 @@ impl GpuRenderer {
                     selection_color,
                     caret_color,
                 } => {
-                    // CPU parity (`text.rs`): every glyph baseline lands on
-                    // `round(origin_y_px + glyph_y)`, so the origin's
-                    // fractional physical row is part of the mask: it is
-                    // baked into the raster and the quad itself sits on a
-                    // whole row (nearest sampling of a fractionally placed
-                    // quad rounds the whole run the wrong way at `.5`).
+                    // CPU parity (`text.rs`): the CPU snaps the run origin
+                    // to `round(origin_y_px)` before adding glyph rows, so
+                    // the mask depends on the origin's fractional row only
+                    // through that rounding: `phase_y` (0 or 1 rows below
+                    // `floor`). Keying on the phase, not the raw fraction,
+                    // lets every scroll offset in the same rounding bucket
+                    // share one mask; the quad sits on the whole row
+                    // `row_px` (nearest sampling of a fractionally placed
+                    // quad would round the run the wrong way at `.5`).
                     let origin_y_px = (origin.y + offset.y) * scale;
                     let row_px = origin_y_px.floor();
-                    let frac_y = origin_y_px - row_px;
+                    let phase_y = origin_y_px.round() - row_px;
                     let key = command_key(1, scale, |hasher| {
                         use std::hash::Hash;
-                        frac_y.to_bits().hash(hasher);
+                        phase_y.to_bits().hash(hasher);
                         text.hash(hasher);
                         font_size.to_bits().hash(hasher);
                         weight.value().to_bits().hash(hasher);
@@ -309,10 +312,10 @@ impl GpuRenderer {
                             .max(1.0);
                             let mask = self.rasterize_fallback(
                                 (mask_w * scale).ceil() as u32,
-                                (mask_h * scale).ceil() as u32 + u32::from(frac_y > 0.0),
+                                (mask_h * scale).ceil() as u32 + u32::from(phase_y > 0.0),
                                 |list| {
                                     let mut spec = zelo_paint::TextRunSpec::new(
-                                        Point::new(0.0, frac_y / scale),
+                                        Point::new(0.0, phase_y / scale),
                                         text,
                                         font_size,
                                         Color::WHITE,

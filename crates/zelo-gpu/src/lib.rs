@@ -47,6 +47,8 @@ mod tests_multiframe;
 #[cfg(test)]
 mod tests_regression;
 #[cfg(test)]
+mod tests_scroll_phase;
+#[cfg(test)]
 mod tests_text_phase;
 
 use encode::{DrawUniforms, rgba};
