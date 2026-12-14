@@ -8,11 +8,13 @@
 //! spawn) and re-reads through `defaults read` only when its mtime moves.
 //! Off macOS the probe is inert and reports the all-false default.
 
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
 use crate::DisplaySettings;
 
 /// How often the runner may stat the preferences file while idle.
+#[cfg(target_os = "macos")]
 const POLL: Duration = Duration::from_millis(500);
 
 #[cfg(target_os = "macos")]
@@ -113,6 +115,7 @@ fn read_now() -> DisplaySettings {
 
 /// Parses `defaults read com.apple.universalaccess` dict output: absent
 /// keys (the macOS default) stay false.
+#[cfg(any(target_os = "macos", test))]
 fn parse_defaults_output(text: &str) -> DisplaySettings {
     let mut settings = DisplaySettings::default();
     for line in text.lines() {

@@ -216,7 +216,7 @@ pub(crate) fn init_platform(menu: &muda::Menu, _window: &std::sync::Arc<winit::w
     // Windows attachment needs `Menu::init_for_hwnd`, an `unsafe` call this
     // workspace denies outright; the menu is built but not attached there
     // until muda grows a safe surface API.
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = (menu, _window);
     }

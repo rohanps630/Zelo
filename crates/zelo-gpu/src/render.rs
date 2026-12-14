@@ -235,8 +235,18 @@ impl GpuRenderer {
                     selection_color,
                     caret_color,
                 } => {
+                    // CPU parity (`text.rs`): every glyph baseline lands on
+                    // `round(origin_y_px + glyph_y)`, so the origin's
+                    // fractional physical row is part of the mask: it is
+                    // baked into the raster and the quad itself sits on a
+                    // whole row (nearest sampling of a fractionally placed
+                    // quad rounds the whole run the wrong way at `.5`).
+                    let origin_y_px = (origin.y + offset.y) * scale;
+                    let row_px = origin_y_px.floor();
+                    let frac_y = origin_y_px - row_px;
                     let key = command_key(1, scale, |hasher| {
                         use std::hash::Hash;
+                        frac_y.to_bits().hash(hasher);
                         text.hash(hasher);
                         font_size.to_bits().hash(hasher);
                         weight.value().to_bits().hash(hasher);
@@ -299,10 +309,10 @@ impl GpuRenderer {
                             .max(1.0);
                             let mask = self.rasterize_fallback(
                                 (mask_w * scale).ceil() as u32,
-                                (mask_h * scale).ceil() as u32,
+                                (mask_h * scale).ceil() as u32 + u32::from(frac_y > 0.0),
                                 |list| {
                                     let mut spec = zelo_paint::TextRunSpec::new(
-                                        Point::ZERO,
+                                        Point::new(0.0, frac_y / scale),
                                         text,
                                         font_size,
                                         Color::WHITE,
@@ -374,7 +384,12 @@ impl GpuRenderer {
                             rect_uniforms.fill = rgba(decoration.color);
                             draws.push(Draw::Shaded(rect_uniforms));
                         }
-                        base.rect = physical(Rect::new(origin.x, origin.y, est_w, est_h));
+                        base.rect = [
+                            (origin.x + offset.x) * scale,
+                            row_px,
+                            est_w * scale,
+                            est_h * scale,
+                        ];
                         base.kind = 3.0;
                         base.fill = rgba(color);
                         draws.push(Draw::Textured {
