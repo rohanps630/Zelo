@@ -15,7 +15,7 @@ use crate::{El, Theme};
 
 /// State-free pill toggle: hover/press/focus paint declaratively (see
 /// [`super::controls::button_auto`]), so transitions never rebuild the view. Matches
-/// [`super::controls::toggle`]'s palette exactly, knob included (B6).
+/// [`super::toggle::toggle`]'s palette exactly, knob included (B6).
 #[must_use]
 pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
     let (bg, fg, border) = if !enabled {
