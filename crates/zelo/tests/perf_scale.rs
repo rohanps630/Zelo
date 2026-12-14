@@ -190,6 +190,7 @@ fn scaling_curve_medians_and_the_10k_rebuild_budget() -> Result<(), Box<dyn std:
     let mut rebuild_10k_ms = 0.0_f64;
     let mut rebuild_5k_ms = 0.0_f64;
     let mut declarative_10k_ms = 0.0_f64;
+    let mut rebuild_20k_ms = 0.0_f64;
     for &count in &COUNTS {
         let declarative_agent = declarative(count);
         let nodes = declarative_agent.arena().len();
@@ -202,27 +203,47 @@ fn scaling_curve_medians_and_the_10k_rebuild_budget() -> Result<(), Box<dyn std:
         if count == 5_000 {
             rebuild_5k_ms = rebuild_ms;
         }
+        if count == 20_000 {
+            rebuild_20k_ms = rebuild_ms;
+        }
         if count == 10_000 {
             rebuild_10k_ms = rebuild_ms;
             declarative_10k_ms = declarative_ms;
         }
     }
     // Phase 6 targets (docs/PERFORMANCE.md): 5k rebuild <= 8 ms and
-    // 10k rebuild <= 16.6 ms (60 fps). The 10k budget equals the target
-    // (this test runs in CI, where unrelated load inflates medians;
-    // measured ~6-7 ms locally): restoring the pre-fix quadratic
-    // `reorder_children` scan measures ~18.5-20 ms and still fails it.
+    // 10k rebuild <= 16.6 ms (60 fps), measured ~2.5 / ~5-7 ms on an
+    // Apple M4. Shared CI runners measure 2-4x slower on the same code
+    // (dcd4a68: 6.1 / 20.5 ms with a linear 20k/10k step of 1.84), so
+    // under `CI` the absolute budgets double. The machine-independent
+    // guard is the growth ratio: linear rebuild work keeps 20k/5k near
+    // 4 (M4 4.3, CI runner 6.2 with cache effects) while the pre-fix
+    // quadratic `reorder_children` scan measures ~11 (the linear parts
+    // dilute it), so `<= 8` fails it on any machine.
+    let machine = if std::env::var_os("CI").is_some() {
+        2.0
+    } else {
+        1.0
+    };
+    let growth = rebuild_20k_ms / rebuild_5k_ms.max(f64::EPSILON);
     assert!(
-        rebuild_5k_ms <= 8.0,
-        "5k rebuild-path hover median took {rebuild_5k_ms:.3} ms (budget 8 ms)"
+        growth <= 8.0,
+        "rebuild cost grew {growth:.2}x from 5k to 20k nodes (linear ~4-6, quadratic ~11; limit 8)"
     );
     assert!(
-        rebuild_10k_ms <= 16.6,
-        "10k rebuild-path hover median took {rebuild_10k_ms:.3} ms (budget 16.6 ms)"
+        rebuild_5k_ms <= 8.0 * machine,
+        "5k rebuild-path hover median took {rebuild_5k_ms:.3} ms (budget {} ms)",
+        8.0 * machine
     );
     assert!(
-        declarative_10k_ms <= 3.0,
-        "10k declarative hover median took {declarative_10k_ms:.3} ms (budget 3 ms)"
+        rebuild_10k_ms <= 16.6 * machine,
+        "10k rebuild-path hover median took {rebuild_10k_ms:.3} ms (budget {} ms)",
+        16.6 * machine
+    );
+    assert!(
+        declarative_10k_ms <= 3.0 * machine,
+        "10k declarative hover median took {declarative_10k_ms:.3} ms (budget {} ms)",
+        3.0 * machine
     );
     Ok(())
 }

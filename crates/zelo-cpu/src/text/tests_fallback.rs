@@ -184,10 +184,15 @@ fn default_policy_shapes_fallback_scripts_with_real_glyphs() {
         assert!(total > 0, "{name} shapes glyphs");
         #[cfg(target_os = "macos")]
         assert_eq!(notdef, 0, "macOS system fallback shapes {name} for real");
+        // Each space shapes as one real glyph from the bundled Latin
+        // face even when the script itself has no face, so "not at all"
+        // means every non-space glyph is `.notdef`.
+        #[cfg(not(target_os = "macos"))]
+        let spaces = text.chars().filter(|c| *c == ' ').count();
         #[cfg(not(target_os = "macos"))]
         assert!(
-            notdef == 0 || notdef == total,
-            "{name} shapes fully or not at all on this host: {notdef}/{total}"
+            notdef == 0 || notdef == total || notdef + spaces == total,
+            "{name} shapes fully or not at all on this host: {notdef}/{total} ({spaces} spaces)"
         );
         if notdef == 0 {
             let ink = paint_ink(|_| {}, text);

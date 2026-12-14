@@ -1,0 +1,10 @@
+# Tests compare checked-in text byte for byte (include_str! of
+# docs/component-manifest.json, golden checksum files), so Windows
+# checkouts must keep LF instead of converting to CRLF.
+* text=auto eol=lf
+*.ttf binary
+*.otf binary
+*.png binary
+*.icns binary
+# Upstream licence text, stored with CRLF as shipped.
+crates/zelo-cpu/assets/IBMPlexMono-OFL.txt -text

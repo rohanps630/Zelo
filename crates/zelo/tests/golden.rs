@@ -87,6 +87,26 @@ fn golden_dir() -> PathBuf {
         .join("golden")
 }
 
+/// The golden file this OS compares against. macOS (where goldens are
+/// regenerated) uses `<name>`. Off macOS a sibling `<stem>.not-macos.txt`,
+/// when present, pins that platform family's exact checksum instead: at
+/// 2.0x the catalog renders one pixel one channel-step apart on Linux and
+/// Windows (identical to each other; an x86_64 build under Rosetta matches
+/// macOS, so it is an OS difference, not float arithmetic). Both stay exact;
+/// CI uploads the off-macOS frame (`golden-actual-*`) when one drifts.
+fn golden_path(name: &str) -> PathBuf {
+    let primary = golden_dir().join(name);
+    if cfg!(target_os = "macos") {
+        return primary;
+    }
+    let alternate = golden_dir().join(name.replace(".txt", ".not-macos.txt"));
+    if alternate.exists() {
+        alternate
+    } else {
+        primary
+    }
+}
+
 /// One line per DPR: `<width>x<height> <checksum>`.
 /// Renders the catalog at `scale_factor`: (golden file name, checksum line, PNG).
 fn render_line(scale_factor: f32) -> Result<(String, String, Vec<u8>), Box<dyn std::error::Error>> {
@@ -111,7 +131,7 @@ fn catalog_pixels_match_the_golden_checksums() -> Result<(), Box<dyn std::error:
     let mut mismatches = Vec::new();
     for scale_factor in [1.0_f32, 1.5, 2.0] {
         let (name, line, png) = render_line(scale_factor)?;
-        let path = golden_dir().join(&name);
+        let path = golden_path(&name);
         if update {
             std::fs::write(&path, format!("{line}\n"))?;
             continue;
