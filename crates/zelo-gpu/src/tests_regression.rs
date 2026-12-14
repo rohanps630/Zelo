@@ -5,9 +5,9 @@
 //! without an adapter, like the parity tests in `tests.rs`.
 
 use super::*;
-use zelo_core::{BoxShadow, Color, Rect};
+use zelo_core::{BoxShadow, Color, Point, Rect};
 use zelo_cpu::{CpuRenderer, RenderBackend as _};
-use zelo_paint::{PaintArena, Renderer as _};
+use zelo_paint::{PaintArena, Renderer as _, TextRunSpec};
 
 fn differing_beyond(gpu: &SurfaceBuffer, cpu: &SurfaceBuffer, tol: u8) -> usize {
     gpu.pixels()
@@ -146,4 +146,54 @@ fn many_shaded_rects_share_one_bind_group() {
         d, 0,
         "64 shaded rects through one bind group diverge from CPU in {d} px"
     );
+}
+
+#[test]
+fn evicted_texture_gets_no_cached_bind_group() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    // One 160x30 mask costs ~19 KiB; a 20 KiB budget keeps only the newest.
+    gpu.resize_surface(200, 260);
+    gpu.textures = super::cache::TextureCache::new(20_000);
+    let mut arena = PaintArena::new();
+    {
+        let mut list = arena.begin_frame(1.0);
+        for (index, label) in ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE", "FFFF"]
+            .iter()
+            .enumerate()
+        {
+            list.push_text_run(
+                TextRunSpec::new(
+                    Point::new(20.0, 10.0 + index as f32 * 40.0),
+                    label,
+                    24.0,
+                    Color::BLACK,
+                )
+                .frame(zelo_core::Size::new(160.0, 30.0)),
+            );
+        }
+        assert_eq!(
+            gpu.render(&list, &DirtyRegions::new(), Color::WHITE),
+            Ok(())
+        );
+    }
+    let Some(device) = gpu.device.as_mut() else {
+        return;
+    };
+    assert!(
+        !device.textured_groups.is_empty(),
+        "the surviving mask should have a cached bind group"
+    );
+    for (id, linear) in device.textured_groups.keys() {
+        let key = if *linear {
+            super::cache::TextureKey::Image(zelo_core::ImageId::from_raw(*id))
+        } else {
+            super::cache::TextureKey::Mask(*id)
+        };
+        assert!(
+            gpu.textures.contains(key),
+            "bind group cached for evicted texture key {key:?}"
+        );
+    }
 }

@@ -205,14 +205,21 @@ impl GpuRenderer {
                             textured_active = true;
                         }
                         // Cached by stable texture identity: steady-state
-                        // frames create no bind groups, and a group can
-                        // never outlive the texture it was built for
-                        // (eviction removes the entry in the same path).
+                        // frames create no bind groups. Invariant: every
+                        // cached key is present in `textures` — eviction
+                        // removes the entry in the same path, and a texture
+                        // already evicted earlier in this frame never gets
+                        // a cached group (its group is bound transiently
+                        // for this one draw and dropped).
                         let key = (*id, *linear);
-                        if !gpu.textured_groups.contains_key(&key) {
-                            if gpu.textured_groups.len() >= MAX_CACHED_TEXTURES {
-                                gpu.textured_groups.clear();
-                            }
+                        let texture_key = if *linear {
+                            crate::cache::TextureKey::Image(ImageId::from_raw(*id))
+                        } else {
+                            crate::cache::TextureKey::Mask(*id)
+                        };
+                        if let Some(group) = gpu.textured_groups.get(&key) {
+                            pass.set_bind_group(0, group, &[dynamic]);
+                        } else {
                             let group =
                                 gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                                     label: Some("zelo-gpu textured draw"),
@@ -244,10 +251,17 @@ impl GpuRenderer {
                                         },
                                     ],
                                 });
-                            gpu.textured_groups.insert(key, group);
-                        }
-                        if let Some(group) = gpu.textured_groups.get(&key) {
-                            pass.set_bind_group(0, group, &[dynamic]);
+                            if self.textures.contains(texture_key) {
+                                if gpu.textured_groups.len() >= MAX_CACHED_TEXTURES {
+                                    gpu.textured_groups.clear();
+                                }
+                                gpu.textured_groups.insert(key, group);
+                                if let Some(group) = gpu.textured_groups.get(&key) {
+                                    pass.set_bind_group(0, group, &[dynamic]);
+                                }
+                            } else {
+                                pass.set_bind_group(0, &group, &[dynamic]);
+                            }
                         }
                     }
                 }

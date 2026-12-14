@@ -82,6 +82,12 @@ impl<V> TextureCache<V> {
         self.order.push_back(key);
     }
 
+    /// Presence check only: no stats change, no recency touch.
+    #[must_use]
+    pub(crate) fn contains(&self, key: TextureKey) -> bool {
+        self.entries.contains_key(&key)
+    }
+
     pub(super) fn get(&mut self, key: TextureKey) -> Option<&V> {
         if self.entries.contains_key(&key) {
             self.hits += 1;
