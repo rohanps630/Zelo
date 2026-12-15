@@ -26,6 +26,7 @@ fn code_table_is_stable_and_unique() {
         (ErrorCode::RenderFailed, "ZELO-011"),
         (ErrorCode::ViewDepthTruncated, "ZELO-012"),
         (ErrorCode::WindowCreateFailed, "ZELO-013"),
+        (ErrorCode::RuntimeNotice, "ZELO-014"),
     ];
     let mut codes: Vec<&str> = table.iter().map(|(_, code)| *code).collect();
     for (variant, code) in table {

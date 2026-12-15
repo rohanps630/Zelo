@@ -42,6 +42,9 @@ pub enum ErrorCode {
     ViewDepthTruncated,
     /// The native window could not be created.
     WindowCreateFailed,
+    /// A runtime condition with no more specific code (queue pressure, a
+    /// dropped message, a swallowed pipeline detail).
+    RuntimeNotice,
 }
 
 impl ErrorCode {
@@ -62,6 +65,7 @@ impl ErrorCode {
             Self::RenderFailed => "ZELO-011",
             Self::ViewDepthTruncated => "ZELO-012",
             Self::WindowCreateFailed => "ZELO-013",
+            Self::RuntimeNotice => "ZELO-014",
         }
     }
 
@@ -124,6 +128,10 @@ impl ErrorCode {
             Self::WindowCreateFailed => {
                 "the native window could not be created; check the display \
                  server / desktop session (see docs/PLATFORMS.md)"
+            }
+            Self::RuntimeNotice => {
+                "a runtime condition was reported; read the diagnostic \
+                 message — it names the queue or pipeline that dropped work"
             }
         }
     }

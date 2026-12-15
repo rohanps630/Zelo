@@ -13,6 +13,8 @@ mod timers;
 mod wakeup;
 
 #[cfg(test)]
+mod diagnostics_tests;
+#[cfg(test)]
 mod tests;
 
 pub use cx::Cx;
@@ -204,6 +206,17 @@ pub trait App: Sized + 'static {
     fn on_message(&mut self, message: WorkerMessage, cx: &mut Cx<'_>) -> Update {
         let _ = (message, cx);
         Update::None
+    }
+
+    /// Receives every new framework diagnostic, once, after the frame that
+    /// produced it.
+    ///
+    /// The runtime never calls this during `view` or paint, so logging,
+    /// counting, or surfacing a toast here cannot disturb the frame. The
+    /// default does nothing; a shipped app can `eprintln!` it, and the
+    /// harness's `verify_app` reads the same list directly.
+    fn on_diagnostic(&mut self, diagnostic: &zelo_core::Diagnostic, cx: &mut Cx<'_>) {
+        let _ = (diagnostic, cx);
     }
 
     /// Advances app-owned animation by `dt_secs` before layout runs.

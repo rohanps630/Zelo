@@ -20,18 +20,21 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             RESUME_DT
         };
         self.virtual_elapsed += std::time::Duration::from_secs_f32(dt);
-        self.last_error = None;
+        self.clear_diagnostics();
         // Sticky reports for persistent conditions, re-asserted per frame
-        // (the constructor rebuild precedes this reset).
+        // (the constructor rebuild precedes this reset). The order matches
+        // the historical `last_error` precedence: the first condition that
+        // holds is the one `last_error()` reports.
         if self.truncated_view {
-            self.last_error = Some(
+            self.note_diagnostic(
                 "view depth exceeds MAX_EL_DEPTH (512); deepest content was truncated".to_owned(),
             );
         } else if self.impure_view {
-            self.last_error =
-                Some("App::view mutated the arena through Cx; view must be pure".to_owned());
+            self.note_diagnostic(
+                "App::view mutated the arena through Cx; view must be pure".to_owned(),
+            );
         } else if let Some(example) = self.duplicate_example {
-            self.last_error = Some(format!(
+            self.note_diagnostic(format!(
                 "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
             ));
         }
@@ -83,8 +86,15 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 // stale bounds (T25a).
                 match self.layout.take_layout_error() {
                     Some(error) => {
+                        let message = format!("layout: {error}");
                         if self.last_error.is_none() {
-                            self.last_error = Some(format!("layout: {error}"));
+                            self.note_diagnostic(message);
+                        } else {
+                            // A sticky report already owns `last_error`; the
+                            // layout failure is still recorded in the list.
+                            self.push_diagnostic(zelo_core::Diagnostic::new(
+                                "ZELO-010", message,
+                            ));
                         }
                     }
                     None => {
@@ -171,7 +181,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             }
         }
         if let Some(error) = render_error {
-            self.last_error = Some(error);
+            self.note_diagnostic(error);
         }
 
         // Back to the input phase before committing the painted frame. A
@@ -186,6 +196,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         self.needs_redraw =
             render_failed || was_animating || self.motion.is_active() || app_animating;
+        // D16: hand this frame's new diagnostics to the app, once each, after
+        // paint (never during `view`).
+        self.deliver_diagnostics();
     }
 }
 

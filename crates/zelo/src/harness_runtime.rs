@@ -147,6 +147,10 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         self.last_error()
     }
 
+    fn diagnostics(&self) -> &[zelo_core::Diagnostic] {
+        self.diagnostics()
+    }
+
     fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
         use zelo_platform::PlatformApp as _;
         let scale = self.scale_factor();

@@ -6,7 +6,9 @@ instead of scraping prose. Codes are **additive**: existing error
 types and message strings are unchanged. `Runtime::last_error_code()`
 derives the code for the current frame's `last_error()`; the CLI
 prints `[ZELO-NNN]` prefixes on the errors it owns (e.g. an invalid
-manifest). Codes are never reused or renumbered; new mistakes get
+manifest). `Runtime::diagnostics()` returns every entry for the frame
+(each with code, message, node, `at` and fix), and `App::on_diagnostic`
+receives them after the frame; `last_error()` is the most recent entry. Codes are never reused or renumbered; new mistakes get
 the next number.
 
 ## Code table
@@ -26,6 +28,7 @@ the next number.
 | ZELO-011 | `RenderFailed` | runtime `render: …` last-error; `PlatformError::PresentFailed` | Frame render/present failed; surface not marked valid, frame retries. |
 | ZELO-012 | `ViewDepthTruncated` | runtime `MAX_EL_DEPTH` notice | View deeper than 512 levels; deepest content truncated. Flatten the tree. |
 | ZELO-013 | `WindowCreateFailed` | `PlatformError::WindowCreateFailed` | Native window creation failed (display server/session). See `docs/PLATFORMS.md`. |
+| ZELO-014 | `RuntimeNotice` | any runtime note with no more specific code (timer/wakeup queue pressure, a swallowed pipeline detail) | A runtime condition dropped or deferred work. Read the message: it names the queue or pipeline. Other entries from the same frame stay in `Runtime::diagnostics()`. |
 
 ## API
 

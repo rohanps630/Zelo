@@ -229,7 +229,7 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
 
     fn note_runtime_error(&mut self, message: &str) -> bool {
         if self.last_error.is_none() {
-            self.last_error = Some(message.to_owned());
+            self.note_diagnostic(message.to_owned());
         }
         self.needs_redraw = true;
         true

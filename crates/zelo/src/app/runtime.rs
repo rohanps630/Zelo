@@ -1,5 +1,6 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+mod diagnostics;
 mod focus_restore;
 mod fonts;
 mod frame;
@@ -138,6 +139,13 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) applied_title: Option<String>,
     last_dirty: DirtyRegions,
     pub(super) last_error: Option<String>,
+    /// Every diagnostic recorded for the current frame (D14), oldest first.
+    /// Deduplicated and capped; cleared per frame like `last_error`.
+    pub(super) diagnostics: Vec<zelo_core::Diagnostic>,
+    /// Entries dropped past the 64-entry cap this frame.
+    pub(super) diagnostics_dropped: usize,
+    /// How many entries `App::on_diagnostic` has already received this frame.
+    pub(super) diagnostics_delivered: usize,
     /// Sticky: the current view's plan hit the depth cap (T10b), so the
     /// truncation report re-appears on every frame (the constructor's
     /// rebuild happens before frame 1's error reset).
@@ -226,6 +234,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             applied_title: None,
             last_dirty: DirtyRegions::new(),
             last_error: None,
+            diagnostics: Vec::new(),
+            diagnostics_dropped: 0,
+            diagnostics_delivered: 0,
             truncated_view: false,
             duplicate_example: None,
             impure_view: false,

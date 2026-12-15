@@ -180,6 +180,9 @@ impl TimerQueue {
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Records a swallowed pipeline error so a failed frame never looks blank.
+    ///
+    /// The message lands in the frame's diagnostics list (D14) and thus becomes
+    /// `last_error`; other entries from the same frame survive.
     pub(super) fn note<T, E: std::fmt::Display>(
         &mut self,
         what: &'static str,
@@ -188,21 +191,22 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         match result {
             Ok(value) => Some(value),
             Err(error) => {
-                self.last_error = Some(format!("{what}: {error}"));
+                self.note_diagnostic(format!("{what}: {error}"));
                 None
             }
         }
     }
 
-    /// Sets `last_error` to `message` unless it already contains `marker`
-    /// (deduped, so a recurring condition reports one stable string).
+    /// Records `message` unless an entry for the same condition (`marker`) is
+    /// already in this frame's diagnostics, so a recurring condition reports
+    /// one stable entry.
     pub(super) fn note_once(&mut self, marker: &str, message: String) {
         let already = self
-            .last_error
-            .as_deref()
-            .is_some_and(|error| error.contains(marker));
+            .diagnostics
+            .iter()
+            .any(|seen| seen.message.contains(marker));
         if !already {
-            self.last_error = Some(message);
+            self.note_diagnostic(message);
         }
     }
 
@@ -211,7 +215,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let result = self.arena.transition_phase(next);
         debug_assert!(result.is_ok(), "frame phase lock violated: {result:?}");
         if let Err(error) = result {
-            self.last_error = Some(format!("transition_phase: {error}"));
+            self.note_diagnostic(format!("transition_phase: {error}"));
         }
     }
 

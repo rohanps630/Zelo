@@ -1,0 +1,97 @@
+//! The runtime's per-frame diagnostics list (D14).
+//!
+//! `note_once` used to write one `last_error` slot, so a second problem in the
+//! same frame erased the first. Every note now lands in a deduplicated, capped
+//! list that `Runtime::diagnostics()` exposes, the harness and `verify_app`
+//! read, and `App::on_diagnostic` receives after the frame. `last_error()` and
+//! `last_error_code()` keep their old meaning: the most recent eligible entry.
+
+use zelo_core::Diagnostic;
+
+use super::Runtime;
+use crate::app::{App, ErrorCode};
+use zelo_cpu::RenderBackend;
+
+/// Hard cap on entries kept for one frame. The oldest entry is dropped (and
+/// counted) when the cap is reached, so a pathological frame cannot grow the
+/// list without bound.
+pub(super) const DIAGNOSTIC_CAP: usize = 64;
+
+impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// Records `diagnostic` unless an equivalent entry (same code, message and
+    /// node) is already present, dropping the oldest entry past the cap.
+    ///
+    /// Deliberately does not touch `last_error`: callers that must not displace
+    /// an existing report (the layout-after-sticky case) record here alone.
+    pub(crate) fn push_diagnostic(&mut self, diagnostic: Diagnostic) {
+        if self
+            .diagnostics
+            .iter()
+            .any(|seen| seen.same_as(&diagnostic))
+        {
+            return;
+        }
+        self.diagnostics.push(diagnostic);
+        while self.diagnostics.len() > DIAGNOSTIC_CAP {
+            self.diagnostics.remove(0);
+            self.diagnostics_dropped += 1;
+        }
+    }
+
+    /// Records `message` as the newest diagnostic: it appears in the list and
+    /// becomes `last_error`.
+    pub(crate) fn note_diagnostic(&mut self, message: String) {
+        let mapped = ErrorCode::from_runtime_message(&message);
+        let code = mapped.map_or(ErrorCode::RuntimeNotice.code(), ErrorCode::code);
+        let mut diagnostic = Diagnostic::new(code, message.clone());
+        if let Some(fix) = mapped {
+            diagnostic = diagnostic.with_fix(fix.message());
+        }
+        self.push_diagnostic(diagnostic);
+        self.last_error = Some(message);
+    }
+
+    /// Records a diagnostic that already carries its own code and fix.
+    pub(crate) fn report_diagnostic(&mut self, diagnostic: Diagnostic) {
+        self.last_error = Some(diagnostic.message.clone());
+        self.push_diagnostic(diagnostic);
+    }
+
+    /// Clears the list for a new frame (the same reset `last_error` gets), so a
+    /// fixed problem disappears from `diagnostics()` on the next frame.
+    pub(crate) fn clear_diagnostics(&mut self) {
+        self.last_error = None;
+        self.diagnostics.clear();
+        self.diagnostics_dropped = 0;
+        self.diagnostics_delivered = 0;
+    }
+
+    /// Every diagnostic recorded for the current frame, oldest first.
+    ///
+    /// Deduplicated by (code, message, node) and capped at 64; the dropped
+    /// count is [`Runtime::diagnostics_dropped`].
+    #[must_use]
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    /// How many diagnostics were dropped past the 64-entry cap this frame.
+    #[must_use]
+    pub fn diagnostics_dropped(&self) -> usize {
+        self.diagnostics_dropped
+    }
+
+    /// Hands diagnostics recorded since the last call to `App::on_diagnostic`,
+    /// once each, after the frame (never during `view` or paint).
+    pub(crate) fn deliver_diagnostics(&mut self) {
+        if self.diagnostics.len() <= self.diagnostics_delivered {
+            return;
+        }
+        let start = self.diagnostics_delivered;
+        let pending: Vec<Diagnostic> = self.diagnostics[start..].to_vec();
+        self.diagnostics_delivered = self.diagnostics.len();
+        for diagnostic in &pending {
+            self.with_cx(|app, cx| app.on_diagnostic(diagnostic, cx));
+        }
+    }
+}
