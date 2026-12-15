@@ -348,7 +348,11 @@ fn main_screen_snapshot() -> Result<(), String> {
     );
     let _ = agent.frame();
     let dir = std::path::Path::new("snapshots");
-    zelo::harness::assert_snapshot(&agent, "main", dir)
+    // First run records the golden; later runs compare against it
+    // (ZELO_UPDATE_GOLDEN=1 forces a rewrite).
+    let update = !dir.join("main.txt").exists()
+        || std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
+    zelo::harness::assert_snapshot_with(&agent, "main", dir, update)
 }
 "##;
 
