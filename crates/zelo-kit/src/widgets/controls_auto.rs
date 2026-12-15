@@ -104,67 +104,7 @@ pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> 
 #[must_use]
 #[track_caller]
 pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bool) -> El {
-    let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
-    // B4/B5 mirror of the styled form: mid-grey off track, muted
-    // disabled tracks, visible disabled knob.
-    let track = if !enabled {
-        if on {
-            theme.text_muted
-        } else {
-            theme.surface_active
-        }
-    } else if on {
-        theme.accent
-    } else {
-        theme.switch_off
-    };
-    // Disabled: no interaction fills (same G10 pattern as toggle_auto).
-    let (hover, active) = if !enabled {
-        (track, track)
-    } else if on {
-        (theme.accent_hover, theme.accent_active)
-    } else {
-        (theme.switch_off_hover, theme.switch_off_hover)
-    };
-    let border = if on && enabled {
-        (theme.border_hairline, theme.accent)
-    } else {
-        (theme.border_hairline, theme.border_strong)
-    };
-    let knob_color = if enabled {
-        knob(theme, on)
-    } else if on {
-        theme.surface
-    } else {
-        theme.text_muted
-    };
-    let travel = SWITCH_WIDTH - KNOB_SIZE - KNOB_INSET * 2.0;
-
-    El::new()
-        .role(SemanticRole::Switch)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .checked(on)
-        .label(label)
-        .w(SWITCH_WIDTH)
-        .h(theme.row_h_compact)
-        .bg(track)
-        .hover_bg(hover)
-        .active_bg(active)
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .border(border.0, border.1)
-        .radius(theme.radius_full)
-        .child(
-            El::new()
-                .w(KNOB_SIZE)
-                .h(KNOB_SIZE)
-                .at(KNOB_INSET, KNOB_INSET + position * travel)
-                .bg(knob_color)
-                .radius(theme.radius_full)
-                .shadow(theme.shadow_sm),
-        )
+    super::controls::switch_core(theme, label, on, thumb, super::PaintMode::Auto(enabled))
 }
 
 /// State-free slider: fill, thumb edge, focus ring, and the pressed halo
@@ -173,73 +113,7 @@ pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bo
 #[must_use]
 #[track_caller]
 pub fn slider_auto(theme: &Theme, label: &str, value: f32, width: f32, enabled: bool) -> El {
-    let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
-    let inner = (width - THUMB_SIZE).max(1.0);
-    let thumb_left = (inner * value).clamp(0.0, inner);
-    let fill_rest = if enabled {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let track_color = if enabled {
-        theme.border
-    } else {
-        theme.surface_active
-    };
-
-    let lane = theme.row_h_compact;
-    let half = (lane - TRACK_THICKNESS) * 0.5;
-    let halo_left = thumb_left - (lane - THUMB_SIZE) * 0.5;
-    El::new()
-        .role(SemanticRole::Slider)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .numeric(f64::from(value), 0.0, 1.0)
-        .label(label)
-        .w(width)
-        .h(theme.row_h_compact)
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .bg(Color::TRANSPARENT)
-        .child(
-            El::new()
-                .w(lane)
-                .h(lane)
-                .at(0.0, halo_left.clamp(0.0, (width - lane).max(0.0)))
-                .active_bg(theme.accent_subtle)
-                .radius(theme.radius_full),
-        )
-        .child(
-            El::new()
-                .h(TRACK_THICKNESS)
-                .w(width)
-                .at(half, 0.0)
-                .bg(track_color)
-                .radius(theme.radius_full),
-        )
-        .child(
-            El::new()
-                .h(TRACK_THICKNESS)
-                .w((thumb_left + THUMB_SIZE * 0.5).min(width))
-                .at(half, 0.0)
-                .bg(fill_rest)
-                .hover_bg(theme.accent_hover)
-                .active_bg(theme.accent_active)
-                .radius(theme.radius_full),
-        )
-        .child(
-            El::new()
-                .w(THUMB_SIZE)
-                .h(THUMB_SIZE)
-                .at((lane - THUMB_SIZE) * 0.5, thumb_left)
-                .bg(knob(theme, false))
-                .border(theme.border_thick, fill_rest)
-                .hover_border_color(theme.accent_hover)
-                .active_border_color(theme.accent_active)
-                .radius(theme.radius_full)
-                .shadow(theme.shadow_sm),
-        )
+    super::controls::slider_core(theme, label, value, width, super::PaintMode::Auto(enabled))
 }
 
 #[cfg(test)]

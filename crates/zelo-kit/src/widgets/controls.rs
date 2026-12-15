@@ -429,37 +429,77 @@ pub(crate) fn radio_core(theme: &Theme, label: &str, selected: bool, mode: super
 #[must_use]
 #[track_caller]
 pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: InteractionState) -> El {
+    switch_core(theme, label, on, thumb, super::PaintMode::Baked(state))
+}
+
+/// Shared switch body (ADR 0011).
+#[track_caller]
+pub(crate) fn switch_core(
+    theme: &Theme,
+    label: &str,
+    on: bool,
+    thumb: f32,
+    mode: super::PaintMode,
+) -> El {
     let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
+    let enabled = mode.enabled();
     // B4: off is a mid-grey track (`switch_off`, ≥3:1 on the surface and
     // under its knob in both themes), never the near-white input well.
     // Disabled keeps a muted track in both states (B5).
-    let track = if !state.is_enabled() {
-        if on {
-            theme.text_muted
-        } else {
-            theme.surface_active
+    let (track, hover, active) = match mode.baked() {
+        Some(state) => {
+            let track = if !state.is_enabled() {
+                if on {
+                    theme.text_muted
+                } else {
+                    theme.surface_active
+                }
+            } else if on {
+                if state.is_pressed() {
+                    theme.accent_active
+                } else if state.is_hovered() {
+                    theme.accent_hover
+                } else {
+                    theme.accent
+                }
+            } else if state.is_pressed() || state.is_hovered() {
+                theme.switch_off_hover
+            } else {
+                theme.switch_off
+            };
+            (track, track, track)
         }
-    } else if on {
-        if state.is_pressed() {
-            theme.accent_active
-        } else if state.is_hovered() {
-            theme.accent_hover
-        } else {
-            theme.accent
+        None => {
+            let track = if !enabled {
+                if on {
+                    theme.text_muted
+                } else {
+                    theme.surface_active
+                }
+            } else if on {
+                theme.accent
+            } else {
+                theme.switch_off
+            };
+            // Disabled: no interaction fills (same G10 pattern as toggle_auto).
+            let (hover, active) = if !enabled {
+                (track, track)
+            } else if on {
+                (theme.accent_hover, theme.accent_active)
+            } else {
+                (theme.switch_off_hover, theme.switch_off_hover)
+            };
+            (track, hover, active)
         }
-    } else if state.is_pressed() || state.is_hovered() {
-        theme.switch_off_hover
-    } else {
-        theme.switch_off
     };
-    let border = if on && state.is_enabled() {
+    let border = if on && enabled {
         (theme.border_hairline, theme.accent)
     } else {
         (theme.border_hairline, theme.border_strong)
     };
     // Disabled knob: surface on the muted on-track, muted on the off
     // track — visible in both themes, unlike the enabled knob colours.
-    let knob_color = if state.is_enabled() {
+    let knob_color = if enabled {
         knob(theme, on)
     } else if on {
         theme.surface
@@ -470,8 +510,8 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 
     let mut el = El::new()
         .role(SemanticRole::Switch)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .checked(on)
         .label(label)
         .w(SWITCH_WIDTH)
@@ -488,12 +528,23 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
                 .radius(theme.radius_full)
                 .shadow(theme.shadow_sm),
         );
-    if state.is_focused() {
-        el = el
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            el = el
+                .hover_bg(hover)
+                .active_bg(active)
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
     el
 }
@@ -506,80 +557,122 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 #[must_use]
 #[track_caller]
 pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: InteractionState) -> El {
+    slider_core(theme, label, value, width, super::PaintMode::Baked(state))
+}
+
+/// Shared slider body (ADR 0011).
+#[track_caller]
+pub(crate) fn slider_core(
+    theme: &Theme,
+    label: &str,
+    value: f32,
+    width: f32,
+    mode: super::PaintMode,
+) -> El {
     let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);
     let thumb_left = (inner * value).clamp(0.0, inner);
-    let fill = if !state.is_enabled() {
-        theme.text_muted
-    } else if state.is_pressed() {
-        theme.accent_active
-    } else if state.is_hovered() {
-        theme.accent_hover
-    } else {
-        theme.accent
+    let enabled = mode.enabled();
+    // Baked: snapshot picks the fill (and thumb edge). Auto: rest fill
+    // plus declarative hover/active fills on the same segments.
+    let (fill, hover_fill, active_fill) = match mode.baked() {
+        Some(state) if !state.is_enabled() => {
+            (theme.text_muted, theme.text_muted, theme.text_muted)
+        }
+        Some(state) if state.is_pressed() => (
+            theme.accent_active,
+            theme.accent_active,
+            theme.accent_active,
+        ),
+        Some(state) if state.is_hovered() => {
+            (theme.accent_hover, theme.accent_hover, theme.accent_hover)
+        }
+        Some(_) => (theme.accent, theme.accent, theme.accent),
+        None => {
+            let rest = if enabled {
+                theme.accent
+            } else {
+                theme.text_muted
+            };
+            (rest, theme.accent_hover, theme.accent_active)
+        }
     };
-    let track = if state.is_enabled() {
+    let track = if enabled {
         theme.border
     } else {
         theme.surface_active
     };
     // Focus rings the whole lane (outer ring on the root), not the thumb
     // edge — one treatment for every control (Phase 3).
-    let thumb_edge = fill;
-
+    let lane = theme.row_h_compact;
+    let half = (lane - TRACK_THICKNESS) * 0.5;
+    let halo = thumb_left - (lane - THUMB_SIZE) * 0.5;
     let mut el = El::new()
         .role(SemanticRole::Slider)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .numeric(f64::from(value), 0.0, 1.0)
         .label(label)
         .w(width)
         .h(theme.row_h_compact)
         .bg(Color::TRANSPARENT);
-    if state.is_focused() {
-        el = el
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
-    let lane = theme.row_h_compact;
-    let half = (lane - TRACK_THICKNESS) * 0.5;
-    let halo = thumb_left - (lane - THUMB_SIZE) * 0.5;
-    if state.is_pressed() {
-        el = el.child(
+    // The halo always exists in auto mode (transparent until pressed,
+    // via active_bg); baked mode mounts it only when pressed.
+    let halo_el = El::new()
+        .w(lane)
+        .h(lane)
+        .at(0.0, halo.clamp(0.0, (width - lane).max(0.0)))
+        .radius(theme.radius_full);
+    let halo_el = match mode.baked() {
+        Some(state) if state.is_pressed() => halo_el.bg(theme.accent_subtle),
+        Some(_) => halo_el.w(0.0).h(0.0),
+        None => halo_el.active_bg(theme.accent_subtle),
+    };
+    el.child(halo_el)
+        .child(
             El::new()
-                .w(lane)
-                .h(lane)
-                .at(0.0, halo.clamp(0.0, (width - lane).max(0.0)))
-                .bg(theme.accent_subtle)
+                .h(TRACK_THICKNESS)
+                .w(width)
+                .at(half, 0.0)
+                .bg(track)
                 .radius(theme.radius_full),
-        );
-    }
-    el.child(
-        El::new()
-            .h(TRACK_THICKNESS)
-            .w(width)
-            .at(half, 0.0)
-            .bg(track)
-            .radius(theme.radius_full),
-    )
-    .child(
-        El::new()
-            .h(TRACK_THICKNESS)
-            .w((thumb_left + THUMB_SIZE * 0.5).min(width))
-            .at(half, 0.0)
-            .bg(fill)
-            .radius(theme.radius_full),
-    )
-    .child(
-        El::new()
-            .w(THUMB_SIZE)
-            .h(THUMB_SIZE)
-            .at((lane - THUMB_SIZE) * 0.5, thumb_left)
-            .bg(knob(theme, false))
-            .border(theme.border_thick, thumb_edge)
-            .radius(theme.radius_full)
-            .shadow(theme.shadow_sm),
-    )
+        )
+        .child(
+            El::new()
+                .h(TRACK_THICKNESS)
+                .w((thumb_left + THUMB_SIZE * 0.5).min(width))
+                .at(half, 0.0)
+                .bg(fill)
+                .hover_bg(hover_fill)
+                .active_bg(active_fill)
+                .radius(theme.radius_full),
+        )
+        .child(
+            El::new()
+                .w(THUMB_SIZE)
+                .h(THUMB_SIZE)
+                .at((lane - THUMB_SIZE) * 0.5, thumb_left)
+                .bg(knob(theme, false))
+                .border(theme.border_thick, fill)
+                .hover_border_color(hover_fill)
+                .active_border_color(active_fill)
+                .radius(theme.radius_full)
+                .shadow(theme.shadow_sm),
+        )
 }
