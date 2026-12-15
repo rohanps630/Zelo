@@ -28,6 +28,23 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 crate, `zelo-paint` never depends on a backend, `zelo-harness` never depends on a window,
 and nothing is forked through `[patch.crates-io]`.
 
+## Quick start
+
+Generate a lean app project and run its headless verification loop:
+
+```bash
+cargo run -p zelo-cli -- new myapp --path /tmp    # creates /tmp/myapp
+cargo test --manifest-path /tmp/myapp/Cargo.toml
+```
+
+`zelo new` writes a `default-features = false` app (with the `harness`
+feature in dev-dependencies), smoke/verify/inspect test suites, a CI
+workflow, and an `AGENTS.md` carrying the working loop and the five rules.
+The default `--dep path` mode points the `zelo` dependency at this checkout
+by absolute path and only builds on this machine; `--dep git` pins the
+framework repository at the current `HEAD` revision, which the generated
+CI workflow can build anywhere (private repositories need a token secret).
+
 ## Quick verification
 
 From a fresh clone (these are exactly the CI gates):

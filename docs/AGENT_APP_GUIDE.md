@@ -36,6 +36,16 @@ used): one line, `zelo::harness` always available, at the cost of
 linking the harness into that binary. Do not enable `catalog` the
 same way unless you actually want the 32-page demo app linked.
 
+Fastest start: `zelo new <name>` (in `zelo-cli`) scaffolds exactly this
+skeleton — lean `default-features = false` app, `harness` in
+dev-dependencies, an empty `[workspace]` table so it builds anywhere,
+plus smoke/verify/inspect test suites and a starter `AGENTS.md`. Use
+`--dep path` (default) against a local checkout, or `--dep git` to pin
+the framework repository at the current `HEAD` for CI. The generated
+`AGENTS.md` carries the loop (edit → `cargo test` → read
+`target/zelo-verify/<name>/report.json` → look at the PNGs), the five
+rules below, and where the API brief and error codes live.
+
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce
 
 State lives in plain fields; `view()` builds the tree from state + `Theme`.
