@@ -5,6 +5,7 @@ pub mod contrast;
 pub mod driver;
 pub mod located;
 pub mod sweep;
+pub mod verify;
 
 use std::path::Path;
 
@@ -111,6 +112,7 @@ pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub use located::{DEFAULT_REPORT_CAP, Located, check_invariants_located, kind_name, report_json};
 pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
+pub use verify::{VerifyCell, VerifyOptions, VerifyReport, default_cells, verify_app};
 
 /// Runs automatic geometry and contrast invariant checks directly against the post-layout [`Arena`].
 ///
