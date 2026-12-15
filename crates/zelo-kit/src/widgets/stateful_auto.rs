@@ -18,43 +18,9 @@ use super::stateful::{
 };
 use crate::{El, InteractionState, TextEdit, Theme};
 
+#[track_caller]
 fn accordion_header_auto(theme: &Theme, title: &str, open: bool, enabled: bool) -> El {
-    crate::row()
-        .role(SemanticRole::Button)
-        .label(format!("Section {title}"))
-        .expanded(open)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .align(AlignItems::Center)
-        .gap(theme.space_sm)
-        .h(theme.control_h)
-        .px(theme.space_md, 0.0)
-        .bg(theme.surface)
-        .hover_bg(theme.surface_hover)
-        .active_bg(theme.surface_active)
-        // No border of its own (Phase 4, C7): the container owns it.
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .radius(theme.radius_sm)
-        .children([
-            El::new()
-                .w(DISCLOSURE_SIZE)
-                .h(DISCLOSURE_SIZE)
-                .flex_shrink(0.0)
-                .fg(theme.text_secondary)
-                .icon(if open {
-                    IconKind::ChevronDown
-                } else {
-                    IconKind::ChevronRight
-                }),
-            crate::text(title.to_owned())
-                .font_size(theme.font_md)
-                .font_weight(FontWeight::Medium)
-                .fg(theme.text)
-                .flex_grow(1.0)
-                .text_wrap(false),
-        ])
+    super::stateful::accordion_header_core(theme, title, open, super::PaintMode::Auto(enabled))
 }
 
 /// State-free [`super::stateful::collapsible`]: the header paints
@@ -68,8 +34,7 @@ pub fn collapsible_auto(
     state: CollapsibleState,
     enabled: bool,
 ) -> El {
-    let header = accordion_header_auto(theme, title, state.is_open(), enabled);
-    disclosure_container(theme, header, state.is_open().then_some(body))
+    super::stateful::collapsible_core(theme, title, body, state, super::PaintMode::Auto(enabled))
 }
 
 /// State-free [`super::stateful::accordion`]: section headers paint
@@ -82,18 +47,12 @@ pub fn accordion_auto(
     state: &AccordionState,
     enabled: bool,
 ) -> El {
-    let mut column = crate::col()
-        .role(SemanticRole::Container)
-        .gap(theme.space_sm);
-    for (index, (title, body)) in sections.into_iter().enumerate() {
-        let open = state.is_open(index);
-        column = column.child(disclosure_container(
-            theme,
-            accordion_header_auto(theme, &title, open, enabled),
-            open.then_some(body),
-        ));
-    }
-    column
+    super::stateful::accordion_core(
+        theme,
+        sections,
+        state,
+        super::stateful::AccordionPaint::Auto(enabled),
+    )
 }
 
 /// State-free [`super::stateful::number_input`]: steppers are

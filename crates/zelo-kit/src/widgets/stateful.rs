@@ -56,7 +56,25 @@ pub fn collapsible(
     state: CollapsibleState,
     interaction: InteractionState,
 ) -> El {
-    let header = accordion_header(theme, title, state.is_open(), interaction);
+    collapsible_core(
+        theme,
+        title,
+        body,
+        state,
+        super::PaintMode::Baked(interaction),
+    )
+}
+
+/// Shared collapsible body (ADR 0011).
+#[track_caller]
+pub(crate) fn collapsible_core(
+    theme: &Theme,
+    title: &str,
+    body: El,
+    state: CollapsibleState,
+    mode: super::PaintMode,
+) -> El {
+    let header = accordion_header_core(theme, title, state.is_open(), mode);
     disclosure_container(theme, header, state.is_open().then_some(body))
 }
 
@@ -163,34 +181,69 @@ pub fn accordion(
     state: &AccordionState,
     interaction: impl Fn(usize) -> InteractionState,
 ) -> El {
+    accordion_core(theme, sections, state, AccordionPaint::Baked(&interaction))
+}
+
+/// Per-section paint source for accordions (ADR 0011).
+pub(super) enum AccordionPaint<'a> {
+    Baked(&'a dyn Fn(usize) -> InteractionState),
+    Auto(bool),
+}
+
+/// Shared accordion body (ADR 0011).
+#[track_caller]
+pub(crate) fn accordion_core(
+    theme: &Theme,
+    sections: Vec<(String, El)>,
+    state: &AccordionState,
+    mode: AccordionPaint<'_>,
+) -> El {
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_sm);
     for (index, (title, body)) in sections.into_iter().enumerate() {
         let open = state.is_open(index);
+        let header_mode = match &mode {
+            AccordionPaint::Baked(resolve) => super::PaintMode::Baked(resolve(index)),
+            AccordionPaint::Auto(enabled) => super::PaintMode::Auto(*enabled),
+        };
         column = column.child(disclosure_container(
             theme,
-            accordion_header(theme, &title, open, interaction(index)),
+            accordion_header_core(theme, &title, open, header_mode),
             open.then_some(body),
         ));
     }
     column
 }
 
+#[track_caller]
 fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: InteractionState) -> El {
-    let fill = if interaction.is_pressed() && interaction.is_enabled() {
-        theme.surface_active
-    } else if interaction.is_hovered() {
-        theme.surface_hover
-    } else {
-        theme.surface
+    accordion_header_core(theme, title, open, super::PaintMode::Baked(interaction))
+}
+
+/// Shared accordion/disclosure header body (ADR 0011).
+#[track_caller]
+pub(crate) fn accordion_header_core(
+    theme: &Theme,
+    title: &str,
+    open: bool,
+    mode: super::PaintMode,
+) -> El {
+    let enabled = mode.enabled();
+    let fill = match mode.baked() {
+        Some(interaction) if interaction.is_pressed() && interaction.is_enabled() => {
+            theme.surface_active
+        }
+        Some(interaction) if interaction.is_hovered() => theme.surface_hover,
+        Some(_) => theme.surface,
+        None => theme.surface,
     };
     let mut header = crate::row()
         .role(SemanticRole::Button)
         .label(format!("Section {title}"))
         .expanded(open)
-        .focusable(interaction.is_enabled())
-        .disabled(!interaction.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .align(AlignItems::Center)
         .gap(theme.space_sm)
         .h(theme.control_h)
@@ -199,12 +252,23 @@ fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: Interac
         // No border of its own (Phase 4, C7): the disclosure container
         // owns the outline; this row is its header strip.
         .radius(theme.radius_sm);
-    if interaction.is_focused() {
-        header = header
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(interaction) if interaction.is_focused() => {
+            header = header
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            header = header
+                .hover_bg(theme.surface_hover)
+                .active_bg(theme.surface_active)
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
     header.children([
         El::new()
