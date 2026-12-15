@@ -61,8 +61,8 @@ impl App for SpawnApp {
                 }
                 Cmd::Boom => {
                     let _ = self.slot.spawn(cx, async {
-                        panic!("spawn boom");
-                        0
+                        let zero = std::hint::black_box(0);
+                        1 / zero
                     });
                 }
                 Cmd::Cancel => self.slot.cancel(),

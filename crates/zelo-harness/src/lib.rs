@@ -4,6 +4,7 @@ pub mod audit;
 pub mod bench;
 pub mod contrast;
 pub mod driver;
+pub mod geometry;
 pub mod inspect;
 pub mod located;
 pub mod snapshot;
@@ -112,8 +113,8 @@ pub struct SemanticNode {
 
 pub use audit::{SnapshotReport, ViewportSpec};
 pub use bench::{BenchOptions, BenchReport, bench_app};
-pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
+pub(crate) use geometry::{clipped_by_ancestor, effective_background};
 pub use inspect::{InspectTopic, inspect};
 pub use located::{DEFAULT_REPORT_CAP, Located, check_invariants_located, kind_name, report_json};
 pub use snapshot::{assert_snapshot, assert_snapshot_with, surface_checksum};

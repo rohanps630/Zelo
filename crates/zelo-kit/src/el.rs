@@ -16,9 +16,9 @@ pub use plan::PlannedNode;
 use std::hash::Hash;
 
 use zelo_core::{
-    ActionId, AlignItems, AlignSelf, Arena, Color, Direction, Display, Edges, FlexDirection,
-    FlexWrap, GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node,
-    NodeId, NodeKey, Overflow, PhaseError, Position, SemanticRole, TextAlign,
+    ActionId, AlignItems, AlignSelf, Arena, Color, Display, Edges, FlexDirection, FlexWrap,
+    GridTemplate, GridTrack, IconKind, ImageFit, ImageId, Inset, JustifyContent, Node, NodeId,
+    NodeKey, Overflow, PhaseError, Position, SemanticRole, TextAlign,
 };
 
 pub use crate::style::Style;
@@ -241,20 +241,6 @@ impl El {
     #[must_use]
     pub fn align_content(mut self, align: JustifyContent) -> Self {
         self.node.layout.align_content = Some(align);
-        self
-    }
-
-    #[must_use]
-    pub fn direction(mut self, direction: FlexDirection) -> Self {
-        self.node.layout.direction = direction;
-        self
-    }
-
-    /// Sets text direction for flow mirroring (ADR 0008): `Rtl` reverses
-    /// row/grid main-axis flow; padding stays physical.
-    #[must_use]
-    pub fn text_direction(mut self, direction: Direction) -> Self {
-        self.node.layout.text_direction = direction;
         self
     }
 

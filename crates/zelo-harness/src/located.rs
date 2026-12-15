@@ -10,8 +10,7 @@ use zelo_core::{Arena, Diagnostic, FontWeight, NodeId, Rect, SemanticRole, Sever
 
 use crate::InvariantViolation;
 use crate::contrast;
-use crate::driver;
-use crate::effective_background;
+use crate::{clipped_by_ancestor, effective_background};
 
 /// One invariant violation plus its diagnostic (code, message, fix, node).
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +52,7 @@ pub fn check_invariants_located(arena: &Arena, viewport: Rect) -> Vec<Located> {
         // hidden), in visible-overflow contexts it paints outside.
         if node.text.is_some()
             && !node.bounds.is_empty()
-            && !driver::clipped_by_ancestor(arena, node.parent)
+            && !clipped_by_ancestor(arena, node.parent)
         {
             let overflow_w = (node.text_size.width - node.bounds.width).max(0.0);
             let overflow_h = (node.text_size.height - node.bounds.height).max(0.0);

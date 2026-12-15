@@ -84,6 +84,31 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             self.last_layout = Some((self.viewport, self.scale_factor, self.arena.layout_epoch()));
         }
     }
+    /// Turns the debug hover inspector on or off (debug builds only,
+    /// Task 10): while on, the hovered node's bounds get a 1px magenta
+    /// outline plus a `role · key-hash · w×h` label after the app paint.
+    /// Also enabled at startup by `ZELO_DEBUG_HOVER=1`.
+    #[cfg(debug_assertions)]
+    pub fn set_debug_hover(&mut self, on: bool) {
+        self.debug_hover = on;
+        self.needs_redraw = true;
+        if let Some(root) = self.root {
+            let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::PAINT);
+        }
+    }
+
+    /// Whether the debug hover inspector is on (debug builds only).
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn debug_hover(&self) -> bool {
+        self.debug_hover
+    }
+
+    /// Full layout passes run so far (anchor resolution counts these).
+    #[must_use]
+    pub fn layout_passes(&self) -> u64 {
+        self.layout.pass_count()
+    }
 }
 
 /// Clamped overlay position for one side, mirroring
