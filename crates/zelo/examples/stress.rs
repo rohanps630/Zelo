@@ -17,7 +17,7 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use zelo::app::{App, Cx, Runtime, Update};
+use zelo::app::{App, AppEvent, Cx, Runtime, Update};
 use zelo_core::{Color, Point, Size};
 use zelo_harness::{Agent, HarnessTarget};
 use zelo_kit::{El, button, col, text};

@@ -18,6 +18,7 @@ pub fn palette_commands(query: &str) -> Vec<PaletteCommand> {
         .filter(|c| needle.is_empty() || TITLES[*c as usize].to_lowercase().contains(&needle))
         .collect()
 }
+#[derive(Debug)]
 pub struct PaletteApp {
     pub count: u32,
     pub palette_open: bool,
@@ -49,6 +50,11 @@ impl PaletteApp {
         Update::Rebuild
     }
 }
+impl Default for PaletteApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for PaletteApp {
     fn init(&mut self, cx: &mut Cx<'_>) {
         cx.keymap
@@ -73,9 +79,11 @@ impl App for PaletteApp {
                 .iter()
                 .enumerate()
                 .map(|(index, command)| {
-                    let fill = (index == self.active)
-                        .then_some(theme.surface_hover)
-                        .unwrap_or(theme.surface);
+                    let fill = if index == self.active {
+                        theme.surface_hover
+                    } else {
+                        theme.surface
+                    };
                     button(TITLES[*command as usize])
                         .key(TITLES[*command as usize])
                         .bg(fill)

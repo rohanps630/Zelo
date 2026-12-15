@@ -15,6 +15,7 @@ pub enum Msg {
 }
 
 /// The whole app: counter + draft are the only state (was `useState` ×2).
+#[derive(Debug)]
 pub struct ReactMirrorApp {
     pub count: u32,
     pub draft: TextEdit,
@@ -30,6 +31,11 @@ impl ReactMirrorApp {
     }
 }
 
+impl Default for ReactMirrorApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for ReactMirrorApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();

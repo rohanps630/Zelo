@@ -27,6 +27,7 @@ pub enum Msg {
     Forward,
 }
 /// History plus per-screen return-focus, landed via the pending pattern.
+#[derive(Debug)]
 pub struct NavApp {
     pub screen: Screen,
     pub back_stack: Vec<Screen>,
@@ -78,6 +79,11 @@ impl NavApp {
     }
 }
 
+impl Default for NavApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for NavApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();
@@ -120,14 +126,20 @@ impl App for NavApp {
     }
     fn on_tick(&mut self, _dt: f32, cx: &mut Cx<'_>) -> Update {
         // Land the pending focus once the arrived screen has mounted.
-        if let Some(key) = self.pending_focus
-            && let Some((target, _)) = cx.arena.iter().find(|(_, node)| node.key == Some(key))
-        {
-            cx.focus_node(Some(target));
-            self.pending_focus = None;
-            return Update::Rebuild;
-        }
-        Update::None
+        let Some(key) = self.pending_focus else {
+            return Update::None;
+        };
+        let target = cx
+            .arena
+            .iter()
+            .find(|(_, node)| node.key == Some(key))
+            .map(|(id, _)| id);
+        let Some(target) = target else {
+            return Update::None;
+        };
+        cx.focus_node(Some(target));
+        self.pending_focus = None;
+        Update::Rebuild
     }
     fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
         match message.downcast_ref::<Msg>() {

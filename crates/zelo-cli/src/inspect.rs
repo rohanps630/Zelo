@@ -79,6 +79,39 @@ fn with_page(mut value: Value, page: PageId) -> Value {
     value
 }
 
+fn paint_payload(agent: &Agent<Runtime<Catalog>>, page: PageId, dpr: f32) -> Value {
+    // Re-emit the settled tree into a throwaway PaintArena and count
+    // command kinds — the same read-only emission the renderer does.
+    let arena = agent.arena();
+    let mut paint = zelo::paint::PaintArena::new();
+    let mut commands = 0usize;
+    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
+    if let Some(root) = arena.root() {
+        let mut list = paint.begin_frame(dpr.max(1.0));
+        let mut dirty = zelo::paint::DirtyRegions::new();
+        zelo::paint::emit_arena(arena, root, &mut list, &mut dirty);
+        for command in list.commands() {
+            commands += 1;
+            *by_kind
+                .entry(
+                    format!("{command:?}")
+                        .chars()
+                        .take_while(|c| *c != '(' && *c != '{')
+                        .collect::<String>()
+                        .trim()
+                        .to_owned(),
+                )
+                .or_insert(0) += 1;
+        }
+    }
+    json!({
+        "topic": "paint",
+        "page": page.title(),
+        "commands": commands,
+        "commands_by_kind": by_kind,
+    })
+}
+
 fn color_json(color: Color) -> Value {
     json!({ "r": color.r, "g": color.g, "b": color.b, "a": color.a })
 }

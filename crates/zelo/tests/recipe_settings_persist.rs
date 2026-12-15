@@ -71,3 +71,8 @@ fn verify_is_clean() {
         report.assert_clean().err().unwrap_or_default()
     );
 }
+
+#[test]
+fn entry_point_exists() {
+    let _entry = recipe::main as fn() -> std::process::ExitCode;
+}

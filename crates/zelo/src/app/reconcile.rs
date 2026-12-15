@@ -40,15 +40,7 @@ pub struct ReconcileStats {
 ///
 /// A failed step leaves the earlier updates in place, which is safe: the tree is
 /// still structurally valid, only stale for one frame.
-pub fn reconcile(
-    arena: &mut Arena,
-    root: NodeId,
-    plan: PlannedNode,
-) -> Result<ReconcileStats, PhaseError> {
-    reconcile_sensitive(arena, root, plan, &[])
-}
-
-/// [`reconcile`] plus the runtime's live-node set (in-flight motion and
+/// Folds `plan` into the live tree, plus the runtime's live-node set (in-flight motion and
 /// hover/press targets) for the debug positional-identity warning: when an
 /// unkeyed parent's child count changes while one of those nodes — or the
 /// focused node — sits among its unkeyed siblings, the first such parent is
@@ -327,7 +319,7 @@ mod tests {
         let ids: Vec<NodeId> = arena.iter().map(|(id, _)| id).collect();
         arena.clear_all_dirty()?;
 
-        let stats = reconcile(&mut arena, root, plan(true))?;
+        let stats = reconcile_sensitive(&mut arena, root, plan(true), &[])?;
         assert_eq!(stats.reused, 4, "every node was reused in place");
         assert_eq!(stats.inserted, 0);
         assert_eq!(stats.removed, 0);
@@ -345,7 +337,7 @@ mod tests {
         arena.clear_all_dirty()?;
         let epoch = arena.layout_epoch();
 
-        let stats = reconcile(&mut arena, root, plan(false))?;
+        let stats = reconcile_sensitive(&mut arena, root, plan(false), &[])?;
         assert_eq!(stats.dirty, 1, "only the recoloured node dirties");
         assert_eq!(arena.layout_epoch(), epoch, "a recolour never relayouts");
         assert!(
@@ -363,7 +355,7 @@ mod tests {
         arena.clear_all_dirty()?;
 
         let shorter = El::col().children([text("First")]).into_plan();
-        let stats = reconcile(&mut arena, root, shorter)?;
+        let stats = reconcile_sensitive(&mut arena, root, shorter, &[])?;
         assert_eq!(stats.removed, 2, "the two dropped children are unmounted");
         assert_eq!(stats.reused, 2, "the root and First survive");
         assert_eq!(arena.len(), 2);
@@ -372,7 +364,7 @@ mod tests {
         let grown = El::col()
             .children([text("First").key("a"), text("Added").key("b")])
             .into_plan();
-        let _ = reconcile(&mut arena, root, grown)?;
+        let _ = reconcile_sensitive(&mut arena, root, grown, &[])?;
         assert_eq!(arena.root(), Some(root));
         let children = arena
             .get(root)
@@ -388,7 +380,7 @@ mod tests {
         let swapped = El::col()
             .children([text("Added").key("b"), text("First").key("a")])
             .into_plan();
-        let _ = reconcile(&mut arena, root, swapped)?;
+        let _ = reconcile_sensitive(&mut arena, root, swapped, &[])?;
         assert_ne!(arena.structure_epoch(), epoch_before);
         Ok(())
     }
@@ -420,7 +412,7 @@ mod tests {
         // initial_ids[i] is the node for labels[i] (mount is preorder).
         let mut reversed = labels;
         reversed.reverse();
-        let stats = reconcile(&mut arena, root, keyed_rows(&reversed))?;
+        let stats = reconcile_sensitive(&mut arena, root, keyed_rows(&reversed), &[])?;
         assert_eq!(stats.inserted, 0);
         assert_eq!(stats.removed, 0);
         let children: Vec<NodeId> = arena
@@ -451,10 +443,11 @@ mod tests {
         let mut arena = Arena::new();
         let root = rows(&["a", "b", "c", "d", "e", "f", "g", "h"]).mount(&mut arena)?;
         arena.clear_all_dirty()?;
-        let _ = reconcile(
+        let _ = reconcile_sensitive(
             &mut arena,
             root,
             rows(&["h", "g", "f", "e", "d", "c", "b", "a"]),
+            &[],
         )?;
         let labels: Vec<String> = arena
             .get(root)

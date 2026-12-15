@@ -3,7 +3,7 @@
 //! `Update::None` (through the runtime's default `on_event` body).
 
 use zelo::app::{App, Cx, Runtime};
-use zelo::platform::PlatformEvent;
+use zelo::platform::{PlatformApp, PlatformEvent};
 use zelo::prelude::*;
 
 struct ViewOnlyApp;

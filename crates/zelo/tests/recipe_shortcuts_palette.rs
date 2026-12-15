@@ -29,7 +29,7 @@ fn palette_filters_runs_and_closes() -> Result<(), Box<dyn std::error::Error>> {
     agent.click_label("Command search")?;
     agent.type_text("reset")?;
     assert_eq!(
-        agent.target().app().commands(),
+        recipe::palette_commands(agent.target().app().query.text()),
         [recipe::PaletteCommand::ResetCount]
     );
     agent.press_key(Key::Enter)?;
@@ -70,4 +70,9 @@ fn verify_is_clean() {
         "{}",
         report.assert_clean().err().unwrap_or_default()
     );
+}
+
+#[test]
+fn entry_point_exists() {
+    let _entry = recipe::main as fn() -> std::process::ExitCode;
 }

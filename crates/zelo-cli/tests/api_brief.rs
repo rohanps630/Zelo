@@ -196,7 +196,7 @@ fn every_public_item_appears_in_the_brief() -> Result<(), Box<dyn std::error::Er
     collect("TextEdit", names_in_files(&textedit_files)?, &mut required);
     collect("Theme", pub_fn_names(&kit.join("theme.rs"))?, &mut required);
 
-    let missing: Vec<String> = required
+    let mut missing: Vec<String> = required
         .iter()
         .filter(|(_, name)| !brief.contains(name.as_str()))
         .map(|(label, name)| format!("{label}::{name}"))

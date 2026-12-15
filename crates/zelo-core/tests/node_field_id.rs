@@ -10,8 +10,10 @@ fn id(raw: u64) -> FieldId {
 
 #[test]
 fn a_reused_node_carries_the_new_field_id() {
-    let mut live = Node::default();
-    live.field_id = Some(id(1));
+    let mut live = Node {
+        field_id: Some(id(1)),
+        ..Node::default()
+    };
 
     let mut next = live.clone();
     next.field_id = Some(id(2));
@@ -30,8 +32,10 @@ fn a_reused_node_carries_the_new_field_id() {
 
 #[test]
 fn a_rebuild_that_drops_the_stamp_clears_it() {
-    let mut live = Node::default();
-    live.field_id = Some(id(7));
+    let mut live = Node {
+        field_id: Some(id(7)),
+        ..Node::default()
+    };
 
     let mut next = live.clone();
     next.field_id = None;

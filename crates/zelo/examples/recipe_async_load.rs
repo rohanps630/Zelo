@@ -36,6 +36,7 @@ pub enum FetchMsg {
 }
 
 /// Owns one fetch at a time; `begin` supersedes, `cancel` drops late results.
+#[derive(Debug)]
 pub struct AsyncApp {
     pub slot: TaskSlot,
     pub state: LoadState,
@@ -59,6 +60,11 @@ impl AsyncApp {
     }
 }
 
+impl Default for AsyncApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for AsyncApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();

@@ -16,6 +16,7 @@ pub enum Msg {
 }
 
 /// One destructive action behind a confirmation dialog.
+#[derive(Debug)]
 pub struct ConfirmApp {
     pub dialog_open: bool,
     pub deleted: bool,
@@ -47,6 +48,11 @@ impl ConfirmApp {
     }
 }
 
+impl Default for ConfirmApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for ConfirmApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();

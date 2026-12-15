@@ -51,12 +51,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.last_error = Some(message);
     }
 
-    /// Records a diagnostic that already carries its own code and fix.
-    pub(crate) fn report_diagnostic(&mut self, diagnostic: Diagnostic) {
-        self.last_error = Some(diagnostic.message.clone());
-        self.push_diagnostic(diagnostic);
-    }
-
     /// Nodes the debug positional-identity warning treats as live:
     /// in-flight motion tracks plus the hovered/pressed controls (focus
     /// itself is read from the arena by reconcile). Empty in release

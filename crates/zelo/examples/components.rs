@@ -199,6 +199,11 @@ impl ComponentsApp {
     }
 }
 
+impl Default for ComponentsApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for ComponentsApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();

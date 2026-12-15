@@ -150,13 +150,13 @@ fn repository_url(checkout: &Path) -> Result<String, String> {
             in_package = trimmed == "[workspace.package]";
             continue;
         }
-        if in_package && trimmed.starts_with("repository") {
-            if let Some(start) = trimmed.find('"')
-                && let Some(end) = trimmed.rfind('"')
-                && end > start
-            {
-                return Ok(trimmed[start + 1..end].to_owned());
-            }
+        if in_package
+            && trimmed.starts_with("repository")
+            && let Some(start) = trimmed.find('"')
+            && let Some(end) = trimmed.rfind('"')
+            && end > start
+        {
+            return Ok(trimmed[start + 1..end].to_owned());
         }
     }
     Err(format!(

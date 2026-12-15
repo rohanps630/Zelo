@@ -14,6 +14,7 @@ pub enum Msg {
     Save,
 }
 /// Theme + name settings backed by one `key=value` text file.
+#[derive(Debug)]
 pub struct SettingsApp {
     pub path: PathBuf,
     pub dark: bool,

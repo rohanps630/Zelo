@@ -17,8 +17,10 @@ fn a_default_node_has_no_source() {
 #[test]
 fn reuse_replaces_the_location_and_dirties_nothing() {
     let here = Location::caller();
-    let mut live = Node::default();
-    live.source_location = Some(here);
+    let mut live = Node {
+        source_location: Some(here),
+        ..Node::default()
+    };
     assert_eq!(live.source(), Some(here), "the stamped site round-trips");
 
     let mut next = live.clone();

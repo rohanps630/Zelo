@@ -18,8 +18,10 @@ fn payload(message: &ElMessage) -> Option<Msg> {
 #[test]
 fn a_reused_node_carries_the_new_message_not_a_stale_one() -> Result<(), Box<dyn std::error::Error>>
 {
-    let mut live = Node::default();
-    live.message = Some(ElMessage::new(Msg::Delete(1)));
+    let mut live = Node {
+        message: Some(ElMessage::new(Msg::Delete(1))),
+        ..Node::default()
+    };
 
     let mut next = live.clone();
     next.message = Some(ElMessage::new(Msg::Delete(2)));
@@ -43,8 +45,10 @@ fn a_reused_node_carries_the_new_message_not_a_stale_one() -> Result<(), Box<dyn
 
 #[test]
 fn a_rebuild_that_drops_the_message_clears_it() {
-    let mut live = Node::default();
-    live.message = Some(ElMessage::new(Msg::Delete(1)));
+    let mut live = Node {
+        message: Some(ElMessage::new(Msg::Delete(1))),
+        ..Node::default()
+    };
 
     let mut next = live.clone();
     next.message = None;

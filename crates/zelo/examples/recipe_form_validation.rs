@@ -15,6 +15,7 @@ pub enum Msg {
 }
 
 /// Two-field form: name (required) and email (format), gated submit.
+#[derive(Debug)]
 pub struct FormApp {
     pub name: TextEdit,
     pub email: TextEdit,
@@ -59,6 +60,11 @@ impl FormApp {
     }
 }
 
+impl Default for FormApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for FormApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();

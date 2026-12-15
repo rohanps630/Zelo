@@ -35,3 +35,8 @@ fn counter_and_controlled_field_behave() -> Result<(), Box<dyn std::error::Error
     assert!(violations.is_empty(), "{violations:?}");
     Ok(())
 }
+
+#[test]
+fn entry_point_exists() {
+    let _entry = from_react::main as fn() -> std::process::ExitCode;
+}

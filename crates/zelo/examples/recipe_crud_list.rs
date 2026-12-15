@@ -22,6 +22,7 @@ pub enum Msg {
     CancelEdit,
 }
 
+#[derive(Debug)]
 pub struct CrudApp {
     pub rows: Vec<Row>,
     pub draft: TextEdit,
@@ -52,6 +53,11 @@ impl CrudApp {
     }
 }
 
+impl Default for CrudApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for CrudApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();
@@ -78,16 +84,16 @@ impl App for CrudApp {
         if self.rows.is_empty() {
             root = root.child(text("Nothing here yet.").fg(theme.text_muted));
         }
-        for row in &self.rows {
+        for item in &self.rows {
             root = root.child(
                 row()
-                    .key(row.id)
+                    .key(item.id)
                     .gap(theme.space_sm)
                     .align(zelo_core::AlignItems::Center)
                     .children([
-                        text(row.label.clone()).fg(theme.text),
-                        button("Edit").on_press(Msg::Edit(row.id)),
-                        button("Delete").on_press(Msg::Delete(row.id)),
+                        text(item.label.clone()).fg(theme.text),
+                        button("Edit").on_press(Msg::Edit(item.id)),
+                        button("Delete").on_press(Msg::Delete(item.id)),
                     ]),
             );
         }

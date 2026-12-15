@@ -8,6 +8,7 @@ pub struct Row {
     pub id: u64,
     pub label: String,
 }
+#[derive(Debug)]
 pub struct ReorderApp {
     pub items: Vec<Row>,
     pub selected: Option<u64>,
@@ -80,22 +81,29 @@ impl ReorderApp {
         }
     }
 }
+impl Default for ReorderApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl App for ReorderApp {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();
         let mut list = col().key("rows").gap(4.0);
-        for row in &self.items {
-            let fill = (self.selected == Some(row.id))
-                .then_some(theme.surface_hover)
-                .unwrap_or(theme.surface);
+        for item in &self.items {
+            let fill = if self.selected == Some(item.id) {
+                theme.surface_hover
+            } else {
+                theme.surface
+            };
             list = list.child(
                 row()
-                    .key(row.id.to_string())
+                    .key(item.id.to_string())
                     .h(36.0)
                     .bg(fill)
                     .radius(theme.radius_sm)
                     .align(zelo_core::AlignItems::Center)
-                    .child(text(row.label.clone()).fg(theme.text)),
+                    .child(text(item.label.clone()).fg(theme.text)),
             );
         }
         col()
