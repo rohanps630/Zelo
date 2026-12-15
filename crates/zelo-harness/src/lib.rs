@@ -4,6 +4,7 @@ pub mod audit;
 pub mod contrast;
 pub mod driver;
 pub mod located;
+pub mod snapshot;
 pub mod sweep;
 pub mod verify;
 
@@ -111,6 +112,7 @@ pub use audit::{SnapshotReport, ViewportSpec};
 pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub use located::{DEFAULT_REPORT_CAP, Located, check_invariants_located, kind_name, report_json};
+pub use snapshot::{assert_snapshot, assert_snapshot_with, surface_checksum};
 pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
 pub use verify::{VerifyCell, VerifyOptions, VerifyReport, default_cells, verify_app};
 

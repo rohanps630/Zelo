@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
 use zelo_core::Size;
-use zelo_harness::{Agent, HarnessTarget};
+use zelo_harness::{Agent, HarnessTarget, surface_checksum};
 
 const VIEWPORT: Size = Size::new(900.0, 680.0);
 
@@ -71,16 +71,6 @@ fn masked_pixels(agent: &Agent<Runtime<Catalog>>) -> Vec<u8> {
     pixels
 }
 
-/// FNV-1a over the raw RGBA bytes: cheap, stable, and sensitive to one pixel.
-fn checksum(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -117,7 +107,7 @@ fn render_line(scale_factor: f32) -> Result<(String, String, Vec<u8>), Box<dyn s
         "{}x{} {:016x}",
         surface.width(),
         surface.height(),
-        checksum(&masked_pixels(&agent))
+        surface_checksum(&masked_pixels(&agent))
     );
     Ok((name, line, agent.encode_png()?))
 }
@@ -327,7 +317,7 @@ fn multi_page_grid_golden() -> Result<(), Box<dyn std::error::Error>> {
         let surface = agent.target().surface();
         let (width, height) = (surface.width() as usize, surface.height() as usize);
         let pixels = masked_pixels(&agent);
-        let hash = checksum(&pixels);
+        let hash = surface_checksum(&pixels);
         let grid = block_grid(&pixels, width, height);
         let line = format!(
             "{} {width}x{height} {hash:016x} {}",
