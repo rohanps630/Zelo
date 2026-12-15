@@ -60,32 +60,84 @@ pub fn tabs(
     selected: usize,
     state: impl Fn(&str) -> InteractionState,
 ) -> El {
+    tabs_core(theme, labels, selected, TabsPaint::Baked(&state))
+}
+
+/// Per-tab paint source for tab strips (ADR 0011).
+enum TabsPaint<'a> {
+    Baked(&'a dyn Fn(&str) -> InteractionState),
+    Auto(bool),
+}
+
+/// Shared tab-strip body (ADR 0011).
+#[track_caller]
+pub(crate) fn tabs_core(
+    theme: &Theme,
+    labels: &[&str],
+    selected: usize,
+    mode: TabsPaint<'_>,
+) -> El {
     let tabs: Vec<El> = labels
         .iter()
         .enumerate()
         .map(|(index, label)| {
             let active = index == selected;
-            let state = state(label);
-            let fill = if active {
-                theme.surface_elevated
-            } else if state.is_pressed() {
-                theme.surface_active
-            } else if state.is_hovered() {
-                theme.surface_hover
-            } else {
-                Color::TRANSPARENT
-            };
-            let text_color = if !state.is_enabled() {
-                theme.text_muted
-            } else if active || state.is_hovered() {
-                theme.text
-            } else {
-                theme.text_secondary
+            let (fill, text_color, hover_fill, active_fill, enabled, focused) = match &mode {
+                TabsPaint::Baked(resolve) => {
+                    let state = resolve(label);
+                    let fill = if active {
+                        theme.surface_elevated
+                    } else if state.is_pressed() {
+                        theme.surface_active
+                    } else if state.is_hovered() {
+                        theme.surface_hover
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    let text_color = if !state.is_enabled() {
+                        theme.text_muted
+                    } else if active || state.is_hovered() {
+                        theme.text
+                    } else {
+                        theme.text_secondary
+                    };
+                    (
+                        fill,
+                        text_color,
+                        fill,
+                        fill,
+                        state.is_enabled(),
+                        state.is_focused(),
+                    )
+                }
+                TabsPaint::Auto(enabled) => {
+                    let fills = if active {
+                        (
+                            theme.surface_elevated,
+                            theme.surface_elevated,
+                            theme.surface_elevated,
+                        )
+                    } else {
+                        (
+                            Color::TRANSPARENT,
+                            theme.surface_hover,
+                            theme.surface_active,
+                        )
+                    };
+                    let text_color = if !enabled {
+                        theme.text_muted
+                    } else if active {
+                        theme.text
+                    } else {
+                        theme.text_secondary
+                    };
+                    (fills.0, text_color, fills.1, fills.2, *enabled, false)
+                }
             };
             let mut tab = El::new()
                 .role(SemanticRole::Tab)
-                .focusable(state.is_enabled())
-                .disabled(!state.is_enabled())
+                .focusable(enabled)
+                .disabled(!enabled)
                 .checked(active)
                 .label(*label)
                 .text_display(label)
@@ -102,14 +154,33 @@ pub fn tabs(
                     FontWeight::Regular
                 })
                 .radius(theme.radius_sm);
-            if state.is_focused() {
-                tab = tab.border(theme.border_thick, theme.focus_ring);
-            } else if active {
-                tab = if theme.dark {
-                    tab.border(theme.border_hairline, theme.border_strong)
-                } else {
-                    tab.shadow(theme.shadow_sm)
-                };
+            match &mode {
+                TabsPaint::Baked(_) if focused => {
+                    tab = tab.border(theme.border_thick, theme.focus_ring);
+                }
+                TabsPaint::Baked(_) if active => {
+                    tab = if theme.dark {
+                        tab.border(theme.border_hairline, theme.border_strong)
+                    } else {
+                        tab.shadow(theme.shadow_sm)
+                    };
+                }
+                TabsPaint::Baked(_) => {}
+                TabsPaint::Auto(_) => {
+                    tab = tab
+                        .hover_bg(hover_fill)
+                        .hover_fg(theme.text)
+                        .active_bg(active_fill)
+                        .focus_border_width(theme.border_thick)
+                        .focus_border_color(theme.focus_ring);
+                    if active {
+                        tab = if theme.dark {
+                            tab.border(theme.border_hairline, theme.border_strong)
+                        } else {
+                            tab.shadow(theme.shadow_sm)
+                        };
+                    }
+                }
             }
             tab
         })
@@ -377,76 +448,7 @@ pub fn divider_vertical(theme: &Theme) -> El {
 #[must_use]
 #[track_caller]
 pub fn tabs_auto(theme: &Theme, labels: &[&str], selected: usize, enabled: bool) -> El {
-    let tabs: Vec<El> = labels
-        .iter()
-        .enumerate()
-        .map(|(index, label)| {
-            let active = index == selected;
-            let (fill, hover_fill, active_fill) = if active {
-                (
-                    theme.surface_elevated,
-                    theme.surface_elevated,
-                    theme.surface_elevated,
-                )
-            } else {
-                (
-                    Color::TRANSPARENT,
-                    theme.surface_hover,
-                    theme.surface_active,
-                )
-            };
-            let (bg, fg) = if !enabled {
-                (fill, theme.text_muted)
-            } else if active {
-                (fill, theme.text)
-            } else {
-                (fill, theme.text_secondary)
-            };
-            let mut tab = El::new()
-                .role(SemanticRole::Tab)
-                .focusable(enabled)
-                .disabled(!enabled)
-                .checked(active)
-                .label(*label)
-                .text_display(label)
-                .text_align(TextAlign::Center)
-                .center_vertical(true)
-                .px(TAB_PAD_X, theme.space_sm - 2.0)
-                .h(theme.row_h)
-                .bg(bg)
-                .fg(fg)
-                .hover_bg(hover_fill)
-                .hover_fg(theme.text)
-                .active_bg(active_fill)
-                .focus_border_width(theme.border_thick)
-                .focus_border_color(theme.focus_ring)
-                .font_size(theme.font_sm)
-                .font_weight(if active {
-                    FontWeight::Medium
-                } else {
-                    FontWeight::Regular
-                })
-                .radius(theme.radius_sm);
-            if active {
-                tab = if theme.dark {
-                    tab.border(theme.border_hairline, theme.border_strong)
-                } else {
-                    tab.shadow(theme.shadow_sm)
-                };
-            }
-            tab
-        })
-        .collect();
-
-    crate::row()
-        .gap(TAB_INSET)
-        .p(TAB_INSET)
-        .align(AlignItems::Center)
-        .align_self(zelo_core::AlignSelf::Start)
-        .bg(theme.input_bg)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_md)
-        .children(tabs)
+    tabs_core(theme, labels, selected, TabsPaint::Auto(enabled))
 }
 
 #[cfg(test)]
