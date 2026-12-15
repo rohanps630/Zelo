@@ -39,6 +39,7 @@ zelo-platform.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time.workspace = true
+wasm-bindgen-futures.workspace = true
 
 # This package's own tests and examples turn the opt-in features on for the
 # library they link against, without making them default for consumers.

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use zelo_cpu::RenderBackend;
 
-use super::{App, Runtime, WorkerMessage};
+use super::{App, Cx, ErrorCode, Runtime, WorkerMessage};
 
 /// Owner-side handle for one logical background task (e.g. one screen's
 /// export, one search box's query).
@@ -71,6 +71,53 @@ impl TaskSlot {
         let _ = self.next_generation();
     }
 
+    /// Drives `future` to completion and delivers its output to
+    /// `App::on_message` tagged with the returned token (ADR 0009).
+    ///
+    /// Desktop: one worker thread per spawn with a minimal std-only
+    /// `block_on`. wasm32: `spawn_local`. Delivery goes through the
+    /// ordinary tagged path, so cancelling, superseding, dropping the
+    /// slot, or shutting down drops a late result exactly like worker
+    /// messages. A panic while polling on desktop is caught and
+    /// delivered as [`SpawnPanic`] (the worker thread survives; the
+    /// default panic hook still prints). Returns `ZELO-023` when no
+    /// worker could be started.
+    pub fn spawn<F, T>(&self, cx: &Cx<'_>, future: F) -> Result<TaskToken, ErrorCode>
+    where
+        F: std::future::Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let token = self.begin();
+        let sender = cx.wakeup_sender();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tagged = token.clone();
+            let started = std::thread::Builder::new()
+                .name("zelo-spawn".to_owned())
+                .spawn(move || {
+                    let outcome =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| block_on(future)));
+                    match outcome {
+                        Ok(output) => sender.send_tagged(&tagged, output),
+                        Err(_) => sender.send_tagged(&tagged, SpawnPanic),
+                    }
+                });
+            if started.is_err() {
+                self.cancel();
+                return Err(ErrorCode::SpawnFailed);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let tagged = token.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                let output = future.await;
+                sender.send_tagged(&tagged, output);
+            });
+        }
+        Ok(token)
+    }
+
     /// True when `token` was issued by this slot and is still the live one.
     #[must_use]
     pub fn is_current(&self, token: &TaskToken) -> bool {
@@ -96,6 +143,33 @@ impl TaskSlot {
             {
                 return next;
             }
+        }
+    }
+}
+
+/// Delivered (instead of a value) when a spawned future panics while
+/// being polled on desktop (ADR 0009). Downcast it in `App::on_message`
+/// to observe the failure; the runtime itself is unaffected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpawnPanic;
+
+/// Minimal std-only `block_on`: park until the waker unparks us (ADR 0009).
+#[cfg(not(target_arch = "wasm32"))]
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    use std::task::{Context, Poll};
+    struct ThreadWaker(std::thread::Thread);
+    impl std::task::Wake for ThreadWaker {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::task::Waker::from(std::sync::Arc::new(ThreadWaker(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = Box::pin(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => std::thread::park(),
         }
     }
 }

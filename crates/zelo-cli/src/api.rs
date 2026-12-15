@@ -12,7 +12,7 @@
 use zelo::app::ErrorCode;
 
 /// Every error code, in numbering order (never renumbered).
-const ERROR_CODES: [ErrorCode; 22] = [
+const ERROR_CODES: [ErrorCode; 23] = [
     ErrorCode::DuplicateSiblingKey,
     ErrorCode::ViewMutation,
     ErrorCode::InvalidPhaseTransition,
@@ -35,6 +35,7 @@ const ERROR_CODES: [ErrorCode; 22] = [
     ErrorCode::ClippedByParent,
     ErrorCode::LowContrast,
     ErrorCode::TextOverflow,
+    ErrorCode::SpawnFailed,
 ];
 
 /// Renders the full brief. Deterministic: sections are curated constants
@@ -90,6 +91,7 @@ fn code_variant_name(code: ErrorCode) -> &'static str {
         ErrorCode::ClippedByParent => "ClippedByParent",
         ErrorCode::LowContrast => "LowContrast",
         ErrorCode::TextOverflow => "TextOverflow",
+        ErrorCode::SpawnFailed => "SpawnFailed",
     }
 }
 
@@ -187,7 +189,7 @@ const APP_SECTION: &str = r##"## `App` trait (only `view` is required)
 - `init(&mut self, cx)` — once at startup (bind shortcuts on `cx.keymap`, schedule timers).
 - `on_event(&mut self, event: AppEvent, cx) -> Update` — default `Update::None`. `AppEvent` includes `KeyDown`/`KeyRepeat`, `Text`, `ImePreedit`, `PointerMoved/Down/Up`, `Scroll`, `Activate { node, key, label }`, `Dismiss` (Escape in a dialog scope), `FocusChanged`, `ThemeChanged`, file drops.
 - `on_action(&mut self, action: ActionId, cx) -> Update` — `.action(..)` activations and keymap-bound actions.
-- `on_message(&mut self, message: WorkerMessage, cx) -> Update` — element payloads (auto-rebuild) and worker/timer messages (return `Rebuild` yourself); downcast with `message.downcast_ref::<T>()`.
+- `on_message(&mut self, message: WorkerMessage, cx) -> Update` — element payloads (auto-rebuild) and worker/timer messages (return `Rebuild` yourself); downcast with `message.downcast_ref::<T>()`. Drive futures with `TaskSlot::spawn(cx, async { .. })` (tagged delivery; panics arrive as `SpawnPanic`).
 - `on_diagnostic(&mut self, diagnostic: &Diagnostic, cx)` — called once per new runtime diagnostic after the frame.
 - `on_tick(&mut self, dt: f32, cx) -> Update` — per-frame advance (land pending focus here).
 - `theme(&self) -> Theme` (default dark), `background(&self) -> Color` (default `theme().bg`), `title(&self) -> Option<String>`.

@@ -4648,6 +4648,7 @@ version = "0.10.0"
 dependencies = [
  "accesskit",
  "png 0.17.16",
+ "wasm-bindgen-futures",
  "web-time",
  "zelo",
  "zelo-core",

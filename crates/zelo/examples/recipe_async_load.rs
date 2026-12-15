@@ -1,7 +1,6 @@
 //! Recipe: async load states over a `TaskSlot` — idle/loading/error/empty/
-//! data, with a fake fetch delivered by `after_tagged` and cancellation
-//! that drops the late result. Leaving the screen is `cancel()` (or just
-//! dropping the slot): the token goes stale and the runtime drops it.
+//! data, with a fake fetch delivered by `after_tagged` AND by
+//! `TaskSlot::spawn` (both styles); cancellation drops the late result.
 //!
 //! Run with `cargo run -p zelo --example recipe_async_load`.
 
@@ -24,6 +23,7 @@ pub enum LoadState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Msg {
     Load,
+    SpawnLoad,
     LoadEmpty,
     Fail,
     Cancel,
@@ -48,6 +48,16 @@ impl AsyncApp {
         Self {
             slot: TaskSlot::new(),
             state: LoadState::Idle,
+        }
+    }
+
+    fn start_spawn(&mut self, cx: &mut Cx<'_>) {
+        self.state = LoadState::Loading;
+        let spawned = self.slot.spawn(cx, async {
+            FetchMsg::Done(Ok(vec!["alpha".to_owned(), "beta".to_owned()]))
+        });
+        if let Err(code) = spawned {
+            self.state = LoadState::Failed(format!("spawn failed: {}", code.code()));
         }
     }
 
@@ -91,6 +101,7 @@ impl App for AsyncApp {
                 status,
                 row().gap(theme.space_sm).children([
                     button("Load").on_press(Msg::Load),
+                    button("Load (spawn)").on_press(Msg::SpawnLoad),
                     button("Load empty").on_press(Msg::LoadEmpty),
                     button("Fail").on_press(Msg::Fail),
                     button("Cancel").on_press(Msg::Cancel),
@@ -102,6 +113,7 @@ impl App for AsyncApp {
         if let Some(msg) = message.downcast_ref::<Msg>() {
             match msg {
                 Msg::Load => self.start(cx, Ok(vec!["alpha".to_owned(), "beta".to_owned()])),
+                Msg::SpawnLoad => self.start_spawn(cx),
                 Msg::LoadEmpty => self.start(cx, Ok(Vec::new())),
                 Msg::Fail => self.start(cx, Err("network unreachable".to_owned())),
                 Msg::Cancel => {

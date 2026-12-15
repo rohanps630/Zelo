@@ -35,6 +35,7 @@ fn code_table_is_stable_and_unique() {
         (ErrorCode::ClippedByParent, "ZELO-020"),
         (ErrorCode::LowContrast, "ZELO-021"),
         (ErrorCode::TextOverflow, "ZELO-022"),
+        (ErrorCode::SpawnFailed, "ZELO-023"),
     ];
     let mut codes: Vec<&str> = table.iter().map(|(_, code)| *code).collect();
     for (variant, code) in table {

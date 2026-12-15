@@ -35,3 +35,4 @@ hooks/hidden reactive store, no renderer rewrite) are recorded in
 | [0006](0006-explicit-ergonomics.md) | Explicit ergonomics: typed element messages, field binding, ambient theme, generated agent references | Accepted (Phase A ergonomics) |
 | [0007](0007-packaging.md) | Minimal `.app` bundler in the CLI; signing/notarization stays the author's | Accepted (Phase B) |
 | [0008](0008-text-direction.md) | Plumb taffy's direction as `El::text_direction` (mirrored rows, physical padding unchanged) | Accepted (Phase B) |
+| [0009](0009-async-bridge.md) | `TaskSlot::spawn` over the tagged-delivery path (thread-per-spawn desktop, spawn_local wasm) | Accepted (Phase B) |

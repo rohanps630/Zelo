@@ -64,6 +64,8 @@ pub enum ErrorCode {
     LowContrast,
     /// Measured text overflows its node's bounds (harness invariant).
     TextOverflow,
+    /// A background task could not be started (`TaskSlot::spawn`).
+    SpawnFailed,
 }
 
 impl ErrorCode {
@@ -93,6 +95,7 @@ impl ErrorCode {
             Self::ClippedByParent => "ZELO-020",
             Self::LowContrast => "ZELO-021",
             Self::TextOverflow => "ZELO-022",
+            Self::SpawnFailed => "ZELO-023",
         }
     }
 
@@ -195,6 +198,10 @@ impl ErrorCode {
             Self::TextOverflow => {
                 "shorten the text, widen the node, or clip it deliberately \
                  (.overflow(Overflow::Hidden))"
+            }
+            Self::SpawnFailed => {
+                "a background task could not be started: check thread limits \
+                 and retry, or fall back to a tagged timer/worker message"
             }
         }
     }

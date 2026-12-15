@@ -132,7 +132,7 @@ The public surface is frozen for 1.0 and machine-checkable:
   `PageId::ALL` + the curated family table in
   `zelo::catalog::manifest`, emitted by `zelo manifest`, and
   byte-pinned by the drift test (`docs/MANIFEST.md`).
-- **Error codes:** `ZELO-001`…`022` (`zelo::app::ErrorCode`,
+- **Error codes:** `ZELO-001`…`023` (`zelo::app::ErrorCode`,
   `docs/ERRORS.md`) classify the common mistakes without changing
   existing error types or messages.
 - **Doc ratchet:** `scripts/check_docs_ratchet.py` baselines the

@@ -21,7 +21,7 @@ pub use cx::Cx;
 pub use errors::ErrorCode;
 pub use reconcile::ReconcileStats;
 pub use runtime::{RESUME_DT, Runtime};
-pub use tasks::{TaskSlot, TaskToken};
+pub use tasks::{SpawnPanic, TaskSlot, TaskToken};
 pub use timers::TimerId;
 pub use wakeup::{WakeupSender, WorkerMessage};
 

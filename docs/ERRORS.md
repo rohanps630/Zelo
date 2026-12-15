@@ -37,6 +37,7 @@ the next number.
 | ZELO-020 | `ClippedByParent` | harness located invariants | A child extends past its parent (visible overflow). Give the parent `.overflow(Overflow::Scroll)` or reduce the child's `.w(..)`. |
 | ZELO-021 | `LowContrast` | harness located invariants | Text/background contrast is below the WCAG floor (4.5:1, 3:1 large). Adjust text/background theme tokens. |
 | ZELO-022 | `TextOverflow` | harness located invariants | Measured text overflows its node's bounds. Shorten the text, widen the node, or clip deliberately (`.overflow(Overflow::Hidden)`). |
+| ZELO-023 | `SpawnFailed` | `TaskSlot::spawn` worker start failure | The future never started. Check thread limits and retry, or fall back to a tagged timer/worker message. |
 
 ## API
 

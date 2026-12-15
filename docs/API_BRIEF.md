@@ -84,7 +84,7 @@ Interaction paint: `hover_bg` `hover_fg` `hover_border_width` `hover_border_colo
 - `init(&mut self, cx)` — once at startup (bind shortcuts on `cx.keymap`, schedule timers).
 - `on_event(&mut self, event: AppEvent, cx) -> Update` — default `Update::None`. `AppEvent` includes `KeyDown`/`KeyRepeat`, `Text`, `ImePreedit`, `PointerMoved/Down/Up`, `Scroll`, `Activate { node, key, label }`, `Dismiss` (Escape in a dialog scope), `FocusChanged`, `ThemeChanged`, file drops.
 - `on_action(&mut self, action: ActionId, cx) -> Update` — `.action(..)` activations and keymap-bound actions.
-- `on_message(&mut self, message: WorkerMessage, cx) -> Update` — element payloads (auto-rebuild) and worker/timer messages (return `Rebuild` yourself); downcast with `message.downcast_ref::<T>()`.
+- `on_message(&mut self, message: WorkerMessage, cx) -> Update` — element payloads (auto-rebuild) and worker/timer messages (return `Rebuild` yourself); downcast with `message.downcast_ref::<T>()`. Drive futures with `TaskSlot::spawn(cx, async { .. })` (tagged delivery; panics arrive as `SpawnPanic`).
 - `on_diagnostic(&mut self, diagnostic: &Diagnostic, cx)` — called once per new runtime diagnostic after the frame.
 - `on_tick(&mut self, dt: f32, cx) -> Update` — per-frame advance (land pending focus here).
 - `theme(&self) -> Theme` (default dark), `background(&self) -> Color` (default `theme().bg`), `title(&self) -> Option<String>`.
@@ -140,6 +140,7 @@ Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `su
 | ZELO-020 | `ClippedByParent` | give the parent .overflow(Overflow::Scroll) or reduce the child's .w(..) |
 | ZELO-021 | `LowContrast` | darken or lighten the text or its background until the contrast ratio meets the requirement (check the theme tokens) |
 | ZELO-022 | `TextOverflow` | shorten the text, widen the node, or clip it deliberately (.overflow(Overflow::Hidden)) |
+| ZELO-023 | `SpawnFailed` | a background task could not be started: check thread limits and retry, or fall back to a tagged timer/worker message |
 ## Recipes (copyable starting points, `docs/RECIPES.md`)
 
 - Form validation: `crates/zelo/examples/recipe_form_validation.rs`
