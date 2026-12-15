@@ -110,21 +110,12 @@ pub struct Node {
     pub interaction_styles: Option<Box<InteractionStyles>>,
     /// Declarative action dispatched to `App::on_action` when this node activates.
     pub action: Option<ActionId>,
-    /// Typed message delivered to `App::on_message` when this node activates
-    /// (`El::on_press`). Replaced on every rebuild, never part of change
-    /// detection, and never serialized into semantic JSON.
-    pub message: Option<crate::ElMessage>,
-    /// Text-edit instance painted by this node (`TextEdit::id`), so the app
-    /// can route editing by identity instead of key paths. Replaced on every
-    /// rebuild, never part of change detection, and never serialized into
-    /// semantic JSON.
-    pub field_id: Option<crate::FieldId>,
-    /// Construction site (`file:line:col`) of the element that planned this
-    /// node (D10), debug builds only — release builds carry no field at all.
+    /// Rarely-set extras (element message, field instance, source location),
+    /// boxed so plain nodes stay lean; `None` until a builder stamps one.
     /// Replaced on every rebuild, never part of change detection, and never
-    /// serialized into semantic JSON; read it through [`Node::source`].
-    #[cfg(debug_assertions)]
-    pub source_location: Option<&'static std::panic::Location<'static>>,
+    /// serialized into semantic JSON. Read via `message()` / `field_id()` /
+    /// `source()`.
+    pub extras: Option<Box<NodeExtras>>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -170,6 +161,22 @@ pub struct Node {
     pub shadow: Option<BoxShadow>,
 }
 
+/// Rarely-set per-node extras, boxed behind `Node::extras` so the common
+/// node stays small (Task 11 size gate). All three are replaced on every
+/// rebuild by `Node::reuse` and earn no dirty flags of their own.
+#[derive(Debug, Clone, Default)]
+pub struct NodeExtras {
+    /// Typed message delivered to `App::on_message` when this node activates
+    /// (`El::on_press`).
+    pub message: Option<crate::ElMessage>,
+    /// Text-edit instance painted by this node (`TextEdit::id`).
+    pub field_id: Option<crate::FieldId>,
+    /// Construction site (`file:line:col`) of the planning element (D10),
+    /// debug builds only.
+    #[cfg(debug_assertions)]
+    pub source_location: Option<&'static std::panic::Location<'static>>,
+}
+
 impl Default for Node {
     fn default() -> Self {
         Self {
@@ -200,10 +207,7 @@ impl Default for Node {
             live: None,
             interaction_styles: None,
             action: None,
-            message: None,
-            field_id: None,
-            #[cfg(debug_assertions)]
-            source_location: None,
+            extras: None,
             label: None,
             text: None,
             font_size: 14.0,

@@ -20,7 +20,8 @@ pub mod text;
 
 pub use action::{Action, ActionId, Keymap};
 pub use arena::{
-    Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeId, PhaseError, SemanticRole,
+    Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeExtras, NodeId, PhaseError,
+    SemanticRole,
 };
 pub use diagnostic::{Diagnostic, Severity};
 pub use field::FieldId;

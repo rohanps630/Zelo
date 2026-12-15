@@ -37,7 +37,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         {
             return false;
         }
-        let message = target.message.clone();
+        let message = target.message().cloned();
         let action = target.action;
         if let Some(message) = message {
             if action.is_some() {

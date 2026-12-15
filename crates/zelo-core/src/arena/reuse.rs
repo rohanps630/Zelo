@@ -9,10 +9,51 @@ impl Node {
     #[must_use]
     pub fn source(&self) -> Option<&'static std::panic::Location<'static>> {
         #[cfg(debug_assertions)]
-        let location = self.source_location;
+        let location = self
+            .extras
+            .as_deref()
+            .and_then(|extras| extras.source_location);
         #[cfg(not(debug_assertions))]
         let location = None;
         location
+    }
+
+    /// Stamps the construction site (debug builds; pair of [`Node::source`]).
+    #[cfg(debug_assertions)]
+    pub fn set_source_location(
+        &mut self,
+        location: Option<&'static std::panic::Location<'static>>,
+    ) {
+        self.extras_mut().source_location = location;
+    }
+
+    /// Typed message this node delivers on activation (`El::on_press`), if any.
+    #[must_use]
+    pub fn message(&self) -> Option<&crate::ElMessage> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.message.as_ref())
+    }
+
+    /// Sets the activation message carried by this node.
+    pub fn set_message(&mut self, message: Option<crate::ElMessage>) {
+        self.extras_mut().message = message;
+    }
+
+    /// Text-edit instance painted by this node, if any (D3 routing).
+    #[must_use]
+    pub fn field_id(&self) -> Option<crate::FieldId> {
+        self.extras.as_deref().and_then(|extras| extras.field_id)
+    }
+
+    /// Sets the text-edit instance painted by this node.
+    pub fn set_field_id(&mut self, id: Option<crate::FieldId>) {
+        self.extras_mut().field_id = id;
+    }
+
+    fn extras_mut(&mut self) -> &mut NodeExtras {
+        self.extras
+            .get_or_insert_with(|| Box::new(NodeExtras::default()))
     }
 
     /// Folds a rebuilt node into this live one, returning the dirt to schedule.

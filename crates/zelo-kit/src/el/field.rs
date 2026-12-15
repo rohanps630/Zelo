@@ -15,7 +15,7 @@ impl El {
     /// semantic JSON.
     #[must_use]
     pub fn field_id(mut self, id: FieldId) -> Self {
-        self.node.field_id = Some(id);
+        self.node.set_field_id(Some(id));
         self
     }
 }

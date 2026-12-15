@@ -8,15 +8,18 @@ fn id(raw: u64) -> FieldId {
     FieldId::from_raw(raw)
 }
 
+fn node_with(field_id: FieldId) -> Node {
+    let mut node = Node::default();
+    node.set_field_id(Some(field_id));
+    node
+}
+
 #[test]
 fn a_reused_node_carries_the_new_field_id() {
-    let mut live = Node {
-        field_id: Some(id(1)),
-        ..Node::default()
-    };
+    let mut live = node_with(id(1));
 
     let mut next = live.clone();
-    next.field_id = Some(id(2));
+    next.set_field_id(Some(id(2)));
 
     assert_eq!(
         live.reuse(next),
@@ -24,7 +27,7 @@ fn a_reused_node_carries_the_new_field_id() {
         "a new field id alone must not dirty paint or layout"
     );
     assert_eq!(
-        live.field_id,
+        live.field_id(),
         Some(id(2)),
         "the rebuilt id replaced the stale one"
     );
@@ -32,17 +35,14 @@ fn a_reused_node_carries_the_new_field_id() {
 
 #[test]
 fn a_rebuild_that_drops_the_stamp_clears_it() {
-    let mut live = Node {
-        field_id: Some(id(7)),
-        ..Node::default()
-    };
+    let mut live = node_with(id(7));
 
     let mut next = live.clone();
-    next.field_id = None;
+    next.set_field_id(None);
 
     assert_eq!(live.reuse(next), DirtyFlags::NONE);
     assert!(
-        live.field_id.is_none(),
+        live.field_id().is_none(),
         "a node that stops painting a TextEdit stops routing to it"
     );
 }

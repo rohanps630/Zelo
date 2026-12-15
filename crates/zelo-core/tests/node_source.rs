@@ -17,14 +17,12 @@ fn a_default_node_has_no_source() {
 #[test]
 fn reuse_replaces_the_location_and_dirties_nothing() {
     let here = Location::caller();
-    let mut live = Node {
-        source_location: Some(here),
-        ..Node::default()
-    };
+    let mut live = Node::default();
+    live.set_source_location(Some(here));
     assert_eq!(live.source(), Some(here), "the stamped site round-trips");
 
     let mut next = live.clone();
-    next.source_location = None;
+    next.set_source_location(None);
     assert_eq!(
         live.reuse(next),
         DirtyFlags::NONE,

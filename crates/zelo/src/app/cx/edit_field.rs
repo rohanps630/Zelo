@@ -48,6 +48,6 @@ impl Cx<'_> {
             && self
                 .arena
                 .get(focused)
-                .is_some_and(|node| node.field_id == Some(id))
+                .is_some_and(|node| node.field_id() == Some(id))
     }
 }

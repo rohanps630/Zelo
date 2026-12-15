@@ -52,7 +52,7 @@ impl El {
     /// the conflict once (`ZELO-015`).
     #[must_use]
     pub fn on_press<M: Clone + Send + Sync + 'static>(mut self, msg: M) -> Self {
-        self.node.message = Some(ElMessage::new(msg));
+        self.node.set_message(Some(ElMessage::new(msg)));
         self.node.focusable = true;
         if self.node.role == SemanticRole::Container {
             self.node.role = SemanticRole::Button;

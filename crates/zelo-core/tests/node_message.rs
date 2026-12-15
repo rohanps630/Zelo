@@ -15,26 +15,26 @@ fn payload(message: &ElMessage) -> Option<Msg> {
     message.instantiate().downcast_ref::<Msg>().cloned()
 }
 
+fn node_with(message: Msg) -> Node {
+    let mut node = Node::default();
+    node.set_message(Some(ElMessage::new(message)));
+    node
+}
+
 #[test]
 fn a_reused_node_carries_the_new_message_not_a_stale_one() -> Result<(), Box<dyn std::error::Error>>
 {
-    let mut live = Node {
-        message: Some(ElMessage::new(Msg::Delete(1))),
-        ..Node::default()
-    };
+    let mut live = node_with(Msg::Delete(1));
 
     let mut next = live.clone();
-    next.message = Some(ElMessage::new(Msg::Delete(2)));
+    next.set_message(Some(ElMessage::new(Msg::Delete(2))));
 
     assert_eq!(
         live.reuse(next),
         DirtyFlags::NONE,
         "a new message alone must not dirty paint or layout"
     );
-    let live_message = live
-        .message
-        .as_ref()
-        .ok_or("the message must survive reuse")?;
+    let live_message = live.message().ok_or("the message must survive reuse")?;
     assert_eq!(
         payload(live_message),
         Some(Msg::Delete(2)),
@@ -45,17 +45,14 @@ fn a_reused_node_carries_the_new_message_not_a_stale_one() -> Result<(), Box<dyn
 
 #[test]
 fn a_rebuild_that_drops_the_message_clears_it() {
-    let mut live = Node {
-        message: Some(ElMessage::new(Msg::Delete(1))),
-        ..Node::default()
-    };
+    let mut live = node_with(Msg::Delete(1));
 
     let mut next = live.clone();
-    next.message = None;
+    next.set_message(None);
 
     assert_eq!(live.reuse(next), DirtyFlags::NONE);
     assert!(
-        live.message.is_none(),
+        live.message().is_none(),
         "removing .on_press from the view removes the delivery"
     );
 }
@@ -72,10 +69,7 @@ fn every_activation_gets_a_fresh_clone() -> Result<(), Box<dyn std::error::Error
 
 #[test]
 fn debug_never_prints_the_payload() {
-    let node = Node {
-        message: Some(ElMessage::new(Msg::Delete(99))),
-        ..Node::default()
-    };
+    let node = node_with(Msg::Delete(99));
     let rendered = format!("{node:?}");
     assert!(rendered.contains("ElMessage(..)"), "got {rendered}");
     assert!(

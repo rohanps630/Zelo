@@ -51,12 +51,16 @@ impl El {
     #[must_use]
     #[track_caller]
     pub fn new() -> Self {
+        #[cfg(debug_assertions)]
+        let node = {
+            let mut node = Node::default();
+            node.set_source_location(Some(std::panic::Location::caller()));
+            node
+        };
+        #[cfg(not(debug_assertions))]
+        let node = Node::default();
         Self {
-            node: Node {
-                #[cfg(debug_assertions)]
-                source_location: Some(std::panic::Location::caller()),
-                ..Node::default()
-            },
+            node,
             children: Vec::new(),
         }
     }
