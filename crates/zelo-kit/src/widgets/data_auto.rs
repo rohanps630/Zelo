@@ -190,6 +190,7 @@ pub fn tree_auto(theme: &Theme, roots: &[TreeNode], state: &TreeState, enabled: 
         .children(rows)
 }
 
+#[track_caller]
 fn tree_row_auto(
     theme: &Theme,
     node: &TreeNode,
@@ -198,55 +199,12 @@ fn tree_row_auto(
     state: &TreeState,
     enabled: bool,
 ) -> El {
-    let expanded = state.is_expanded(path);
-    let disclosure = if node.is_leaf() {
-        // Reserved column (C8): same width as the chevron, painted empty.
-        El::new()
-            .w(TREE_DISCLOSURE_COL)
-            .h(DISCLOSURE_SIZE)
-            .flex_shrink(0.0)
-    } else {
-        El::new()
-            .w(TREE_DISCLOSURE_COL)
-            .h(DISCLOSURE_SIZE)
-            .flex_shrink(0.0)
-            .fg(theme.text_muted)
-            .icon(if expanded {
-                IconKind::ChevronDown
-            } else {
-                IconKind::ChevronRight
-            })
-    };
-    let mut row = crate::row()
-        .role(SemanticRole::TreeItem)
-        .level(depth as u32)
-        .label(node.label.clone())
-        .focusable(enabled)
-        .disabled(!enabled)
-        .align(AlignItems::Center)
-        .gap(theme.space_xs)
-        .h(theme.row_h)
-        .px(TREE_INDENT * depth as f32 + theme.space_xs, 0.0)
-        .bg(Color::TRANSPARENT)
-        .hover_bg(theme.surface_hover)
-        .active_bg(theme.surface_active)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(theme.focus_ring)
-        .radius(theme.radius_sm)
-        .children([
-            disclosure,
-            crate::text(node.label.clone())
-                .font_size(theme.font_md)
-                .fg(if enabled {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
-                .flex_grow(1.0)
-                .text_wrap(false),
-        ]);
-    if !node.is_leaf() {
-        row = row.expanded(expanded);
-    }
-    row
+    super::tree::tree_row_core(
+        theme,
+        node,
+        path,
+        depth,
+        state,
+        super::PaintMode::Auto(enabled),
+    )
 }

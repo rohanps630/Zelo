@@ -125,6 +125,7 @@ pub fn tree(
         .children(rows)
 }
 
+#[track_caller]
 fn tree_row(
     theme: &Theme,
     node: &TreeNode,
@@ -133,13 +134,35 @@ fn tree_row(
     state: &TreeState,
     interaction: InteractionState,
 ) -> El {
+    tree_row_core(
+        theme,
+        node,
+        path,
+        depth,
+        state,
+        super::PaintMode::Baked(interaction),
+    )
+}
+
+/// Shared tree-row body (ADR 0011).
+#[track_caller]
+pub(crate) fn tree_row_core(
+    theme: &Theme,
+    node: &TreeNode,
+    path: &[usize],
+    depth: usize,
+    state: &TreeState,
+    mode: super::PaintMode,
+) -> El {
     let expanded = state.is_expanded(path);
-    let fill = if interaction.is_pressed() && interaction.is_enabled() {
-        theme.surface_active
-    } else if interaction.is_hovered() {
-        theme.surface_hover
-    } else {
-        Color::TRANSPARENT
+    let enabled = mode.enabled();
+    let fill = match mode.baked() {
+        Some(interaction) if interaction.is_pressed() && interaction.is_enabled() => {
+            theme.surface_active
+        }
+        Some(interaction) if interaction.is_hovered() => theme.surface_hover,
+        Some(_) => Color::TRANSPARENT,
+        None => Color::TRANSPARENT,
     };
     let disclosure = if node.is_leaf() {
         // Reserved column (C8): same width as the chevron, painted empty.
@@ -163,8 +186,8 @@ fn tree_row(
         .role(SemanticRole::TreeItem)
         .level(depth as u32)
         .label(node.label.clone())
-        .focusable(interaction.is_enabled())
-        .disabled(!interaction.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .align(AlignItems::Center)
         .gap(theme.space_xs)
         .h(theme.row_h)
@@ -175,7 +198,7 @@ fn tree_row(
             disclosure,
             crate::text(node.label.clone())
                 .font_size(theme.font_md)
-                .fg(if interaction.is_enabled() {
+                .fg(if enabled {
                     theme.text
                 } else {
                     theme.text_muted
@@ -183,9 +206,19 @@ fn tree_row(
                 .flex_grow(1.0)
                 .text_wrap(false),
         ]);
-    // Visible keyboard focus: rows are Tab stops, so the ring must paint.
-    if interaction.is_focused() {
-        row = row.border(theme.border_thick, theme.focus_ring);
+    match mode.baked() {
+        // Visible keyboard focus: rows are Tab stops, so the ring must paint.
+        Some(interaction) if interaction.is_focused() => {
+            row = row.border(theme.border_thick, theme.focus_ring);
+        }
+        Some(_) => {}
+        None => {
+            row = row
+                .hover_bg(theme.surface_hover)
+                .active_bg(theme.surface_active)
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring);
+        }
     }
     // Only branch rows announce an expanded state; leaves leave it unset.
     if !node.is_leaf() {
