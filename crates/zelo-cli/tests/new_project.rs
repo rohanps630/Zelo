@@ -115,7 +115,13 @@ fn git_mode_pins_the_repository_at_head() -> Result<(), Box<dyn std::error::Erro
         .lines()
         .find(|line| line.contains("rev = "))
         .unwrap_or_default();
-    let rev = rev_line.split('"').nth(1).unwrap_or_default();
+    let rev = rev_line
+        .split("rev = \"")
+        .nth(1)
+        .unwrap_or_default()
+        .split('"')
+        .next()
+        .unwrap_or_default();
     assert_eq!(rev.len(), 40, "full HEAD sha in: {rev_line}");
     assert!(rev.chars().all(|c| c.is_ascii_hexdigit()), "{rev}");
 

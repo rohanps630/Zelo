@@ -117,28 +117,28 @@ Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `su
 
 | Code | Variant | Guidance |
 |---|---|---|
-| ZELO-001 | `DuplicateSiblingKey` |  |
-| ZELO-002 | `ViewMutation` |  |
-| ZELO-003 | `InvalidPhaseTransition` |  |
-| ZELO-004 | `CycleOrDepthLimit` |  |
-| ZELO-005 | `MissingFeature` |  |
-| ZELO-006 | `WrongFieldKey` |  |
-| ZELO-007 | `BadScaleFactor` |  |
-| ZELO-008 | `MissingGpuAdapter` |  |
-| ZELO-009 | `InvalidManifest` |  |
-| ZELO-010 | `LayoutFailed` |  |
-| ZELO-011 | `RenderFailed` |  |
-| ZELO-012 | `ViewDepthTruncated` |  |
-| ZELO-013 | `WindowCreateFailed` |  |
-| ZELO-014 | `RuntimeNotice` |  |
-| ZELO-015 | `ActionMessageConflict` |  |
-| ZELO-016 | `PositionalIdentityShift` |  |
-| ZELO-017 | `ZeroSizedVisible` |  |
-| ZELO-018 | `OffscreenFocus` |  |
-| ZELO-019 | `OverlappingInteractiveTargets` |  |
-| ZELO-020 | `ClippedByParent` |  |
-| ZELO-021 | `LowContrast` |  |
-| ZELO-022 | `TextOverflow` |  |
+| ZELO-001 | `DuplicateSiblingKey` | duplicate sibling key: keys must be unique under one parent; later occurrences were re-keyed positionally (identity stable) — give each dynamic row a distinct .key(..) |
+| ZELO-002 | `ViewMutation` | cannot mutate the UI arena during paint or view(): build and mutate the tree in App::view planning / input handlers (InputMutation/LayoutFlush), never in PaintReadOnly |
+| ZELO-003 | `InvalidPhaseTransition` | invalid frame-phase transition: phases advance InputMutation -> LayoutFlush -> PaintReadOnly -> InputMutation |
+| ZELO-004 | `CycleOrDepthLimit` | tree attach refused: it would form a cycle or exceed the arena depth cap; check the parent/child wiring |
+| ZELO-005 | `MissingFeature` | this operation is unavailable in the current build or platform backend; enable the documented feature or use the headless/web fallback (see docs/PLATFORMS.md) |
+| ZELO-006 | `WrongFieldKey` | text was routed to a field that does not own focus: call cx.edit_field(&mut self.field, &event) so the focused field's instance id decides, or match cx.focused_key() against the field's .key(..) — never route by label |
+| ZELO-007 | `BadScaleFactor` | scale factor must be finite and positive; sub-1.0 scales are clamped to 1.0 by the harness, zero/NaN is rejected |
+| ZELO-008 | `MissingGpuAdapter` | no GPU adapter was found; run_gpu falls back to the CPU renderer at startup (no auto-switching later) |
+| ZELO-009 | `InvalidManifest` | manifest document failed schema-v1 validation; regenerate it with `zelo manifest` (see docs/MANIFEST.md) |
+| ZELO-010 | `LayoutFailed` | layout failed this frame; bounds are stale and the next frame recomputes instead of trusting them |
+| ZELO-011 | `RenderFailed` | rendering failed this frame; the surface was not marked valid and the frame retries on the next redraw |
+| ZELO-012 | `ViewDepthTruncated` | view depth exceeds MAX_EL_DEPTH (512); deepest content was truncated — flatten the view tree |
+| ZELO-013 | `WindowCreateFailed` | the native window could not be created; check the display server / desktop session (see docs/PLATFORMS.md) |
+| ZELO-014 | `RuntimeNotice` | a runtime condition was reported; read the diagnostic message — it names the queue or pipeline that dropped work |
+| ZELO-015 | `ActionMessageConflict` | a control declared both .action(..) and .on_press(..): the element message is delivered and the typed action is ignored — keep exactly one of the two on a control |
+| ZELO-016 | `PositionalIdentityShift` | an unkeyed dynamic list changed size around the focused or live control, so identity shifted by slot: focus/state now belongs to a different row — give dynamic rows a stable .key(..) (debug builds only) |
+| ZELO-017 | `ZeroSizedVisible` | give the node a size (.w(..)/.h(..) or layout) or hide it (.visible(false)) |
+| ZELO-018 | `OffscreenFocus` | scroll or resize so the focused control stays in the viewport; check focus is not restored to an offscreen row |
+| ZELO-019 | `OverlappingInteractiveTargets` | separate the two controls (layout gap or stack) so their bounds no longer overlap |
+| ZELO-020 | `ClippedByParent` | give the parent .overflow(Overflow::Scroll) or reduce the child's .w(..) |
+| ZELO-021 | `LowContrast` | darken or lighten the text or its background until the contrast ratio meets the requirement (check the theme tokens) |
+| ZELO-022 | `TextOverflow` | shorten the text, widen the node, or clip it deliberately (.overflow(Overflow::Hidden)) |
 ## Recipes (copyable starting points, `docs/RECIPES.md`)
 
 - Form validation: `crates/zelo/examples/recipe_form_validation.rs`

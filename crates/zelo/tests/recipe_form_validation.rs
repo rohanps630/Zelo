@@ -31,10 +31,11 @@ fn validation_gates_submit_and_shows_errors() -> Result<(), Box<dyn std::error::
     let app = agent.target().app();
     assert!(app.attempted, "Enter submitted the form");
     assert!(!app.saved, "invalid email blocks the save");
-    let error_shown = agent
-        .arena()
-        .iter()
-        .any(|(_, node)| node.label.as_deref() == Some("Enter a valid email address."));
+    let error_shown = agent.arena().iter().any(|(_, node)| {
+        node.label
+            .as_deref()
+            .is_some_and(|label| label.contains("Enter a valid email address."))
+    });
     assert!(error_shown, "field_with shows the email error");
 
     // Fix the email (select all, retype) and save for real.

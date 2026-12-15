@@ -92,7 +92,10 @@ fn focus_topic_names_the_focused_node() -> Result<(), Box<dyn std::error::Error>
     assert!(focused.get("at").is_some(), "the node entry carries `at`");
     #[cfg(debug_assertions)]
     if let Some(at) = focused.get("at").and_then(Value::as_str) {
-        assert!(at.ends_with("inspect.rs"), "site is this test file: {at}");
+        assert!(
+            at.contains("tests/inspect.rs"),
+            "site is this test file: {at}"
+        );
     }
     Ok(())
 }
