@@ -320,23 +320,10 @@ fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
     row
 }
 
-/// One command row: label, optional right-aligned shortcut, and its states.
-fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
+/// Shared menu-row body (ADR 0011).
+#[track_caller]
+fn menu_row_core(theme: &Theme, item: MenuItem<'_>, mode: super::PaintMode) -> El {
     let enabled = !item.disabled;
-    // Phase 5 (D4): selected rows hold `accent_subtle`; a focused row
-    // shows a hover-level fill in addition to its focus border, so
-    // keyboard position reads at a glance in the open menu.
-    let fill = if !enabled {
-        Color::TRANSPARENT
-    } else if item.selected {
-        theme.accent_subtle
-    } else if state.is_pressed() {
-        theme.surface_active
-    } else if state.is_hovered() || state.is_focused() {
-        theme.surface_hover
-    } else {
-        Color::TRANSPARENT
-    };
     let fg = if !enabled {
         theme.text_muted
     } else if item.destructive {
@@ -344,7 +331,44 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
     } else {
         theme.text
     };
-
+    // Phase 5 (D4): the chosen row keeps the select dropdown's
+    // `accent_subtle` fill in every state; keyboard focus adds a
+    // visible fill (`surface_hover`, or the selected tint) on top of
+    // the inset focus border — hover/press/focus no longer differ by
+    // border alone. Baked mode picks the same fills from the snapshot.
+    let (fill, hover_fill, active_fill, focus_fill) = match mode.baked() {
+        Some(state) => {
+            let fill = if !enabled {
+                Color::TRANSPARENT
+            } else if item.selected {
+                theme.accent_subtle
+            } else if state.is_pressed() {
+                theme.surface_active
+            } else if state.is_hovered() || state.is_focused() {
+                theme.surface_hover
+            } else {
+                Color::TRANSPARENT
+            };
+            (fill, fill, fill, fill)
+        }
+        None => {
+            if item.selected {
+                (
+                    theme.accent_subtle,
+                    theme.accent_subtle,
+                    theme.accent_subtle,
+                    theme.accent_subtle,
+                )
+            } else {
+                (
+                    Color::TRANSPARENT,
+                    theme.surface_hover,
+                    theme.surface_active,
+                    theme.surface_hover,
+                )
+            }
+        }
+    };
     let mut row = crate::row()
         .role(SemanticRole::MenuItem)
         .focusable(enabled)
@@ -367,8 +391,19 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
                 .flex_grow(1.0)
                 .text_wrap(false),
         );
-    if state.is_focused() {
-        row = row.border(theme.border_thick, theme.focus_ring);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            row = row.border(theme.border_thick, theme.focus_ring);
+        }
+        Some(_) => {}
+        None => {
+            row = row
+                .hover_bg(hover_fill)
+                .active_bg(active_fill)
+                .focus_bg(focus_fill)
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring);
+        }
     }
     if let Some(shortcut) = item.shortcut {
         row = row.child(
@@ -380,4 +415,9 @@ fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
         );
     }
     row
+}
+
+#[track_caller]
+fn menu_row(theme: &Theme, item: MenuItem<'_>, state: InteractionState) -> El {
+    menu_row_core(theme, item, super::PaintMode::Baked(state))
 }
