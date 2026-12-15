@@ -5,6 +5,7 @@
 use zelo_core::{AlignItems, Edges, FontWeight, IconKind, Point, Rect, SemanticRole};
 
 use super::controls::{ButtonVariant, button_styled, slider};
+use super::controls_auto::{button_auto, slider_auto};
 use crate::{El, InteractionState, TextEdit, Theme, divider};
 
 /// Height of an accordion header row.
@@ -416,8 +417,34 @@ pub fn number_input_styled(
     } else {
         plus_interaction
     };
+    number_input_core(
+        theme,
+        label,
+        state,
+        edit,
+        super::PaintMode::Baked(field_interaction),
+        super::PaintMode::Baked(minus),
+        super::PaintMode::Baked(plus),
+    )
+}
+
+/// Shared number-input body (ADR 0011): steppers and field paint per mode.
+#[track_caller]
+pub(crate) fn number_input_core(
+    theme: &Theme,
+    label: &str,
+    state: &NumberInputState,
+    edit: &TextEdit,
+    field_mode: super::PaintMode,
+    minus_mode: super::PaintMode,
+    plus_mode: super::PaintMode,
+) -> El {
     let minus_label = format!("{label} decrease");
     let plus_label = format!("{label} increase");
+    let field = match field_mode {
+        super::PaintMode::Baked(state) => edit.view_state(theme, state),
+        super::PaintMode::Auto(enabled) => edit.view_auto(theme, enabled),
+    };
     crate::row()
         .role(SemanticRole::Container)
         .label(label)
@@ -425,7 +452,7 @@ pub fn number_input_styled(
         .align(AlignItems::Center)
         .h(theme.control_h)
         .children([
-            stepper_button(theme, IconKind::Minus, minus)
+            stepper_button_core(theme, IconKind::Minus, minus_mode)
                 .w(STEPPER_WIDTH)
                 .label(minus_label)
                 .numeric(
@@ -433,8 +460,8 @@ pub fn number_input_styled(
                     f64::from(state.min),
                     f64::from(state.max),
                 ),
-            edit.view_state(theme, field_interaction).flex_grow(1.0),
-            stepper_button(theme, IconKind::Plus, plus)
+            field.flex_grow(1.0),
+            stepper_button_core(theme, IconKind::Plus, plus_mode)
                 .w(STEPPER_WIDTH)
                 .label(plus_label)
                 .numeric(
@@ -449,22 +476,37 @@ pub fn number_input_styled(
 /// at 16px inside the unchanged 34px hit target, instead of the ASCII
 /// `-`/`+` text glyphs. The accessible name rides `.label(..)` at the
 /// call site; the button itself carries no text.
-fn stepper_button(theme: &Theme, kind: IconKind, state: InteractionState) -> El {
-    let glyph = if state.is_enabled() {
+#[track_caller]
+fn stepper_button_core(theme: &Theme, kind: IconKind, mode: super::PaintMode) -> El {
+    let enabled = mode.enabled();
+    let glyph = if enabled {
         theme.text
     } else {
         theme.text_muted
     };
-    button_styled(theme, "", ButtonVariant::Secondary, state)
-        .px(0.0, 0.0)
-        .child(
-            El::new()
-                .w(16.0)
-                .h(16.0)
-                .flex_shrink(0.0)
-                .fg(glyph)
-                .icon(kind),
-        )
+    let base = match mode {
+        super::PaintMode::Baked(state) => button_styled(theme, "", ButtonVariant::Secondary, state),
+        super::PaintMode::Auto(enabled) => {
+            button_auto(theme, "", ButtonVariant::Secondary, enabled)
+        }
+    };
+    base.px(0.0, 0.0).child(
+        El::new()
+            .w(16.0)
+            .h(16.0)
+            .flex_shrink(0.0)
+            .fg(glyph)
+            .icon(kind),
+    )
+}
+
+/// Icon-only secondary stepper button (B8): a true `Minus`/`Plus` glyph
+/// at 16px inside the unchanged 34px hit target, instead of the ASCII
+/// `-`/`+` text glyphs. The accessible name rides `.label(..)` at the
+/// call site; the button itself carries no text.
+#[track_caller]
+fn stepper_button(theme: &Theme, kind: IconKind, state: InteractionState) -> El {
+    stepper_button_core(theme, kind, super::PaintMode::Baked(state))
 }
 
 /// Ranged slider state: a value clamped to `[min, max]` with pointer and
@@ -557,7 +599,34 @@ pub fn range_slider(
     width: f32,
     interaction: InteractionState,
 ) -> El {
-    slider(theme, label, state.normalized(), width, interaction).numeric(
+    range_slider_core(
+        theme,
+        label,
+        state,
+        width,
+        super::PaintMode::Baked(interaction),
+    )
+}
+
+/// Shared range-slider body (ADR 0011): the unified slider face with
+/// the real numeric range re-announced.
+#[track_caller]
+pub(crate) fn range_slider_core(
+    theme: &Theme,
+    label: &str,
+    state: &RangeSliderState,
+    width: f32,
+    mode: super::PaintMode,
+) -> El {
+    let base = match mode {
+        super::PaintMode::Baked(interaction) => {
+            slider(theme, label, state.normalized(), width, interaction)
+        }
+        super::PaintMode::Auto(enabled) => {
+            slider_auto(theme, label, state.normalized(), width, enabled)
+        }
+    };
+    base.numeric(
         f64::from(state.value),
         f64::from(state.min),
         f64::from(state.max),

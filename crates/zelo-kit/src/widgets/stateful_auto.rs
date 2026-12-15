@@ -68,52 +68,15 @@ pub fn number_input_auto(
     edit: &TextEdit,
     enabled: bool,
 ) -> El {
-    let minus_label = format!("{label} decrease");
-    let plus_label = format!("{label} increase");
-    let stepper = |kind: IconKind, step_label: String, step_on: bool| {
-        let base = if step_on {
-            button_auto(theme, "", ButtonVariant::Secondary, true)
-        } else {
-            button_styled(
-                theme,
-                "",
-                ButtonVariant::Secondary,
-                InteractionState::IDLE.disable(),
-            )
-        };
-        let glyph = if step_on {
-            theme.text
-        } else {
-            theme.text_muted
-        };
-        base.px(0.0, 0.0)
-            .child(
-                El::new()
-                    .w(16.0)
-                    .h(16.0)
-                    .flex_shrink(0.0)
-                    .fg(glyph)
-                    .icon(kind),
-            )
-            .w(STEPPER_WIDTH)
-            .label(step_label)
-            .numeric(
-                f64::from(state.value()),
-                f64::from(state.min()),
-                f64::from(state.max()),
-            )
-    };
-    crate::row()
-        .role(SemanticRole::Container)
-        .label(label)
-        .gap(theme.space_sm)
-        .align(AlignItems::Center)
-        .h(theme.control_h)
-        .children([
-            stepper(IconKind::Minus, minus_label, state.value() > state.min()),
-            edit.view_auto(theme, enabled).flex_grow(1.0),
-            stepper(IconKind::Plus, plus_label, state.value() < state.max()),
-        ])
+    super::stateful::number_input_core(
+        theme,
+        label,
+        state,
+        edit,
+        super::PaintMode::Auto(enabled),
+        super::PaintMode::Auto(state.value() > state.min()),
+        super::PaintMode::Auto(state.value() < state.max()),
+    )
 }
 
 /// State-free [`super::stateful::range_slider`]: the slider face is
@@ -127,11 +90,7 @@ pub fn range_slider_auto(
     width: f32,
     enabled: bool,
 ) -> El {
-    slider_auto(theme, label, state.normalized(), width, enabled).numeric(
-        f64::from(state.value()),
-        f64::from(state.min()),
-        f64::from(state.max()),
-    )
+    super::stateful::range_slider_core(theme, label, state, width, super::PaintMode::Auto(enabled))
 }
 
 /// State-free [`super::color::color_picker`]: hue, saturation, and
