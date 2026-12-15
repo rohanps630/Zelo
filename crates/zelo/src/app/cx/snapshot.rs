@@ -27,7 +27,7 @@ impl Cx<'_> {
         self.interaction_read.borrow_mut().mark_key(key);
     }
 
-    fn mark_focus_read(&self) {
+    pub(super) fn mark_focus_read(&self) {
         self.interaction_read.borrow_mut().mark_focus();
     }
 

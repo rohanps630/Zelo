@@ -107,7 +107,7 @@ fn layout_payload<T: HarnessTarget>(agent: &Agent<T>) -> Value {
         "nodes": agent.arena().len(),
         "violations": located.len(),
         "violations_by_kind": by_kind,
-        "diagnostics": serde_json::from_str(&report_json(&located, 0)).unwrap_or_default(),
+        "diagnostics": serde_json::from_str::<Value>(&report_json(&located, 0)).unwrap_or_default(),
     })
 }
 
@@ -177,7 +177,7 @@ fn diagnostics_payload<T: HarnessTarget>(agent: &Agent<T>) -> Value {
         .collect();
     json!({
         "topic": "diagnostics",
-        "report": serde_json::from_str(&report_json(&located, 0)).unwrap_or_default(),
+        "report": serde_json::from_str::<Value>(&report_json(&located, 0)).unwrap_or_default(),
         "runtime": runtime,
     })
 }

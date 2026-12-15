@@ -223,7 +223,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         "frame_errors": frame_errors,
         "first_frame_error": first_frame_error,
         "pngs": pngs,
-        "diagnostics": serde_json::from_str(&report_json(&all_located, 0)).unwrap_or_default(),
+        "diagnostics": serde_json::from_str::<serde_json::Value>(&report_json(&all_located, 0)).unwrap_or_default(),
         "results": details,
     });
     println!("{payload}");
