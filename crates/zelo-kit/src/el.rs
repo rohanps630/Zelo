@@ -3,6 +3,7 @@
 mod a11y;
 mod conditional;
 mod interaction;
+mod message;
 mod plan;
 mod text_style;
 mod transform;
