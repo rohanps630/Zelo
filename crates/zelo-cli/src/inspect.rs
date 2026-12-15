@@ -10,10 +10,8 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use zelo::app::{ErrorCode, Runtime};
 use zelo::catalog::{Catalog, PageId};
-use zelo_core::{Color, Rect, Size};
-use zelo_harness::{
-    Agent, InvariantViolation, check_invariants_located, dump_semantic_json, report_json,
-};
+use zelo_core::{Color, Size};
+use zelo_harness::{Agent, InspectTopic, inspect};
 use zelo_kit::Theme;
 
 use crate::manifest;
@@ -29,6 +27,7 @@ pub enum Topic {
     Theme,
     Frame,
     Cache,
+    Diagnostics,
     Manifest,
 }
 
@@ -62,164 +61,22 @@ fn settle_agent(page: PageId, dpr: f32) -> Result<Agent<Runtime<Catalog>>, Strin
         Runtime::new(Catalog::with_page(page, true), INSPECT_VIEWPORT),
         dpr,
     );
+    // Pins the harness window size so the layout topic's viewport rect
+    // is exactly INSPECT_VIEWPORT, as before the harness move (Task 7D).
+    let _ = agent.resize(INSPECT_VIEWPORT, dpr);
     agent
         .wait_until_quiescent(8)
         .map_err(|error| error.to_string())?;
     Ok(agent)
 }
 
-fn tree_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
-    let arena = agent.arena();
-    let mut roles: BTreeMap<String, usize> = BTreeMap::new();
-    let mut focusable = 0usize;
-    let mut visible = 0usize;
-    let mut labels: Vec<String> = Vec::new();
-    for (_, node) in arena.iter() {
-        *roles.entry(format!("{:?}", node.role)).or_insert(0) += 1;
-        if node.focusable {
-            focusable += 1;
-        }
-        if node.visible {
-            visible += 1;
-        }
-        if labels.len() < 20
-            && let Some(label) = &node.label
-        {
-            labels.push(label.clone());
-        }
+/// Inserts the catalog page into a harness inspect payload (the harness
+/// dump itself is page-free, so catalog output stays byte-identical).
+fn with_page(mut value: Value, page: PageId) -> Value {
+    if let Some(map) = value.as_object_mut() {
+        map.insert("page".to_owned(), json!(page.title()));
     }
-    // Max depth by iterative walk from the root (arena-capped at 512).
-    let mut max_depth = 0u32;
-    if let Some(root) = arena.root() {
-        let mut stack: Vec<(zelo_core::NodeId, u32)> = vec![(root, 0)];
-        while let Some((id, depth)) = stack.pop() {
-            max_depth = max_depth.max(depth);
-            if let Some(node) = arena.get(id) {
-                for child in &node.children {
-                    stack.push((*child, depth + 1));
-                }
-            }
-        }
-    }
-    json!({
-        "topic": "tree",
-        "page": page.title(),
-        "nodes": arena.len(),
-        "visible_nodes": visible,
-        "focusable_nodes": focusable,
-        "max_depth": max_depth,
-        "roles": roles,
-        "labels_sample": labels,
-    })
-}
-
-fn layout_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
-    let viewport = Rect::new(0.0, 0.0, INSPECT_VIEWPORT.width, INSPECT_VIEWPORT.height);
-    let located = check_invariants_located(agent.arena(), viewport);
-    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in &located {
-        let kind = match &entry.violation {
-            InvariantViolation::ZeroSizedVisible { .. } => "zero_sized_visible",
-            InvariantViolation::OffscreenFocus { .. } => "offscreen_focus",
-            InvariantViolation::OverlappingInteractiveTargets { .. } => {
-                "overlapping_interactive_targets"
-            }
-            InvariantViolation::ClippedByParent { .. } => "clipped_by_parent",
-            InvariantViolation::LowContrast { .. } => "low_contrast",
-            InvariantViolation::TextOverflow { .. } => "text_overflow",
-        };
-        *by_kind.entry(kind.to_owned()).or_insert(0) += 1;
-    }
-    json!({
-        "topic": "layout",
-        "page": page.title(),
-        "nodes": agent.arena().len(),
-        "violations": located.len(),
-        "violations_by_kind": by_kind,
-        "diagnostics": serde_json::from_str(&report_json(&located, 0)).unwrap_or_default(),
-    })
-}
-
-fn paint_payload(agent: &Agent<Runtime<Catalog>>, page: PageId, dpr: f32) -> Value {
-    // Re-emit the settled tree into a throwaway PaintArena and count
-    // command kinds — the same read-only emission the renderer does.
-    let arena = agent.arena();
-    let mut paint = zelo::paint::PaintArena::new();
-    let mut commands = 0usize;
-    let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
-    if let Some(root) = arena.root() {
-        let mut list = paint.begin_frame(dpr.max(1.0));
-        let mut dirty = zelo::paint::DirtyRegions::new();
-        zelo::paint::emit_arena(arena, root, &mut list, &mut dirty);
-        for command in list.commands() {
-            commands += 1;
-            *by_kind
-                .entry(
-                    format!("{command:?}")
-                        .chars()
-                        .take_while(|c| *c != '(' && *c != '{')
-                        .collect::<String>()
-                        .trim()
-                        .to_owned(),
-                )
-                .or_insert(0) += 1;
-        }
-    }
-    json!({
-        "topic": "paint",
-        "page": page.title(),
-        "commands": commands,
-        "commands_by_kind": by_kind,
-    })
-}
-
-fn focus_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
-    let arena = agent.arena();
-    let focusable = arena.iter().filter(|(_, node)| node.focusable).count();
-    let focused = arena.focused().and_then(|id| arena.get(id)).map(|node| {
-        json!({
-            "label": node.label,
-            "role": format!("{:?}", node.role),
-            "key": node.key.as_ref().map(|k| format!("{k:?}")),
-            "at": node.source().map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column())),
-        })
-    });
-    json!({
-        "topic": "focus",
-        "page": page.title(),
-        "focusable_nodes": focusable,
-        "focused": focused,
-    })
-}
-
-fn a11y_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
-    let dumped = dump_semantic_json(agent.arena()).unwrap_or_default();
-    let nodes: Vec<Value> = serde_json::from_str(&dumped).unwrap_or_default();
-    let count_true = |field: &str| {
-        nodes
-            .iter()
-            .filter(|node| node.get(field) == Some(&Value::Bool(true)))
-            .count()
-    };
-    let mut roles: BTreeMap<String, usize> = BTreeMap::new();
-    for node in &nodes {
-        if let Some(role) = node.get("role").and_then(Value::as_str) {
-            *roles.entry(role.to_owned()).or_insert(0) += 1;
-        }
-    }
-    json!({
-        "topic": "a11y",
-        "page": page.title(),
-        "semantic_nodes": nodes.len(),
-        "roles": roles,
-        "checked": count_true("checked"),
-        "numeric": nodes.iter().filter(|n| !n.get("numeric_value").is_none_or(Value::is_null)).count(),
-        "expanded_true": count_true("expanded"),
-        "disabled": count_true("disabled"),
-        "invalid": count_true("invalid"),
-        "required": count_true("required"),
-        "focused_nodes": count_true("focused"),
-    })
+    value
 }
 
 fn color_json(color: Color) -> Value {
@@ -311,11 +168,12 @@ pub fn run_inspect(
     let mut agent =
         settle_agent(page, dpr).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
     let payload = match topic {
-        Topic::Tree => tree_payload(&agent, page),
-        Topic::Layout => layout_payload(&agent, page),
+        Topic::Tree => with_page(inspect(&agent, InspectTopic::Tree), page),
+        Topic::Layout => with_page(inspect(&agent, InspectTopic::Layout), page),
         Topic::Paint => paint_payload(&agent, page, dpr),
-        Topic::Focus => focus_payload(&agent, page),
-        Topic::A11y => a11y_payload(&agent, page),
+        Topic::Focus => with_page(inspect(&agent, InspectTopic::Focus), page),
+        Topic::A11y => with_page(inspect(&agent, InspectTopic::A11y), page),
+        Topic::Diagnostics => with_page(inspect(&agent, InspectTopic::Diagnostics), page),
         Topic::Frame => frame_payload(&mut agent, page, dpr),
         Topic::Cache => cache_payload(&agent, page),
         // Handled above (early return); kept total without panicking.
@@ -357,7 +215,7 @@ mod tests {
         let agent = settle_agent(PageId::Overview, 1.5);
         assert!(agent.is_ok(), "overview settles: {agent:?}");
         let Ok(agent) = agent else { return };
-        let tree = tree_payload(&agent, PageId::Overview);
+        let tree = with_page(inspect(&agent, InspectTopic::Tree), PageId::Overview);
         assert_eq!(tree.get("topic"), Some(&json!("tree")));
         let nodes = tree.get("nodes").and_then(Value::as_u64).unwrap_or(0);
         assert!(nodes > 10, "overview mounts nodes, got {nodes}");
@@ -366,7 +224,7 @@ mod tests {
             roles.is_some_and(|r| r.get("Container").is_some()),
             "roles histogram carries Container: {roles:?}"
         );
-        let focus = focus_payload(&agent, PageId::Overview);
+        let focus = with_page(inspect(&agent, InspectTopic::Focus), PageId::Overview);
         let focusable = focus
             .get("focusable_nodes")
             .and_then(Value::as_u64)
