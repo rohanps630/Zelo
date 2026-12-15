@@ -94,6 +94,36 @@ pub struct WindowOptions {
     pub menu_bar: Option<MenuBarSpec>,
 }
 
+impl WindowOptions {
+    /// Window options with `title` and every other field at its default:
+    /// 800×600, a 480×360 minimum, no app name and no custom menu bar.
+    ///
+    /// `zelo::run(WindowOptions::new("Notes"), app)` is the whole `main`
+    /// body when no other option is needed.
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the initial inner size in logical pixels.
+    #[must_use]
+    pub fn size(mut self, width: f32, height: f32) -> Self {
+        self.size = Size::new(width, height);
+        self
+    }
+
+    /// Sets the minimum inner size in logical pixels, enforced by the OS
+    /// window so content is never clipped by a smaller resize.
+    #[must_use]
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_size = Some(Size::new(width, height));
+        self
+    }
+}
+
 impl Default for WindowOptions {
     fn default() -> Self {
         Self {
