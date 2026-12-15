@@ -1,4 +1,5 @@
 use super::*;
+use zelo_core::Point;
 use zelo_core::{Arena, FramePhase, Size, compute_layout};
 
 #[test]

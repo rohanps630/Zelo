@@ -1,5 +1,5 @@
 use super::*;
-use crate::col;
+use crate::{TextEdit, col};
 use zelo_core::{Arena, FramePhase, Node, SemanticRole, Size, compute_layout};
 
 fn mount(el: El) -> Result<Arena, zelo_core::PhaseError> {
