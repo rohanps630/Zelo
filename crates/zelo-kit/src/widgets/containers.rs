@@ -277,11 +277,18 @@ pub fn toast(theme: &Theme, message: &str) -> El {
 #[must_use]
 #[track_caller]
 pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El {
+    toast_core(theme, message, super::PaintMode::Baked(state))
+}
+
+/// Shared toast body (ADR 0011).
+#[track_caller]
+pub(crate) fn toast_core(theme: &Theme, message: &str, mode: super::PaintMode) -> El {
+    let enabled = mode.enabled();
     let mut pill = crate::row()
         .role(SemanticRole::Button)
         .live(zelo_core::Live::Polite)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .label("Dismiss toast")
         .gap(theme.space_sm)
         .align(AlignItems::Center)
@@ -290,12 +297,21 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
         .bg(theme.surface_elevated)
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_full);
-    if state.is_focused() {
-        pill = pill
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            pill = pill
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            pill = pill
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
     crate::col()
         .overlay()
@@ -326,45 +342,7 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
 #[must_use]
 #[track_caller]
 pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
-    crate::col()
-        .overlay()
-        .pointer_events(false)
-        .justify(JustifyContent::End)
-        .align(AlignItems::End)
-        .p(theme.space_xl)
-        .children([crate::row()
-            .role(SemanticRole::Button)
-            .live(zelo_core::Live::Polite)
-            .focusable(enabled)
-            .disabled(!enabled)
-            .label("Dismiss toast")
-            .gap(theme.space_sm)
-            .align(AlignItems::Center)
-            .px(theme.space_lg, theme.space_sm)
-            .h(theme.toast_h)
-            .bg(theme.surface_elevated)
-            .border(theme.border_hairline, theme.border)
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .radius(theme.radius_full)
-            .shadow(theme.shadow_lg)
-            .children([
-                El::new()
-                    .w(TOAST_DOT)
-                    .h(TOAST_DOT)
-                    .bg(theme.accent)
-                    .radius(theme.radius_full),
-                crate::text(message)
-                    .font_size(theme.font_md)
-                    .fg(theme.text)
-                    .text_align(TextAlign::Center),
-                El::new()
-                    .w(TOAST_DOT * 2.0)
-                    .h(TOAST_DOT * 2.0)
-                    .fg(theme.text_muted)
-                    .icon(IconKind::Close),
-            ])])
+    toast_core(theme, message, super::PaintMode::Auto(enabled))
 }
 
 /// Crisp 1px horizontal hairline separating groups of content.
