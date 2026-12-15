@@ -255,8 +255,24 @@ where
     for cell in &options.cells {
         let mut agent = factory(cell);
         let _ = agent.resize(cell.spec.size, cell.spec.scale_factor);
+        // Diagnostics clear every frame, so capture them during settling:
+        // a report from the mount frame must still fail verification.
+        let mut runtime_seen: Vec<Diagnostic> = Vec::new();
         for _ in 0..options.settle_frames {
             agent.frame();
+            for diagnostic in agent.target().diagnostics().iter().cloned() {
+                if !runtime_seen.iter().any(|seen| seen.same_as(&diagnostic)) {
+                    runtime_seen.push(diagnostic);
+                }
+            }
+            if let Some(error) = agent.target().last_error()
+                && !runtime_seen.iter().any(|seen| seen.message == error)
+            {
+                runtime_seen.push(
+                    Diagnostic::new("runtime.error", error.to_owned())
+                        .with_severity(Severity::Error),
+                );
+            }
         }
         report.cells += 1;
 
@@ -275,7 +291,7 @@ where
         report.located.extend(located);
 
         check_names(agent.arena(), &mut report.diagnostics);
-        check_runtime(agent.target(), &mut report.diagnostics);
+        report.diagnostics.extend(runtime_seen);
         check_tab_travel(&mut agent, &mut report.diagnostics);
     }
 
@@ -337,16 +353,6 @@ fn check_names(arena: &zelo_core::Arena, out: &mut Vec<Diagnostic>) {
                 Some(id),
             ));
         }
-    }
-}
-
-fn check_runtime<T: HarnessTarget>(target: &T, out: &mut Vec<Diagnostic>) {
-    let recorded = target.diagnostics();
-    out.extend(recorded.iter().cloned());
-    if recorded.is_empty()
-        && let Some(error) = target.last_error()
-    {
-        out.push(Diagnostic::new("runtime.error", error.to_owned()).with_severity(Severity::Error));
     }
 }
 
