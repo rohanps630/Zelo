@@ -125,24 +125,64 @@ pub fn select_menu(
     width: f32,
     state: impl Fn(&str) -> InteractionState,
 ) -> El {
+    select_menu_core(theme, options, selected, width, MenuPaint::Baked(&state))
+}
+
+/// Per-row paint source for select menus (ADR 0011): a snapshot
+/// resolver (styled) or declarative styles (auto).
+enum MenuPaint<'a> {
+    Baked(&'a dyn Fn(&str) -> InteractionState),
+    Auto,
+}
+
+/// Shared select-menu body (ADR 0011).
+#[track_caller]
+pub(crate) fn select_menu_core(
+    theme: &Theme,
+    options: &[&str],
+    selected: Option<&str>,
+    width: f32,
+    mode: MenuPaint<'_>,
+) -> El {
     let items: Vec<El> = options
         .iter()
         .map(|option| {
             let active = Some(*option) == selected;
-            let state = state(option);
-            let fill = if active {
-                theme.accent_subtle
-            } else if state.is_pressed() {
-                theme.surface_active
-            } else if state.is_hovered() {
-                theme.surface_hover
-            } else {
-                Color::TRANSPARENT
+            let (fill, hover_fill, active_fill, enabled, focused) = match &mode {
+                MenuPaint::Baked(resolve) => {
+                    let state = resolve(option);
+                    let fill = if active {
+                        theme.accent_subtle
+                    } else if state.is_pressed() {
+                        theme.surface_active
+                    } else if state.is_hovered() {
+                        theme.surface_hover
+                    } else {
+                        Color::TRANSPARENT
+                    };
+                    (fill, fill, fill, state.is_enabled(), state.is_focused())
+                }
+                MenuPaint::Auto => {
+                    let fills = if active {
+                        (
+                            theme.accent_subtle,
+                            theme.accent_subtle,
+                            theme.accent_subtle,
+                        )
+                    } else {
+                        (
+                            Color::TRANSPARENT,
+                            theme.surface_hover,
+                            theme.surface_active,
+                        )
+                    };
+                    (fills.0, fills.1, fills.2, true, false)
+                }
             };
             let mut row = crate::row()
                 .role(SemanticRole::MenuItem)
-                .focusable(state.is_enabled())
-                .disabled(!state.is_enabled())
+                .focusable(enabled)
+                .disabled(!enabled)
                 .checked(active)
                 .label(*option)
                 .gap(theme.space_sm)
@@ -159,15 +199,25 @@ pub fn select_menu(
                         } else {
                             FontWeight::Regular
                         })
-                        .fg(if state.is_enabled() {
+                        .fg(if enabled {
                             theme.text
                         } else {
                             theme.text_muted
                         })
                         .flex_grow(1.0),
                 );
-            if state.is_focused() {
-                row = row.border(theme.border_thick, theme.focus_ring);
+            match mode {
+                MenuPaint::Baked(_) if focused => {
+                    row = row.border(theme.border_thick, theme.focus_ring);
+                }
+                MenuPaint::Baked(_) => {}
+                MenuPaint::Auto => {
+                    row = row
+                        .hover_bg(hover_fill)
+                        .active_bg(active_fill)
+                        .focus_border_width(theme.border_thick)
+                        .focus_border_color(theme.focus_ring);
+                }
             }
             if active {
                 row = row.child(
@@ -215,72 +265,5 @@ pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, ena
 #[must_use]
 #[track_caller]
 pub fn select_menu_auto(theme: &Theme, options: &[&str], selected: Option<&str>, width: f32) -> El {
-    let items: Vec<El> = options
-        .iter()
-        .map(|option| {
-            let active = Some(*option) == selected;
-            let (fill, hover_fill, active_fill) = if active {
-                (
-                    theme.accent_subtle,
-                    theme.accent_subtle,
-                    theme.accent_subtle,
-                )
-            } else {
-                (
-                    Color::TRANSPARENT,
-                    theme.surface_hover,
-                    theme.surface_active,
-                )
-            };
-            let mut row = crate::row()
-                .role(SemanticRole::MenuItem)
-                .focusable(true)
-                .checked(active)
-                .label(*option)
-                .gap(theme.space_sm)
-                .align(AlignItems::Center)
-                .h(theme.option_h)
-                .px(theme.space_sm, 0.0)
-                .bg(fill)
-                .hover_bg(hover_fill)
-                .active_bg(active_fill)
-                .focus_border_width(theme.border_thick)
-                .focus_border_color(theme.focus_ring)
-                .radius(theme.radius_sm)
-                .child(
-                    crate::text(*option)
-                        .font_size(theme.font_md)
-                        .font_weight(if active {
-                            FontWeight::Medium
-                        } else {
-                            FontWeight::Regular
-                        })
-                        .fg(theme.text)
-                        .flex_grow(1.0),
-                );
-            if active {
-                row = row.child(
-                    El::new()
-                        .w(CHEVRON_SIZE)
-                        .h(CHEVRON_SIZE)
-                        .flex_shrink(0.0)
-                        .fg(theme.accent)
-                        .icon(IconKind::Check),
-                );
-            }
-            row
-        })
-        .collect();
-
-    crate::col()
-        .role(SemanticRole::Menu)
-        .w(width.max(DROPDOWN_MIN_WIDTH))
-        .p(theme.space_xs)
-        .gap(theme.space_xs * 0.5)
-        .bg(theme.surface_elevated)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_md)
-        .shadow(theme.shadow_md)
-        .overflow(Overflow::Hidden)
-        .children(items)
+    select_menu_core(theme, options, selected, width, MenuPaint::Auto)
 }
