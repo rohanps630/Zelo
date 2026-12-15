@@ -187,20 +187,14 @@ pub fn combobox_auto(
     state: &ComboboxState,
     enabled: bool,
 ) -> El {
-    let selected = state
-        .selected()
-        .and_then(|index| options.get(index).copied());
-    let field = select_auto(theme, placeholder, selected, enabled)
-        .expanded(state.is_open())
-        .w(width);
-    let mut column = crate::col()
-        .role(SemanticRole::Container)
-        .gap(theme.space_xs)
-        .child(field);
-    if state.is_open() {
-        column = column.child(select_menu_auto(theme, options, selected, width));
-    }
-    column
+    super::advanced::combobox_core(
+        theme,
+        placeholder,
+        options,
+        width,
+        state,
+        super::advanced::ComboPaint::Auto(enabled),
+    )
 }
 
 /// State-free [`super::advanced::context_menu`]: `menu_auto` rows at
@@ -208,10 +202,13 @@ pub fn combobox_auto(
 #[must_use]
 #[track_caller]
 pub fn context_menu_auto(theme: &Theme, items: &[MenuItem<'_>], state: &ContextMenuState) -> El {
-    let Some(position) = state.position() else {
-        return El::new().w(0.0).h(0.0).pointer_events(false);
-    };
-    menu_auto(theme, items).at(position.y, position.x)
+    super::advanced::context_menu_core(
+        theme,
+        items,
+        state,
+        None,
+        super::advanced::ContextPaint::Auto,
+    )
 }
 
 /// State-free [`super::advanced::context_menu_in_viewport`]: `menu_auto`
@@ -225,13 +222,11 @@ pub fn context_menu_auto_in_viewport(
     state: &ContextMenuState,
     viewport: Size,
 ) -> El {
-    let Some(position) = state.position() else {
-        return El::new().w(0.0).h(0.0).pointer_events(false);
-    };
-    let clamped = super::placement::clamp_overlay_position(
-        position,
-        super::menus::menu_size(theme, items),
-        viewport,
-    );
-    menu_auto(theme, items).at(clamped.y, clamped.x)
+    super::advanced::context_menu_core(
+        theme,
+        items,
+        state,
+        Some(viewport),
+        super::advanced::ContextPaint::Auto,
+    )
 }

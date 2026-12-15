@@ -7,7 +7,8 @@ use zelo_core::{AlignItems, FontWeight, IconKind, Overflow, Point, Rect, Semanti
 #[cfg(test)]
 use zelo_core::Color;
 
-use super::menus::{MenuItem, menu, menu_size};
+use super::menus::{MenuItem, menu, menu_auto, menu_size};
+use super::select::{select, select_auto, select_menu, select_menu_auto};
 use crate::{El, InteractionState, Theme};
 
 /// Gap between a popover and the anchor it floats under.
@@ -281,10 +282,39 @@ pub fn context_menu(
     state: &ContextMenuState,
     interaction: impl Fn(&str) -> InteractionState,
 ) -> El {
+    context_menu_core(theme, items, state, None, ContextPaint::Baked(&interaction))
+}
+
+/// Per-menu paint source (ADR 0011).
+#[derive(Clone, Copy)]
+pub(crate) enum ContextPaint<'a> {
+    Baked(&'a dyn Fn(&str) -> InteractionState),
+    Auto,
+}
+
+/// Shared context-menu body (ADR 0011).
+#[track_caller]
+pub(crate) fn context_menu_core(
+    theme: &Theme,
+    items: &[MenuItem<'_>],
+    state: &ContextMenuState,
+    viewport: Option<Size>,
+    mode: ContextPaint<'_>,
+) -> El {
     let Some(position) = state.position() else {
         return El::new().w(0.0).h(0.0).pointer_events(false);
     };
-    menu(theme, items, interaction).at(position.y, position.x)
+    let clamped = match viewport {
+        Some(viewport) => {
+            super::placement::clamp_overlay_position(position, menu_size(theme, items), viewport)
+        }
+        None => position,
+    };
+    let panel = match mode {
+        ContextPaint::Baked(resolve) => menu(theme, items, resolve),
+        ContextPaint::Auto => menu_auto(theme, items),
+    };
+    panel.at(clamped.y, clamped.x)
 }
 
 /// [`context_menu`] clamped inside `viewport` (T28g): the panel's size
@@ -301,12 +331,13 @@ pub fn context_menu_in_viewport(
     interaction: impl Fn(&str) -> InteractionState,
     viewport: Size,
 ) -> El {
-    let Some(position) = state.position() else {
-        return El::new().w(0.0).h(0.0).pointer_events(false);
-    };
-    let clamped =
-        super::placement::clamp_overlay_position(position, menu_size(theme, items), viewport);
-    menu(theme, items, interaction).at(clamped.y, clamped.x)
+    context_menu_core(
+        theme,
+        items,
+        state,
+        Some(viewport),
+        ContextPaint::Baked(&interaction),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -394,24 +425,52 @@ pub fn combobox_styled(
     interaction: InteractionState,
     option_interaction: impl Fn(&str) -> InteractionState,
 ) -> El {
+    combobox_core(
+        theme,
+        placeholder,
+        options,
+        width,
+        state,
+        ComboPaint::Baked(interaction, &option_interaction),
+    )
+}
+
+/// Per-field/menu paint source for comboboxes (ADR 0011).
+#[derive(Clone, Copy)]
+pub(crate) enum ComboPaint<'a> {
+    Baked(InteractionState, &'a dyn Fn(&str) -> InteractionState),
+    Auto(bool),
+}
+
+/// Shared combobox body (ADR 0011).
+#[track_caller]
+pub(crate) fn combobox_core(
+    theme: &Theme,
+    placeholder: &str,
+    options: &[&str],
+    width: f32,
+    state: &ComboboxState,
+    mode: ComboPaint<'_>,
+) -> El {
     let selected = state
         .selected()
         .and_then(|index| options.get(index).copied());
-    let field = super::select::select(theme, placeholder, selected, interaction)
-        .expanded(state.is_open())
-        .w(width);
+    let field = match &mode {
+        ComboPaint::Baked(interaction, _) => select(theme, placeholder, selected, *interaction),
+        ComboPaint::Auto(enabled) => select_auto(theme, placeholder, selected, *enabled),
+    }
+    .expanded(state.is_open())
+    .w(width);
     let mut column = crate::col()
         .role(SemanticRole::Container)
         .gap(theme.space_xs)
         .child(field);
     if state.is_open() {
-        column = column.child(super::select::select_menu(
-            theme,
-            options,
-            selected,
-            width,
-            option_interaction,
-        ));
+        let menu = match &mode {
+            ComboPaint::Baked(_, resolve) => select_menu(theme, options, selected, width, resolve),
+            ComboPaint::Auto(_) => select_menu_auto(theme, options, selected, width),
+        };
+        column = column.child(menu);
     }
     column
 }
