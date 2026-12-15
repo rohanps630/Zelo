@@ -66,7 +66,7 @@ impl App for ManyButtons {
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();
         let mut buttons: Vec<El> = (0..self.visible)
-            .map(|i| button_auto(&theme, &format!("B{i}"), ButtonVariant::Secondary, true).w(200.0))
+            .map(|i| button_auto(&theme, format!("B{i}"), ButtonVariant::Secondary, true).w(200.0))
             .collect();
         buttons.push(
             col()
