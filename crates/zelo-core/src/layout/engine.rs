@@ -96,13 +96,13 @@ impl LayoutEngine {
         self.tree.total_node_count()
     }
 
-    /// Lays out `root` using deterministic approximation metrics.
     /// Full layout passes run so far (diagnostics; anchor tests count these).
     #[must_use]
     pub fn pass_count(&self) -> u64 {
         self.passes
     }
 
+    /// Lays out `root` using deterministic approximation metrics.
     pub fn compute(
         &mut self,
         arena: &mut Arena,
