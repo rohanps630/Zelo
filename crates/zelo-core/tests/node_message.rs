@@ -16,8 +16,8 @@ fn payload(message: &ElMessage) -> Option<Msg> {
 }
 
 #[test]
-fn a_reused_node_carries_the_new_message_not_a_stale_one()
--> Result<(), Box<dyn std::error::Error>> {
+fn a_reused_node_carries_the_new_message_not_a_stale_one() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut live = Node::default();
     live.message = Some(ElMessage::new(Msg::Delete(1)));
 
