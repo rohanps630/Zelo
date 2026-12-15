@@ -151,6 +151,10 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         self.diagnostics()
     }
 
+    fn last_dirty(&self) -> &[zelo_core::Rect] {
+        self.last_dirty().as_slice()
+    }
+
     fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
         use zelo_platform::PlatformApp as _;
         let scale = self.scale_factor();

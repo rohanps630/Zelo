@@ -42,6 +42,7 @@ fn path_mode_generates_the_full_project() -> Result<(), Box<dyn std::error::Erro
         "tests/smoke.rs",
         "tests/verify.rs",
         "tests/inspect.rs",
+        "tests/bench.rs",
         ".github/workflows/ci.yml",
         "AGENTS.md",
         "CLAUDE.md",

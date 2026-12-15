@@ -1,6 +1,7 @@
 //! Deterministic virtual-clock headless engine, JSON geometry-invariant checks, and PNG export.
 
 pub mod audit;
+pub mod bench;
 pub mod contrast;
 pub mod driver;
 pub mod inspect;
@@ -110,6 +111,7 @@ pub struct SemanticNode {
 }
 
 pub use audit::{SnapshotReport, ViewportSpec};
+pub use bench::{BenchOptions, BenchReport, bench_app};
 pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub use inspect::{InspectTopic, inspect};

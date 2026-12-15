@@ -1,13 +1,13 @@
 //! `zelo bench`: catalog cold/hover/scroll/idle frames plus the Phase 6
 //! grid scaling rows, measured headlessly through the harness Agent.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use zelo::app::{App, AppEvent, Cx, Runtime, Update};
-use zelo::catalog::{Catalog, PageId};
+use zelo::catalog::Catalog;
 use zelo::kit::{El, Theme, VirtualList, col, text};
 use zelo_core::{Color, Point, Size};
-use zelo_harness::{Agent, HarnessTarget};
+use zelo_harness::{Agent, BenchOptions, HarnessTarget, bench_app};
 
 use crate::{BENCH_ROW_HEIGHT, BENCH_ROWS, CATALOG_VIEWPORT};
 
@@ -62,97 +62,30 @@ impl App for ListBench {
     }
 }
 
-/// Fraction of the viewport the last frame repainted, in `0.0..=1.0`.
-fn dirty_fraction<A: App>(runtime: &Runtime<A>) -> f32 {
-    let viewport = runtime.viewport();
-    let area = viewport.width * viewport.height;
-    if area <= 0.0 {
-        return 1.0;
-    }
-    let dirtied: f32 = runtime
-        .last_dirty()
-        .as_slice()
-        .iter()
-        .map(|rect| rect.width * rect.height)
-        .sum();
-    (dirtied / area).clamp(0.0, 1.0)
-}
-
-fn millis(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1.0e3
-}
-
-/// Measures the four headline frames and prints a reproducible report.
+/// Measures the catalog through the shared harness bench core
+/// (`bench_app`), plus the Phase 6 grid scaling rows this CLI owns.
 pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>> {
     let dpr = dpr.max(1.0);
-    // Cold frame: construction (init + mount) plus the first frame at the
-    // real DPR, measured end to end through the harness Agent.
-    let start = Instant::now();
-    let mut cold_agent = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
-    let _ = cold_agent.frame();
-    let cold = start.elapsed();
-
-    // Hover frame: leave and re-enter the same control, so only it repaints.
-    let mut agent = Agent::new(
-        Runtime::new(Catalog::with_page(PageId::Button, true), CATALOG_VIEWPORT),
-        dpr,
+    let options = BenchOptions::new().viewport(CATALOG_VIEWPORT).dpr(dpr);
+    let catalog = bench_app(
+        |opts| Agent::new(Runtime::new(Catalog::new(), opts.viewport), opts.dpr),
+        &options,
     );
-    agent.wait_until_quiescent(8)?;
-    let primary = agent
-        .label_center("Primary")
-        .ok_or("the catalog's Button page has a Primary button")?;
-    for _ in 0..3 {
-        agent.target_mut().pointer_move(primary);
-        let _ = agent.frame();
-        agent
-            .target_mut()
-            .pointer_move(zelo_core::Point::new(4.0, 4.0));
-        let _ = agent.frame();
-    }
-    let samples = 30u32;
-    let start = Instant::now();
-    for _ in 0..samples {
-        agent.target_mut().pointer_move(primary);
-        let _ = agent.frame();
-        agent
-            .target_mut()
-            .pointer_move(zelo_core::Point::new(4.0, 4.0));
-        let _ = agent.frame();
-    }
-    let hover = start.elapsed() / (samples * 2);
-    let hover_dirty = dirty_fraction(agent.target());
-
-    // 100k-row list: 50 wheel scrolls at the real DPR, mean frame time.
-    let mut list = Agent::new(
-        Runtime::new(
-            ListBench {
-                list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
-            },
-            CATALOG_VIEWPORT,
-        ),
-        dpr,
+    // 100k-row list: the scroll case through the same core.
+    let list_report = bench_app(
+        |opts| {
+            Agent::new(
+                Runtime::new(
+                    ListBench {
+                        list: VirtualList::new(BENCH_ROWS, BENCH_ROW_HEIGHT).with_overscan(2),
+                    },
+                    opts.viewport,
+                ),
+                opts.dpr,
+            )
+        },
+        &options,
     );
-    let _ = list.frame();
-    let scrolls = 50u32;
-    let mut scroll = Duration::ZERO;
-    for _ in 0..scrolls {
-        HarnessTarget::scroll(list.target_mut(), 0.0, BENCH_ROW_HEIGHT * 3.0);
-        let start = Instant::now();
-        let _ = list.frame();
-        scroll += start.elapsed();
-    }
-    let virtual_list_scroll = scroll / scrolls;
-    let list_nodes = list.target().arena().len();
-
-    // Idle frame: a settled catalog repaints nothing.
-    let mut idle = Agent::new(Runtime::new(Catalog::new(), CATALOG_VIEWPORT), dpr);
-    idle.wait_until_quiescent(8)?;
-    let idles = 100u32;
-    let start = Instant::now();
-    for _ in 0..idles {
-        assert!(!idle.frame(), "an idle frame repaints nothing");
-    }
-    let idle_frame = start.elapsed() / idles;
 
     // Phase 6 grid scaling rows (1.0 DPR grid agents at 400x800, median of
     // 9 alternating hover frames): the cases the README scaling table
@@ -166,12 +99,12 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
         "status": "ok",
         "dpr": dpr,
         "viewport": {"width": CATALOG_VIEWPORT.width, "height": CATALOG_VIEWPORT.height},
-        "catalog_cold_frame_ms": millis(cold),
-        "catalog_hover_frame_ms": millis(hover),
-        "catalog_hover_dirty_percent": f64::from(hover_dirty) * 100.0,
-        "virtual_list_100k_scroll_ms": millis(virtual_list_scroll),
-        "virtual_list_100k_nodes": list_nodes,
-        "idle_frame_us": idle_frame.as_secs_f64() * 1.0e6,
+        "catalog_cold_frame_ms": catalog.cold_frame_ms,
+        "catalog_hover_frame_ms": catalog.hover_frame_ms,
+        "catalog_hover_dirty_percent": catalog.hover_dirty_percent,
+        "virtual_list_100k_scroll_ms": list_report.scroll_frame_ms,
+        "virtual_list_100k_nodes": list_report.nodes,
+        "idle_frame_us": catalog.idle_frame_us,
         "scale_grid_dpr": 1.0,
         "scale_1000_declarative_hover_ms": scale_1k_declarative,
         "scale_1000_rebuild_hover_ms": scale_1k_rebuild,
@@ -188,20 +121,18 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
         "zelo bench ({} dpr, {}x{} logical)",
         dpr, CATALOG_VIEWPORT.width, CATALOG_VIEWPORT.height
     );
-    println!("  catalog cold frame      {:8.3} ms", millis(cold));
+    println!("  catalog cold frame      {:8.3} ms", catalog.cold_frame_ms);
     println!(
         "  catalog hover frame     {:8.3} ms  ({:.2}% dirty)",
-        millis(hover),
-        f64::from(hover_dirty) * 100.0
+        catalog.hover_frame_ms, catalog.hover_dirty_percent
     );
     println!(
         "  virtual list 100k scroll{:8.3} ms  ({} mounted nodes)",
-        millis(virtual_list_scroll),
-        list_nodes
+        list_report.scroll_frame_ms, list_report.nodes
     );
     println!(
         "  idle frame              {:8.3} us  (0 dirty regions)",
-        idle_frame.as_secs_f64() * 1.0e6
+        catalog.idle_frame_us
     );
     println!(
         "  grid 1k hover decl/rebuild {:8.3} / {:8.3} ms",

@@ -99,6 +99,11 @@ pub trait HarnessTarget {
     fn diagnostics(&self) -> &[zelo_core::Diagnostic] {
         &[]
     }
+    /// Rects repainted by the last settled frame, when the target tracks
+    /// them (the runtime does; fakes may not).
+    fn last_dirty(&self) -> &[Rect] {
+        &[]
+    }
     /// AccessKit summary when the target exposes an access tree.
     fn access_summary(&self) -> Option<zelo_paint::access::AccessSummary> {
         None
