@@ -30,7 +30,12 @@ use zelo_kit::El;
 use zelo_platform::{PlatformError, PointerButton, WindowOptions, run_winit_app};
 
 /// What the runtime should do after an event was handled.
+///
+/// `#[must_use]`: a handler that builds an `Update` and drops it silently
+/// keeps the old frame, which is the most common "my button does nothing"
+/// bug. Return it from the handler.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[must_use = "return this from the handler; a dropped Update keeps the current frame"]
 pub enum Update {
     /// Nothing changed; keep the current frame.
     #[default]
@@ -160,6 +165,14 @@ pub enum AppEvent {
 }
 
 /// A Zelo application: a retained view builder plus an event/action reducer.
+///
+/// Implementing `view` is enough: every handler has a default that keeps the
+/// frame unchanged.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a Zelo app",
+    label = "missing `impl App for {Self}`",
+    note = "implement `fn view(&mut self, cx: &mut Cx<'_>) -> El`; every other method has a default"
+)]
 pub trait App: Sized + 'static {
     /// Builds (or rebuilds) the retained view tree for the current state.
     fn view(&mut self, cx: &mut Cx<'_>) -> El;
@@ -173,7 +186,13 @@ pub trait App: Sized + 'static {
     }
 
     /// Handles an input event.
-    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update;
+    ///
+    /// The default keeps the current frame, so an app that only reacts to
+    /// actions or messages does not have to write an empty body.
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        let _ = (event, cx);
+        Update::None
+    }
 
     /// Handles an action resolved from the keymap or an assistive technology.
     fn on_action(&mut self, action: ActionId, cx: &mut Cx<'_>) -> Update {
