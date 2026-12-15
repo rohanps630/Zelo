@@ -31,21 +31,6 @@ fn center<A: App>(rt: &Runtime<A>, label: &str) -> Point {
 }
 
 #[cfg(debug_assertions)]
-fn click<A: App>(rt: &mut Runtime<A>, label: &str) {
-    let position = center(rt, label);
-    let _ = rt.handle_app_event(AppEvent::PointerMoved(position));
-    frame(rt);
-    let _ = rt.handle_app_event(AppEvent::PointerDown {
-        button: PointerButton::Primary,
-        position,
-    });
-    let _ = rt.handle_app_event(AppEvent::PointerUp {
-        button: PointerButton::Primary,
-        position,
-    });
-    frame(rt);
-}
-
 #[cfg(debug_assertions)]
 fn assert_site_in_range(entry: &zelo::core::Diagnostic, range: (u32, u32), node_label: &str) {
     assert!(entry.node.is_some(), "the diagnostic names its node");
