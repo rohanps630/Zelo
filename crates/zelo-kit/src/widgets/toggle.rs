@@ -44,35 +44,67 @@ pub(super) fn toggle_knob_el(theme: &Theme, on: bool, enabled: bool) -> El {
 #[must_use]
 #[track_caller]
 pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> El {
-    let (bg, fg) = if !state.is_enabled() {
-        (theme.surface, theme.text_muted)
-    } else if on {
-        let fill = if state.is_pressed() {
-            theme.accent_active
-        } else if state.is_hovered() {
-            theme.accent_hover
-        } else {
-            theme.accent
-        };
-        (fill, theme.accent_text)
-    } else {
-        let fill = if state.is_pressed() {
-            theme.surface_active
-        } else if state.is_hovered() {
-            theme.surface_hover
-        } else {
-            theme.surface
-        };
-        (fill, theme.text_secondary)
+    toggle_core(theme, label, on, super::PaintMode::Baked(state))
+}
+
+/// Shared toggle body (ADR 0011).
+#[track_caller]
+pub(crate) fn toggle_core(theme: &Theme, label: &str, on: bool, mode: super::PaintMode) -> El {
+    let enabled = mode.enabled();
+    let (bg, fg, hover, active) = match mode.baked() {
+        Some(state) if !state.is_enabled() => (
+            theme.surface,
+            theme.text_muted,
+            theme.surface,
+            theme.surface,
+        ),
+        Some(state) if on => {
+            let fill = if state.is_pressed() {
+                theme.accent_active
+            } else if state.is_hovered() {
+                theme.accent_hover
+            } else {
+                theme.accent
+            };
+            (fill, theme.accent_text, fill, fill)
+        }
+        Some(state) => {
+            let fill = if state.is_pressed() {
+                theme.surface_active
+            } else if state.is_hovered() {
+                theme.surface_hover
+            } else {
+                theme.surface
+            };
+            (fill, theme.text_secondary, fill, fill)
+        }
+        None if !enabled => (
+            theme.surface,
+            theme.text_muted,
+            theme.surface,
+            theme.surface,
+        ),
+        None if on => (
+            theme.accent,
+            theme.accent_text,
+            theme.accent_hover,
+            theme.accent_active,
+        ),
+        None => (
+            theme.surface,
+            theme.text_secondary,
+            theme.surface_hover,
+            theme.surface_active,
+        ),
     };
-    let border = if on && state.is_enabled() {
+    let border = if on && enabled {
         (theme.border_hairline, theme.accent)
-    } else if state.is_enabled() {
+    } else if enabled {
         (theme.border_hairline, theme.border_strong)
     } else {
         (theme.border_hairline, theme.border)
     };
-    let knob = toggle_knob_el(theme, on, state.is_enabled());
+    let knob = toggle_knob_el(theme, on, enabled);
     // Label-less text part (`text_display`, not `crate::text`): the pill
     // root already carries the accessible label, and a second labelled
     // node would make label-based driving ambiguous.
@@ -87,8 +119,8 @@ pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> 
 
     let mut el = crate::row()
         .role(SemanticRole::Switch)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .checked(on)
         .label(label)
         .align(AlignItems::Center)
@@ -99,12 +131,23 @@ pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> 
         .border(border.0, border.1)
         .radius(theme.radius_full)
         .children(children);
-    if state.is_focused() {
-        el = el
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            el = el
+                .hover_bg(hover)
+                .active_bg(active)
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
     el
 }

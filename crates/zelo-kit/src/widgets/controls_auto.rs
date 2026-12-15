@@ -19,65 +19,7 @@ use crate::{El, Theme};
 #[must_use]
 #[track_caller]
 pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
-    let (bg, fg, border) = if !enabled {
-        (
-            theme.surface,
-            theme.text_muted,
-            (theme.border_hairline, theme.border),
-        )
-    } else if on {
-        (
-            theme.accent,
-            theme.accent_text,
-            (theme.border_hairline, theme.accent),
-        )
-    } else {
-        (
-            theme.surface,
-            theme.text_secondary,
-            (theme.border_hairline, theme.border_strong),
-        )
-    };
-    // Disabled controls paint no interaction fills: hover/active
-    // pairings must stay on the rest fill or the muted disabled label
-    // lands on the accent hover fill (Phase 7a gap G10, caught by the
-    // reference app's contrast invariants).
-    let (hover, active) = if !enabled {
-        (theme.surface, theme.surface)
-    } else if on {
-        (theme.accent_hover, theme.accent_active)
-    } else {
-        (theme.surface_hover, theme.surface_active)
-    };
-    let knob = toggle_knob_el(theme, on, enabled);
-    // Label-less text part (see `toggle`): the root carries the label.
-    let text_el = El::new()
-        .role(SemanticRole::Text)
-        .text_display(label)
-        .font_size(theme.font_sm)
-        .font_weight(FontWeight::Medium)
-        .fg(fg)
-        .text_wrap(false);
-    let children = if on { [text_el, knob] } else { [knob, text_el] };
-    crate::row()
-        .role(SemanticRole::Switch)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .checked(on)
-        .label(label)
-        .align(AlignItems::Center)
-        .gap(theme.space_sm)
-        .px(theme.space_md, theme.space_sm - 2.0)
-        .h(theme.row_h)
-        .bg(bg)
-        .hover_bg(hover)
-        .active_bg(active)
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .border(border.0, border.1)
-        .radius(theme.radius_full)
-        .children(children)
+    super::toggle::toggle_core(theme, label, on, super::PaintMode::Auto(enabled))
 }
 
 /// State-free checkbox: the box (a part of the row control) carries the
