@@ -5,6 +5,8 @@
 ## What Zelo Is
 Lean, CPU-first native Rust UI framework with a GPU-ready `PaintIR` and deterministic headless verification (`zelo-harness`). App-owned state, explicit runtime behavior, keyed retained nodes, explicit reconciliation, declarative element planning (`El` -> plan), incremental invalidation, clear frame phases. Clean-room implementation only — **never copy code** from CPUI, Rune, GPUI, iced, or Slint.
 
+Agent index: `docs/llms.txt` (rules + which file to read); generated API surface: `docs/API_BRIEF.md` (`zelo api`).
+
 ## Crate Map (Strict Dependency DAG)
 Never invert or bypass these boundaries (enforced by `scripts/check_boundaries.py` + `docs/REPO_MAP.json`):
 

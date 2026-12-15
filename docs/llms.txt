@@ -1,0 +1,24 @@
+# Zelo — agent index. Read this first, then the brief; never guess an API.
+What: a lean, CPU-first native Rust UI framework (retained tree, keyed
+reconciliation, deterministic headless harness). Apps are `App::view`
+trees; the harness drives the real runtime and renders the same pixels.
+The loop: edit -> `cargo test` -> read `target/zelo-verify/<name>/report.json`
+-> look at the PNGs beside it. `verify_app(..).assert_clean()` is one call.
+Five rules (they prevent most rework):
+1. Key dynamic lists: every row gets `.key(<stable id>)`; unkeyed lists shift identity by slot when they change size.
+2. `*_auto` widgets: state-free controls paint hover/press/focus declaratively; reach for styled forms only when tree shape depends on it.
+3. `on_press` for data: a control that carries a payload (a row id, a command) delivers a typed message to `on_message` — never encode data in action strings or labels.
+4. `edit_field` for text: `cx.edit_field(&mut self.draft, &event).into()` routes typing by the field's instance id; no key paths, no label routing.
+5. `cx.theme()`: read the ambient theme from `Cx` in `view()` and handlers; widgets take `&Theme` explicitly.
+Which file for what:
+- `docs/API_BRIEF.md` — every prelude export + `El`/`Cx`/`App`/`TextEdit`/`Theme` method, signatures + purposes. START HERE for any API question.
+- `docs/RECIPES.md` + `crates/zelo/examples/recipe_*.rs` — copyable tested patterns (forms, CRUD, async, dialogs, navigation, reorder, palette, settings).
+- `docs/ERRORS.md` — what went wrong: `ZELO-NNN` code -> guidance. Match codes from reports here.
+- `docs/AGENT_APP_GUIDE.md` — building an app end to end (skeleton, habits, journeys).
+- `docs/COMPONENT_CONTRACTS.md` — per-widget contracts (focus, keys, semantics).
+- `docs/API_BRIEF.md` + `docs/component-manifest.json` — generated surfaces (brief = prose, manifest = machine JSON).
+- `docs/APP_LIFECYCLE.md` — `TaskSlot` background-work ownership and cancellation.
+- `docs/LIMITATIONS.md` — honest known gaps; check before assuming a feature works.
+- `docs/ROADMAP.md`, `docs/adr/` — decisions and why; `docs/ACCESSIBILITY.md` — a11y status (much NOT VERIFIED).
+- Example apps: `crates/zelo/examples/notes.rs` (guide app), `components.rs` (composition), `reference/` (multi-screen patterns).
+Scaffold new apps with `zelo new <name>` (see README Quick start).

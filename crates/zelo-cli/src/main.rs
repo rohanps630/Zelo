@@ -9,6 +9,7 @@ use zelo::catalog::{Catalog, PageId};
 use zelo_core::{Rect, SemanticRole, Size};
 use zelo_harness::{Agent, HarnessTarget, Located, check_invariants_located, report_json};
 
+mod api;
 mod bench;
 mod inspect;
 mod manifest;
@@ -58,6 +59,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Print the generated API brief (docs/API_BRIEF.md).
+    Api,
     /// Scaffold a new app project against this checkout.
     New {
         /// Project/package name; also the directory created under `--path`.
@@ -363,6 +366,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Api => {
+            print!("{}", api::generate());
+            ExitCode::SUCCESS
+        }
         Command::New { name, path, dep } => match new::run_new(&name, path.as_deref(), dep) {
             Ok(dir) => {
                 println!("created {}", dir.display());

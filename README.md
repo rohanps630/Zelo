@@ -45,6 +45,8 @@ by absolute path and only builds on this machine; `--dep git` pins the
 framework repository at the current `HEAD` revision, which the generated
 CI workflow can build anywhere (private repositories need a token secret).
 
+Agents: start at `docs/llms.txt`; the full generated API surface is `docs/API_BRIEF.md`.
+
 ## Quick verification
 
 From a fresh clone (these are exactly the CI gates):
