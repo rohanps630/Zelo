@@ -7,6 +7,27 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Explicit ergonomics (ADR 0006, React-ease): typed element messages
+  (`.on_press(msg)` → `App::on_message`, always exactly one rebuild for
+  element-originated messages; `ZELO-015` on action+message conflicts),
+  field binding by instance id (`cx.edit_field(..).into()`, no key paths;
+  `focused_key`/`edit_text` unchanged), ambient theme (`App::theme()` +
+  `cx.theme()`), conditional builders (`.when`/`.when_some`), one-line
+  window setup (`WindowOptions::new(..).size(..).min_size(..)`), and a
+  minimal required surface (`on_event` defaulted, `#[must_use]` on
+  `Update`/`EditOutcome`). Debug agent diagnostics: per-frame
+  `Diagnostic` list (`Runtime::diagnostics()`, `App::on_diagnostic`),
+  source-located elements (`Node::source()`), a positional-identity
+  warning (`ZELO-016`), located harness violations (`ZELO-017`…`022`,
+  `check_invariants_located` + `report_json`), one-call `verify_app`,
+  user-app snapshot assertions (`assert_snapshot`), any-app inspection
+  (`zelo::harness::inspect`, `zelo inspect diagnostics`), a `zelo new`
+  project generator, eight production recipes (`docs/RECIPES.md`), and a
+  generated API brief + agent index (`zelo api` → `docs/API_BRIEF.md`,
+  `docs/llms.txt`). Behaviour change to re-check: element messages now
+  always rebuild once (D2); everything else is additive. Migration
+  notes: `docs/MIGRATING.md`. React-shaped mapping: `docs/FROM_REACT.md`.
+
 - Agent-native DX & stabilization (Phase 10, final phase): the public
   surface is frozen and machine-checkable. A generated
   component/contract manifest (`zelo manifest` →
