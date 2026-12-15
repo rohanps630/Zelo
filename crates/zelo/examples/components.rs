@@ -62,10 +62,20 @@ impl Counter {
             )
             .child(
                 row().gap(theme.space_sm).children([
-                    button(format!("Add {}", self.label))
-                        .on_press(CounterMsg::Increment { instance: self.id }),
-                    button(format!("Reset {}", self.label))
-                        .on_press(CounterMsg::Reset { instance: self.id }),
+                    button_auto(
+                        theme,
+                        format!("Add {}", self.label),
+                        ButtonVariant::Secondary,
+                        true,
+                    )
+                    .on_press(CounterMsg::Increment { instance: self.id }),
+                    button_auto(
+                        theme,
+                        format!("Reset {}", self.label),
+                        ButtonVariant::Secondary,
+                        true,
+                    )
+                    .on_press(CounterMsg::Reset { instance: self.id }),
                 ]),
             )
     }
@@ -149,15 +159,28 @@ impl TodoList {
             .gap(theme.space_sm)
             .child(text("Todo list").font_size(theme.font_lg).fg(theme.text));
         for item in &self.items {
-            list = list.child(row().key(item.id).gap(theme.space_sm).children([
-                text(item.text.clone()).fg(theme.text),
-                button(format!("Delete {}", item.id)).on_press(TodoMsg::Delete {
-                    instance: self.id,
-                    row: item.id,
-                }),
-            ]));
+            list = list.child(
+                row().key(item.id).gap(theme.space_sm).children([
+                    text(item.text.clone()).fg(theme.text),
+                    button_auto(
+                        theme,
+                        format!("Delete {}", item.id),
+                        ButtonVariant::Secondary,
+                        true,
+                    )
+                    .on_press(TodoMsg::Delete {
+                        instance: self.id,
+                        row: item.id,
+                    }),
+                ]),
+            );
         }
-        list.child(button("Add todo").on_press(TodoMsg::Add { instance: self.id }))
+        list.child(
+            row().child(
+                button_auto(theme, "Add todo", ButtonVariant::Secondary, true)
+                    .on_press(TodoMsg::Add { instance: self.id }),
+            ),
+        )
     }
 
     /// Applies `msg` when it was addressed to this instance.
