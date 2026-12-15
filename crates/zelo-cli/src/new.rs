@@ -339,6 +339,17 @@ fn verify_report_is_clean() -> Result<(), String> {
     );
     report.assert_clean()
 }
+
+#[test]
+fn main_screen_snapshot() -> Result<(), String> {
+    let mut agent = Agent::new(
+        Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)),
+        1.0,
+    );
+    let _ = agent.frame();
+    let dir = std::path::Path::new("snapshots");
+    zelo::harness::assert_snapshot(&agent, "main", dir)
+}
 "##;
 
 const INSPECT_RS: &str = r##"use zelo::harness::{Agent, InspectTopic, inspect};
