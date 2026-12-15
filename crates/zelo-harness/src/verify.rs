@@ -256,7 +256,22 @@ where
 
     for cell in &options.cells {
         let mut agent = factory(cell);
-        let _ = agent.resize(cell.spec.size, cell.spec.scale_factor);
+        if let Err(error) = agent.resize(cell.spec.size, cell.spec.scale_factor) {
+            // Checking at the factory's viewport instead would silently
+            // validate a matrix cell the run never actually visited.
+            report.diagnostics.push(
+                Diagnostic::new(
+                    "verify.resize_failed",
+                    format!(
+                        "cell {}: resize to {:?} at {:.2}x failed: {error}",
+                        cell.spec.name, cell.spec.size, cell.spec.scale_factor
+                    ),
+                )
+                .with_severity(Severity::Error)
+                .with_fix("give every VerifyCell a finite size and a positive finite scale factor"),
+            );
+            continue;
+        }
         // Diagnostics clear every frame, so capture them during settling:
         // a report from the mount frame must still fail verification.
         let mut runtime_seen: Vec<Diagnostic> = Vec::new();
@@ -440,6 +455,12 @@ fn tab_stops(arena: &zelo_core::Arena) -> Vec<NodeId> {
     stops
 }
 
+/// Most Tab stops the press-by-press travel check will walk. Past this,
+/// travel is skipped with a `focus.travel_skipped` warning (hidden stops
+/// are still condemned); the cap bounds verify time on huge trees, where
+/// every press is a full frame.
+const MAX_TAB_TRAVEL: usize = 2048;
+
 /// Tab through every stop: all must be reached, and the cycle must not
 /// close early (a trap) while a dialog is not open. Focusable nodes in
 /// effectively-invisible subtrees are unreachable by construction.
@@ -462,23 +483,39 @@ fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagno
         })
         .map(|(id, _)| id)
         .collect();
-    if stops.len() > 254 {
-        return;
+    // Past the cap the press-by-press cycle check is skipped — loudly:
+    // a warning names the skip instead of a silent pass, and the hidden
+    // stops below are still reported (they need no presses to condemn).
+    let travel = stops.len() <= MAX_TAB_TRAVEL;
+    if !travel {
+        out.push(issue(
+            "focus.travel_skipped",
+            Severity::Warning,
+            format!(
+                "Tab travel skipped for {} focusable controls (cap {MAX_TAB_TRAVEL} presses)",
+                stops.len()
+            ),
+            "verify reachability on a smaller surface (one panel or screen              at a time) when an app exceeds the travel cap",
+            arena,
+            stops.first().copied(),
+        ));
     }
 
     let mut order: Vec<NodeId> = Vec::new();
     let mut cycle_closed = false;
-    let presses = stops.len().saturating_add(2);
-    for _ in 0..presses {
-        let _ = agent.press_key(Key::Tab);
-        let Some(focused) = agent.arena().focused() else {
-            break;
-        };
-        if order.contains(&focused) {
-            cycle_closed = true;
-            break;
+    if travel {
+        let presses = stops.len().saturating_add(2);
+        for _ in 0..presses {
+            let _ = agent.press_key(Key::Tab);
+            let Some(focused) = agent.arena().focused() else {
+                break;
+            };
+            if order.contains(&focused) {
+                cycle_closed = true;
+                break;
+            }
+            order.push(focused);
         }
-        order.push(focused);
     }
 
     let arena = agent.arena();
@@ -494,7 +531,12 @@ fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagno
             first,
         ));
     }
-    for id in stops.iter().chain(hidden.iter()) {
+    let targets: Vec<NodeId> = if travel {
+        stops.iter().chain(hidden.iter()).copied().collect()
+    } else {
+        hidden.clone()
+    };
+    for id in &targets {
         if !order.contains(id) {
             out.push(issue(
                 "focus.unreachable",
