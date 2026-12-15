@@ -29,7 +29,7 @@ impl App for HoverApp {
 fn has_magenta<A: App>(rt: &Runtime<A>) -> bool {
     rt.surface()
         .pixels()
-        .chunks_exact(4)
+        .chunks(4)
         .any(|px| px[0] == 255 && px[1] == 0 && px[2] == 255)
 }
 
