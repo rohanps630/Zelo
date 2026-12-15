@@ -20,29 +20,39 @@ pub fn select(
     selected: Option<&str>,
     state: InteractionState,
 ) -> El {
+    select_core(theme, placeholder, selected, super::PaintMode::Baked(state))
+}
+
+/// Shared select body (ADR 0011).
+#[track_caller]
+pub(crate) fn select_core(
+    theme: &Theme,
+    placeholder: &str,
+    selected: Option<&str>,
+    mode: super::PaintMode,
+) -> El {
+    let enabled = mode.enabled();
     let label = selected.unwrap_or(placeholder);
-    let text_color = if selected.is_some() && state.is_enabled() {
+    let text_color = if selected.is_some() && enabled {
         theme.text
     } else {
         theme.text_muted
     };
-    let fill = if !state.is_enabled() {
-        theme.surface
-    } else if state.is_pressed() {
-        theme.surface_active
-    } else if state.is_hovered() {
-        theme.surface_hover
-    } else {
-        theme.input_bg
+    let fill = match mode.baked() {
+        Some(state) if !state.is_enabled() => theme.surface,
+        Some(state) if state.is_pressed() => theme.surface_active,
+        Some(state) if state.is_hovered() => theme.surface_hover,
+        Some(_) => theme.input_bg,
+        None if enabled => theme.input_bg,
+        None => theme.surface,
     };
     // Phase 3: hover is fill-only; focus is the shared outer ring.
     // Phase 5 (A6): the resting field boundary is `border_strong`
     // (>= 3:1), matching the text field on the same form.
     let border = (theme.border_hairline, theme.border_strong);
-    let chevron = if state.is_hovered() {
-        theme.text
-    } else {
-        theme.text_muted
+    let chevron = match mode.baked() {
+        Some(state) if state.is_hovered() => theme.text,
+        _ => theme.text_muted,
     };
 
     let mut field = crate::row()
@@ -57,16 +67,37 @@ pub fn select(
         .bg(fill)
         .border(border.0, border.1)
         .radius(theme.radius_sm)
-        .focusable(state.is_enabled())
-        .disabled(!state.is_enabled())
+        .focusable(enabled)
+        .disabled(!enabled)
         .label(label);
-    if state.is_focused() {
-        field = field
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            field = field
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
+        }
+        Some(_) => {}
+        None => {
+            field = field
+                .hover_bg(theme.surface_hover)
+                .active_bg(theme.surface_active)
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring);
+        }
     }
+    let chevron_el = El::new()
+        .w(CHEVRON_SIZE)
+        .h(CHEVRON_SIZE)
+        .flex_shrink(0.0)
+        .fg(chevron)
+        .icon(IconKind::ChevronDown);
+    let chevron_el = match mode.baked() {
+        Some(_) => chevron_el,
+        None => chevron_el.hover_fg(theme.text).active_fg(theme.text),
+    };
     field.children([
         crate::text(label)
             .font_size(theme.font_md)
@@ -75,12 +106,7 @@ pub fn select(
             .flex_shrink(1.0)
             .min_w(0.0)
             .text_wrap(false),
-        El::new()
-            .w(CHEVRON_SIZE)
-            .h(CHEVRON_SIZE)
-            .flex_shrink(0.0)
-            .fg(chevron)
-            .icon(IconKind::ChevronDown),
+        chevron_el,
     ])
 }
 
@@ -176,55 +202,12 @@ pub fn select_menu(
 #[must_use]
 #[track_caller]
 pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, enabled: bool) -> El {
-    let label = selected.unwrap_or(placeholder);
-    let text_color = if selected.is_some() && enabled {
-        theme.text
-    } else {
-        theme.text_muted
-    };
-    let fill = if enabled {
-        theme.input_bg
-    } else {
-        theme.surface
-    };
-
-    crate::row()
-        .role(SemanticRole::ComboBox)
-        // Collapsed by default; an app that opens a panel overrides
-        // with `.expanded(true)` (Phase 7a contract gap).
-        .expanded(false)
-        .gap(theme.space_sm)
-        .align(AlignItems::Center)
-        .h(theme.control_h)
-        .px(theme.space_md, 0.0)
-        .bg(fill)
-        .hover_bg(theme.surface_hover)
-        .active_bg(theme.surface_active)
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .border(theme.border_hairline, theme.border_strong)
-        .radius(theme.radius_sm)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .label(label)
-        .children([
-            crate::text(label)
-                .font_size(theme.font_md)
-                .fg(text_color)
-                .flex_grow(1.0)
-                .flex_shrink(1.0)
-                .min_w(0.0)
-                .text_wrap(false),
-            El::new()
-                .w(CHEVRON_SIZE)
-                .h(CHEVRON_SIZE)
-                .flex_shrink(0.0)
-                .fg(theme.text_muted)
-                .hover_fg(theme.text)
-                .active_fg(theme.text)
-                .icon(IconKind::ChevronDown),
-        ])
+    select_core(
+        theme,
+        placeholder,
+        selected,
+        super::PaintMode::Auto(enabled),
+    )
 }
 
 /// State-free dropdown panel for a [`select_auto`] field: option rows
