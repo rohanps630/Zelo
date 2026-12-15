@@ -32,3 +32,4 @@ hooks/hidden reactive store, no renderer rewrite) are recorded in
 | [0003](0003-paint-ir.md) | Backend-independent `PaintIR`; paint-only pixel snapping | Accepted |
 | [0004](0004-loc-ratchet.md) | 550-line per-file ratchet; extract before growing | Accepted |
 | [0005](0005-catalog-home.md) | Catalog stays feature-gated inside the facade for 1.0 | Accepted (Phase 10) |
+| [0006](0006-explicit-ergonomics.md) | Explicit ergonomics: typed element messages, field binding, ambient theme, generated agent references | Accepted (Phase A ergonomics) |
