@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use zelo::harness::{Agent, VerifyCell, VerifyOptions, ViewportSpec, verify_app};
+use zelo::harness::{Agent, HarnessTarget, VerifyCell, VerifyOptions, ViewportSpec, verify_app};
 use zelo::prelude::*;
 
 #[path = "../examples/recipe_settings_persist.rs"]
@@ -24,14 +24,34 @@ fn agent(path: PathBuf) -> Result<Agent<Runtime<recipe::SettingsApp>>, Box<dyn s
 }
 
 #[test]
-fn toggle_type_save_and_reload() -> Result<(), Box<dyn std::error::Error>> {
+fn system_follows_the_os_light_pins_and_settings_persist() -> Result<(), Box<dyn std::error::Error>>
+{
     let path = settings_path("roundtrip");
     let _ = std::fs::remove_dir_all(path.parent().unwrap_or(&path));
 
     let mut agent = agent(path.clone())?;
-    assert!(agent.target().app().dark, "default theme is dark");
-    agent.click_label("Toggle theme")?;
-    assert!(!agent.target().app().dark, "toggle flips to light");
+    let app = agent.target().app();
+    assert_eq!(
+        app.mode,
+        recipe::ThemeMode::System,
+        "default follows the OS"
+    );
+    assert!(app.effective_dark(), "OS preference defaults to dark");
+
+    // System mode tracks the OS report.
+    agent.target_mut().theme_change(false);
+    agent.frame();
+    assert!(!agent.target().app().effective_dark(), "System went light");
+
+    // Cycle to Light: pinned, OS reports no longer move it.
+    agent.click_label("Theme: System")?;
+    assert_eq!(agent.target().app().mode, recipe::ThemeMode::Light);
+    agent.target_mut().theme_change(true);
+    agent.frame();
+    assert!(
+        !agent.target().app().effective_dark(),
+        "Light pins dark off despite the OS report"
+    );
 
     agent.click_label("Name")?;
     agent.type_text("Ada")?;
@@ -41,9 +61,10 @@ fn toggle_type_save_and_reload() -> Result<(), Box<dyn std::error::Error>> {
     assert!(stored.contains("theme=light"), "{stored}");
     assert!(stored.contains("name=Ada"), "{stored}");
 
-    // A fresh app over the same path loads both settings back.
+    // A fresh app over the same path loads mode + name back.
     let reloaded = recipe::SettingsApp::new(path);
-    assert!(!reloaded.dark, "theme persisted");
+    assert_eq!(reloaded.mode, recipe::ThemeMode::Light, "mode persisted");
+    assert!(!reloaded.effective_dark(), "Light stays light after reload");
     assert_eq!(reloaded.name.text(), "Ada", "name persisted");
     Ok(())
 }

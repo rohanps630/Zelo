@@ -106,6 +106,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) cursor_icon: CursorIcon,
     /// Latest OS accessibility-display snapshot (Phase 7/J7).
     pub(super) display: zelo_platform::DisplaySettings,
+    /// Latest OS appearance from `ThemeChanged`; dark until reported (B1).
+    pub(super) os_dark: bool,
     /// Caret-blink state (Phase 7/J8): visibility phase, generation of
     /// the pending toggle, its timer id, and the last focused node the
     /// blink was armed for.
@@ -213,6 +215,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             clipboard: Clipboard::new(),
             cursor_icon: CursorIcon::Default,
             display: zelo_platform::DisplaySettings::default(),
+            os_dark: true,
             caret_visible: true,
             caret_gen: 0,
             caret_timer: None,

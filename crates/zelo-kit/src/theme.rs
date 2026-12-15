@@ -383,6 +383,12 @@ impl Theme {
     }
 
     #[must_use]
+    /// The dark or light theme for an OS appearance flag (B1).
+    #[must_use]
+    pub const fn for_dark(dark: bool) -> Self {
+        if dark { Self::dark() } else { Self::light() }
+    }
+
     pub const fn light() -> Self {
         Self {
             dark: false,

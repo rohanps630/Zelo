@@ -69,6 +69,7 @@ Interaction paint: `hover_bg` `hover_fg` `hover_border_width` `hover_border_colo
 ## `Cx` (handler/view context)
 
 - `theme(&self) -> &Theme` — ambient theme copied from `App::theme`.
+- `prefers_dark() -> bool` — latest OS appearance report (dark until reported); drive `App::theme` yourself (no hidden switching).
 - `edit_field(&mut self, edit: &mut TextEdit, event: &AppEvent) -> EditOutcome` — edits only the focused field carrying this edit's id; `.into()` gives `Update`. Preferred.
 - `edit_text(&mut self, edit: &mut TextEdit, event: &AppEvent) -> EditOutcome` — unconditional edit-model routing for `focused_key` apps (measured caret path included).
 - `after(delay, msg) -> TimerId` / `after_tagged(&token, delay, msg)` / `cancel(id) -> bool` — typed timers; tagged deliveries drop when stale. `wakeup_sender() -> WakeupSender` — worker thread handle (`send`/`send_tagged`).
@@ -102,7 +103,7 @@ Mounting: `mount(arena, parent)`-style helpers exist for direct-arena use only; 
 
 ## `Theme` (`zelo_kit::Theme`, `Copy`)
 
-Constructors: `Theme::dark()` `Theme::light()` (const). Derive: `with_text_role(role, TextStyle)`, `with_text_scale(f)`, `high_contrast()`, `opaque()`; reads: `text_style(role)`, `surfaces()`, `foregrounds()`.
+Constructors: `Theme::dark()` `Theme::light()` `Theme::for_dark(dark)` (const). Derive: `with_text_role(role, TextStyle)`, `with_text_scale(f)`, `high_contrast()`, `opaque()`; reads: `text_style(role)`, `surfaces()`, `foregrounds()`.
 Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `surface_active` `border` `border_hairline` `border_strong` `text` `text_secondary` `text_muted` `accent` `accent_text` `danger` `success` `warning` `info` `input_bg` `focus_ring` `caret` `selection`; metrics `space_xs..space_2xl`, `font_xs|sm|md|lg|title|heading`, `radius_sm|md|lg|full`, `control_h`, `border_thick`, `border_hairline_w`-scale widths, `focus_gap`. Reach tokens through `cx.theme()` in handlers and `App::theme()` overrides; widgets take `&Theme`.
 
 ## Harness checks (`zelo::harness`, dev-dependency feature `harness`)

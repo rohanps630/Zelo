@@ -255,6 +255,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         );
         // J8: window (de)activation pauses/restarts the caret blink on
         // every entry path (platform event, harness `send`, web).
+        if let AppEvent::ThemeChanged(dark) = event {
+            self.os_dark = dark;
+        }
         if let AppEvent::FocusChanged(focused) = event {
             self.window_focused = focused;
             if focused {
@@ -461,6 +464,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             close_cancelled: &mut self.close_vetoed,
             motion: &mut self.motion,
             display: self.display,
+            prefers_dark: self.os_dark,
             theme,
             interaction_read: &self.interaction_read,
             viewport: self.viewport,

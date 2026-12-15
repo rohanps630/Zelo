@@ -31,6 +31,13 @@ impl Cx<'_> {
         self.interaction_read.borrow_mut().mark_focus();
     }
 
+    /// Latest OS appearance reported to the runtime; `true` (dark) until
+    /// the platform first reports otherwise (B1).
+    #[must_use]
+    pub fn prefers_dark(&self) -> bool {
+        self.prefers_dark
+    }
+
     /// Label of the element that held keyboard focus at frame start.
     #[must_use]
     pub fn focused_label(&self) -> Option<String> {

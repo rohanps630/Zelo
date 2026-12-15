@@ -57,6 +57,8 @@ pub struct Cx<'a> {
     pub(super) motion: &'a mut MotionRegistry,
     /// OS accessibility-display snapshot; see [`Cx::accessibility`].
     pub(super) display: zelo_platform::DisplaySettings,
+    /// Latest OS appearance (B1); see [`Cx::prefers_dark`].
+    pub(super) prefers_dark: bool,
     /// The app's ambient theme, copied from [`App::theme`] when this context
     /// was built; see [`Cx::theme`].
     pub(super) theme: zelo_kit::Theme,
