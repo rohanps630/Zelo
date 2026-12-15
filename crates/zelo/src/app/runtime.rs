@@ -497,11 +497,18 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             if example.is_some() {
                 self.duplicate_example = example;
             }
-            self.note_once(
+            let node = example.and_then(|key| {
+                self.arena
+                    .iter()
+                    .find(|(_, node)| node.key == Some(key))
+                    .map(|(id, _)| id)
+            });
+            self.note_once_at(
                 "duplicate sibling key",
                 format!(
                     "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
                 ),
+                node,
             );
         }
         self.note_positional_shift();

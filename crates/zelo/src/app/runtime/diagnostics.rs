@@ -88,7 +88,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             return;
         };
         let role = self.last_stats.positional_shift_role;
-        self.note_once(
+        let node = self.last_stats.positional_shift_node;
+        self.note_once_at(
             "positional identity shift",
             format!(
                 "positional identity shift under parent {parent_key:?} ({role:?}): \
@@ -96,6 +97,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                  control sits among those siblings, so identity moved by \
                  slot — give dynamic rows a stable .key(..)"
             ),
+            node,
         );
     }
 

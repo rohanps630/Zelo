@@ -52,6 +52,18 @@ pub enum ErrorCode {
     /// motion/interaction-live) node, so positional identity shifted
     /// focus or state to the wrong row. Debug builds only.
     PositionalIdentityShift,
+    /// A visible node has zero size (harness invariant).
+    ZeroSizedVisible,
+    /// The focused node lies outside the viewport (harness invariant).
+    OffscreenFocus,
+    /// Two interactive targets overlap (harness invariant).
+    OverlappingInteractiveTargets,
+    /// A child extends past its visible-overflow parent (harness invariant).
+    ClippedByParent,
+    /// Text/background contrast is below the WCAG floor (harness invariant).
+    LowContrast,
+    /// Measured text overflows its node's bounds (harness invariant).
+    TextOverflow,
 }
 
 impl ErrorCode {
@@ -75,6 +87,12 @@ impl ErrorCode {
             Self::RuntimeNotice => "ZELO-014",
             Self::ActionMessageConflict => "ZELO-015",
             Self::PositionalIdentityShift => "ZELO-016",
+            Self::ZeroSizedVisible => "ZELO-017",
+            Self::OffscreenFocus => "ZELO-018",
+            Self::OverlappingInteractiveTargets => "ZELO-019",
+            Self::ClippedByParent => "ZELO-020",
+            Self::LowContrast => "ZELO-021",
+            Self::TextOverflow => "ZELO-022",
         }
     }
 
@@ -153,6 +171,30 @@ impl ErrorCode {
                  live control, so identity shifted by slot: focus/state now \
                  belongs to a different row — give dynamic rows a stable \
                  .key(..) (debug builds only)"
+            }
+            Self::ZeroSizedVisible => {
+                "give the node a size (.w(..)/.h(..) or layout) or hide it \
+                 (.visible(false))"
+            }
+            Self::OffscreenFocus => {
+                "scroll or resize so the focused control stays in the viewport; \
+                 check focus is not restored to an offscreen row"
+            }
+            Self::OverlappingInteractiveTargets => {
+                "separate the two controls (layout gap or stack) so their \
+                 bounds no longer overlap"
+            }
+            Self::ClippedByParent => {
+                "give the parent .overflow(Overflow::Scroll) or reduce the \
+                 child's .w(..)"
+            }
+            Self::LowContrast => {
+                "darken or lighten the text or its background until the \
+                 contrast ratio meets the requirement (check the theme tokens)"
+            }
+            Self::TextOverflow => {
+                "shorten the text, widen the node, or clip it deliberately \
+                 (.overflow(Overflow::Hidden))"
             }
         }
     }

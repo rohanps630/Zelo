@@ -32,6 +32,8 @@ pub struct ReconcileStats {
     pub positional_shift_parent: Option<NodeKey>,
     /// Role of that parent, for the runtime's warning message.
     pub positional_shift_role: Option<SemanticRole>,
+    /// The parent node itself, so the warning can carry its site (D11).
+    pub positional_shift_node: Option<NodeId>,
 }
 
 /// Folds `plan` into the live tree rooted at `root`, reusing nodes by key.
@@ -223,6 +225,7 @@ fn reconcile_children(
             {
                 stats.positional_shift_parent = Some(frame_parent_key);
                 stats.positional_shift_role = arena.get(frame_parent).map(|node| node.role);
+                stats.positional_shift_node = Some(frame_parent);
             }
         }
 

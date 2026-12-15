@@ -29,6 +29,12 @@ fn code_table_is_stable_and_unique() {
         (ErrorCode::RuntimeNotice, "ZELO-014"),
         (ErrorCode::ActionMessageConflict, "ZELO-015"),
         (ErrorCode::PositionalIdentityShift, "ZELO-016"),
+        (ErrorCode::ZeroSizedVisible, "ZELO-017"),
+        (ErrorCode::OffscreenFocus, "ZELO-018"),
+        (ErrorCode::OverlappingInteractiveTargets, "ZELO-019"),
+        (ErrorCode::ClippedByParent, "ZELO-020"),
+        (ErrorCode::LowContrast, "ZELO-021"),
+        (ErrorCode::TextOverflow, "ZELO-022"),
     ];
     let mut codes: Vec<&str> = table.iter().map(|(_, code)| *code).collect();
     for (variant, code) in table {

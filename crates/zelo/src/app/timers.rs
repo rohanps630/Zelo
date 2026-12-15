@@ -12,8 +12,8 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
-use super::{App, AppEvent, Runtime, WorkerMessage};
-use zelo_core::FramePhase;
+use super::{App, AppEvent, ErrorCode, Runtime, WorkerMessage};
+use zelo_core::{Diagnostic, FramePhase, NodeId};
 use zelo_cpu::RenderBackend;
 
 /// Maximum pending timers; schedules beyond the cap are dropped rather than
@@ -208,6 +208,40 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if !already {
             self.note_diagnostic(message);
         }
+    }
+
+    /// Like [`note_once`](Runtime::note_once), but attaches the offending
+    /// node's key, role, label and construction site (debug builds) to the
+    /// diagnostic, so agents can jump straight to the `view()` line.
+    pub(super) fn note_once_at(&mut self, marker: &str, message: String, node: Option<NodeId>) {
+        let already = self
+            .diagnostics
+            .iter()
+            .any(|seen| seen.message.contains(marker));
+        if already {
+            return;
+        }
+        let mapped = ErrorCode::from_runtime_message(&message);
+        let code = mapped.map_or(ErrorCode::RuntimeNotice.code(), ErrorCode::code);
+        let mut diagnostic = Diagnostic::new(code, message.clone());
+        if let Some(fix) = mapped {
+            diagnostic = diagnostic.with_fix(fix.message());
+        }
+        if let Some(node_id) = node
+            && let Some(found) = self.arena.get(node_id)
+        {
+            diagnostic = diagnostic.with_node(node_id);
+            if let Some(key) = found.key {
+                diagnostic = diagnostic.with_node_key(key);
+            }
+            diagnostic = diagnostic.with_node_role(found.role);
+            if let Some(label) = &found.label {
+                diagnostic = diagnostic.with_node_label(label.clone());
+            }
+            diagnostic = diagnostic.with_at(found.source());
+        }
+        self.push_diagnostic(diagnostic);
+        self.last_error = Some(message);
     }
 
     /// Moves to `next`, recording a phase-lock violation instead of ignoring it.

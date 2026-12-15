@@ -31,6 +31,12 @@ the next number.
 | ZELO-014 | `RuntimeNotice` | any runtime note with no more specific code (timer/wakeup queue pressure, a swallowed pipeline detail) | A runtime condition dropped or deferred work. Read the message: it names the queue or pipeline. Other entries from the same frame stay in `Runtime::diagnostics()`. |
 | ZELO-015 | `ActionMessageConflict` | runtime activation when a node carries both `.action(..)` and `.on_press(..)` | One control declared two reducers. The element message (`App::on_message`) is delivered, the typed action (`App::on_action`) is ignored. Keep exactly one. |
 | ZELO-016 | `PositionalIdentityShift` | debug-build reconcile warning (`positional identity shift …`), reported once per frame via `note_once` | An unkeyed parent's child count changed while the focused (or motion/interaction-live) node sat among its unkeyed siblings, so identity shifted by slot. Give dynamic rows a stable `.key(..)`. Keyed lists and unchanged counts never report; release builds pay nothing. |
+| ZELO-017 | `ZeroSizedVisible` | harness located invariants (`check_invariants_located`) | A visible node has zero size. Give it a size (`.w(..)`/`.h(..)` or layout) or hide it (`.visible(false)`). |
+| ZELO-018 | `OffscreenFocus` | harness located invariants | The focused node lies outside the viewport. Scroll/resize so the focused control stays visible; check focus restore. |
+| ZELO-019 | `OverlappingInteractiveTargets` | harness located invariants | Two interactive targets overlap by more than half the smaller bounds. Separate them (layout gap/stack). |
+| ZELO-020 | `ClippedByParent` | harness located invariants | A child extends past its parent (visible overflow). Give the parent `.overflow(Overflow::Scroll)` or reduce the child's `.w(..)`. |
+| ZELO-021 | `LowContrast` | harness located invariants | Text/background contrast is below the WCAG floor (4.5:1, 3:1 large). Adjust text/background theme tokens. |
+| ZELO-022 | `TextOverflow` | harness located invariants | Measured text overflows its node's bounds. Shorten the text, widen the node, or clip deliberately (`.overflow(Overflow::Hidden)`). |
 
 ## API
 

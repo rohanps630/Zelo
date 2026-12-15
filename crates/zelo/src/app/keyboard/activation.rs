@@ -43,12 +43,13 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             if action.is_some() {
                 // One report per distinct condition: `.action` is ignored for
                 // this control because the message carries the payload.
-                self.note_once(
+                self.note_once_at(
                     "action and on_press",
                     "action and on_press: a control declared both .action(..) and \
                      .on_press(..); the element message is delivered and the typed action \
                      is ignored — keep exactly one"
                         .to_owned(),
+                    Some(node),
                 );
             }
             return self.deliver_element_message(message);
