@@ -20,7 +20,7 @@ the next number.
 | ZELO-003 | `InvalidPhaseTransition` | `PhaseError::InvalidPhaseTransition` | Illegal `FramePhase` jump. Legal cycle: InputMutation → LayoutFlush → PaintReadOnly → InputMutation. |
 | ZELO-004 | `CycleOrDepthLimit` | `PhaseError::CycleOrDepthLimit` (append/reorder) | Attach would form a cycle or exceed the depth cap. Check parent/child wiring. |
 | ZELO-005 | `MissingFeature` | `PlatformError::Unsupported` / `DialogUnavailable` / `ClipboardUnavailable`; surface-clamp notice | Operation unavailable in this build/backend (feature off, web/headless stub, no desktop session). Enable the feature or use the documented fallback. |
-| ZELO-006 | `WrongFieldKey` | `ErrorCode::wrong_field_key(focused, expected)` routing check | Text routed to a field that does not own focus. Route by `cx.focused_key()` vs the field's `.key(..)`, never by label. |
+| ZELO-006 | `WrongFieldKey` | `ErrorCode::wrong_field_key(focused, expected)` routing check | Text routed to a field that does not own focus. Prefer `cx.edit_field(&mut field, &event)` (instance-id routing, no keys); the older `cx.focused_key()` vs `.key(..)` check still works. Never route by label. |
 | ZELO-007 | `BadScaleFactor` | `HarnessError::InvalidScale` (`Agent::try_new`, `Agent::resize`) | Scale/DPR not finite or ≤ 0. Sub-1.0 is clamped to 1.0 by the harness; zero/NaN is rejected. |
 | ZELO-008 | `MissingGpuAdapter` | `ErrorCode::from_gpu_probe(false)` | No GPU adapter found at startup. `run_gpu` falls back to CPU once, at startup; there is no later auto-switching. |
 | ZELO-009 | `InvalidManifest` | `zelo manifest` validation; `ManifestError` | Manifest document failed schema-v1 validation. Regenerate with `zelo manifest`. |

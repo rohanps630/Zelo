@@ -72,23 +72,18 @@ impl App for NotesApp {
             .p(20.0)
             .gap(12.0)
             .child(text("Name"))
-            .child(self.name.view_auto(&theme, true).key("name").w(280.0))
+            .child(self.name.view_auto(&theme, true).w(280.0))
             .child(button_auto(&theme, "Save", ButtonVariant::Primary, true).action(SAVE))
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        // Route editing by identity (never by label): the field gets the
-        // stable key "name" in `view()` below via `.key(..)` — here the
-        // field element carries it through `field_with`'s control — and
-        // `Cx::edit_text` owns the whole key map (Backspace, arrows,
-        // selection, undo, clipboard, IME, repeats).
-        if cx.focused_key() == Some(NodeKey::path(&["notes", "name"])) {
-            let outcome = cx.edit_text(&mut self.name, &event);
-            if outcome.changed {
-                return Update::Rebuild;
-            }
-        }
-        Update::None
+        // `edit_field` edits only the focused field: the `TextEdit`'s
+        // instance id does the routing, so same-label fields never conflate
+        // and no `.key(..)` or ancestor key path is needed. This one line
+        // covers Backspace, arrows, selection, undo, clipboard, IME and
+        // repeats. (`cx.focused_key()` + `cx.edit_text` still works for
+        // apps that key their fields explicitly.)
+        cx.edit_field(&mut self.name, &event).into()
     }
 
     fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
@@ -130,9 +125,10 @@ Widget habits worth copying:
   label row + control + exactly one of error line (announced
   `"{label}: {message}"`) or helper text, and gives the control `label` as
   its accessible name (helper and error text both link as its
-  description). Route editing by the control's `.key(..)` +
-  `cx.focused_key()` — never by label string, which two same-label fields
-  would conflate.
+  description). Route editing with
+  `cx.edit_field(&mut self.field, &event).into()` — the `TextEdit`
+  instance id decides, so two same-label fields never conflate and no key
+  is needed.
 
 ### Keyboard patterns the runtime owns
 
@@ -264,12 +260,14 @@ impl Panel {
 //   worker only as an optimisation — delivery is rechecked anyway.
 ```
 
-Key discipline that makes identity routing work in forms (also see
-`docs/COMPONENT_CONTRACTS.md`): `field_with` wraps its control in a
-column it owns, so a control's `NodeKey` path runs through that
-wrapper. Key **every** ancestor — root, screen, the wrapper
-(`field_with(...).key("name-field")`), and the control
-(`.key("name")`) — then route with
+Key discipline for forms: `cx.edit_field(&mut self.field, &event)` routes
+by the `TextEdit` instance id stamped on the painted node, so it works
+under any ancestors — keyed or not — and wrapping a control in
+`field_with` changes nothing. The older `cx.focused_key()` +
+`cx.edit_text` routing still works, but there `field_with`'s wrapper
+column is part of the path: key **every** ancestor — root, screen, the
+wrapper (`field_with(...).key("name-field")`), and the control
+(`.key("name")`) — then match
 `cx.focused_key() == Some(NodeKey::path(&["app", "settings", "name-field", "name"]))`.
 An unkeyed ancestor inserts a positional segment and the path stops
 matching.

@@ -17,6 +17,7 @@ use zelo_platform::Clipboard;
 use super::runtime::InteractionReads;
 use super::tasks::{TaggedMessage, TaskToken};
 use super::timers::{TimerId, TimerQueue};
+mod edit_field;
 mod field;
 mod snapshot;
 
@@ -138,9 +139,12 @@ impl Cx<'_> {
 
     /// Routes one input event into a text field's edit model (T27a):
     /// committed text, IME preedit, and editing keys (including repeats)
-    /// all land here, so a field needs no hand-written key map. Route by
-    /// identity, never by label: give each field a `.key(..)`, match
-    /// `cx.focused_key()`, then call this with that field's `TextEdit`.
+    /// all land here, so a field needs no hand-written key map. Prefer
+    /// [`Cx::edit_field`], which routes by the field's instance id and needs
+    /// no keys; `edit_text` stays for apps that route by `focused_key`.
+    /// With this path, route by identity, never by label: give each field a
+    /// `.key(..)`, match `cx.focused_key()`, then call this with that
+    /// field's `TextEdit`.
     ///
     /// When the focused arena node is laid out, the measured path
     /// (T27d/T35b) supplies the runtime's text engine and the field's

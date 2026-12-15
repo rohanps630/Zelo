@@ -101,9 +101,10 @@ impl ErrorCode {
                  the headless/web fallback (see docs/PLATFORMS.md)"
             }
             Self::WrongFieldKey => {
-                "text was routed to a field that does not own focus: route \
-                 by cx.focused_key() against the field's .key(..), never \
-                 by label"
+                "text was routed to a field that does not own focus: call \
+                 cx.edit_field(&mut self.field, &event) so the focused \
+                 field's instance id decides, or match cx.focused_key() \
+                 against the field's .key(..) — never route by label"
             }
             Self::BadScaleFactor => {
                 "scale factor must be finite and positive; sub-1.0 scales \

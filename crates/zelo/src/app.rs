@@ -46,6 +46,20 @@ pub enum Update {
     Rebuild,
 }
 
+impl From<zelo_kit::EditOutcome> for Update {
+    /// A changed edit rebuilds; an ignored or no-op event keeps the frame.
+    ///
+    /// This is what makes the field recipe one line:
+    /// `return cx.edit_field(&mut self.draft, &event).into();`
+    fn from(outcome: zelo_kit::EditOutcome) -> Self {
+        if outcome.changed {
+            Self::Rebuild
+        } else {
+            Self::None
+        }
+    }
+}
+
 /// Input and lifecycle events delivered to [`App::on_event`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppEvent {

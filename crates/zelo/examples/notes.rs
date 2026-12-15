@@ -1,6 +1,7 @@
-//! Notes: the guide app as a compiled example — a keyed text field
-//! edited through `Cx::edit_text`, a keyed list, a dialog that Escape
-//! dismisses through the framework, and one `Cx::after` timer.
+//! Notes: the guide app as a compiled example — a text field edited
+//! through `Cx::edit_field` (instance-id routing, no key path), a keyed
+//! list, a dialog that Escape dismisses through the framework, and one
+//! `Cx::after` timer.
 //!
 //! Run with `cargo run --example notes -p zelo`.
 
@@ -75,7 +76,7 @@ impl App for NotesApp {
             .gap(12.0)
             .w(520.0)
             .child(text("Notes").font_size(22.0).fg(theme.text))
-            .child(self.draft.view_auto(&theme, true).key("draft").w(320.0))
+            .child(self.draft.view_auto(&theme, true).w(320.0))
             .child(row().gap(8.0).children([
                 button_auto(&theme, "Add note", ButtonVariant::Primary, true).action(SAVE),
                 button_auto(&theme, "About", ButtonVariant::Secondary, true).action(OPEN_DIALOG),
@@ -133,12 +134,10 @@ impl App for NotesApp {
     }
 
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
-        // Text editing by key identity only (the guide recipe).
-        if cx.focused_key() == Some(NodeKey::path(&["notes", "draft"])) {
-            let outcome = cx.edit_text(&mut self.draft, &event);
-            if outcome.changed {
-                return Update::Rebuild;
-            }
+        // The focused field edits itself: instance-id routing means no key
+        // path to keep in sync. (`focused_key` + `edit_text` still works.)
+        if cx.edit_field(&mut self.draft, &event).changed {
+            return Update::Rebuild;
         }
         if matches!(event, AppEvent::Dismiss { .. }) && self.dialog_open {
             self.dialog_open = false;
