@@ -23,78 +23,15 @@ pub fn split_pane_auto(
     first: El,
     second: El,
 ) -> El {
-    let ratio = state.ratio();
-    // Phase 4 (C4): 1px line centred in the 12px hit strip; the line
-    // carries the state colours declaratively, the strip carries the
-    // inset focus border (an outer ring would be painted over by the
-    // following pane).
-    let rest = if state.is_dragging() {
-        theme.accent
-    } else {
-        theme.border_strong
-    };
-    let pane_a = crate::col()
-        .flex_grow(ratio)
-        .flex_basis(0.0)
-        .min_w(0.0)
-        .min_h(0.0)
-        .overflow(Overflow::Hidden)
-        .child(first);
-    let pane_b = crate::col()
-        .flex_grow((1.0 - ratio).max(0.01))
-        .flex_basis(0.0)
-        .min_w(0.0)
-        .min_h(0.0)
-        .overflow(Overflow::Hidden)
-        .child(second);
-
-    let line = match orientation {
-        SplitOrientation::Horizontal => El::new()
-            .w(theme.border_hairline)
-            .flex_grow(1.0)
-            .flex_basis(0.0)
-            .min_h(0.0)
-            .bg(rest)
-            .hover_bg(theme.text_secondary)
-            .active_bg(theme.accent)
-            .focus_bg(theme.focus_ring)
-            .pointer_events(false),
-        SplitOrientation::Vertical => El::new()
-            .h(theme.border_hairline)
-            .flex_grow(1.0)
-            .flex_basis(0.0)
-            .min_w(0.0)
-            .bg(rest)
-            .hover_bg(theme.text_secondary)
-            .active_bg(theme.accent)
-            .focus_bg(theme.focus_ring)
-            .pointer_events(false),
-    };
-    let mut handle = El::new()
-        .role(SemanticRole::Slider)
-        .focusable(true)
-        .label(label)
-        .numeric(f64::from(ratio), 0.0, 1.0)
-        .flex_shrink(0.0)
-        .align(AlignItems::Center)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(theme.focus_ring)
-        .child(line);
-    handle = match orientation {
-        SplitOrientation::Horizontal => handle.w(HANDLE_HIT_THICKNESS),
-        SplitOrientation::Vertical => handle.direction(FlexDirection::Row).h(HANDLE_HIT_THICKNESS),
-    };
-
-    let direction = match orientation {
-        SplitOrientation::Horizontal => FlexDirection::Row,
-        SplitOrientation::Vertical => FlexDirection::Column,
-    };
-
-    El::new()
-        .direction(direction)
-        .align(AlignItems::Stretch)
-        .overflow(Overflow::Hidden)
-        .children([pane_a, handle, pane_b])
+    super::data::split_pane_core(
+        theme,
+        orientation,
+        label,
+        state,
+        first,
+        second,
+        super::PaintMode::Auto(true),
+    )
 }
 
 /// State-free interactive scrollbar: the thumb paints hover/press
@@ -110,33 +47,7 @@ pub fn scrollbar_interactive_auto(
     state: &ScrollState,
     label: &str,
 ) -> El {
-    let track = zelo_core::Rect::new(0.0, 0.0, 12.0, height);
-    let metrics = state.thumb_metrics(track);
-    let rest = if state.is_dragging() {
-        theme.accent
-    } else {
-        theme.border_strong
-    };
-    let top = (metrics.thumb_top - metrics.track_top).max(0.0);
-
-    crate::col()
-        .role(SemanticRole::Slider)
-        .label(label)
-        .numeric(f64::from(state.progress()), 0.0, 1.0)
-        .w(12.0)
-        .h(height)
-        .align(AlignItems::End)
-        .p(4.0)
-        .children([
-            El::new().w(theme.border_hairline).h(top),
-            El::new()
-                .w(4.0)
-                .h(metrics.thumb_height)
-                .bg(rest)
-                .hover_bg(theme.text_muted)
-                .active_bg(theme.accent)
-                .radius(theme.radius_full),
-        ])
+    super::data::scrollbar_core(theme, height, state, label, super::PaintMode::Auto(true))
 }
 
 /// State-free sortable table: body rows paint hover/press/focus

@@ -128,22 +128,56 @@ pub fn split_pane(
     second: El,
     handle_state: InteractionState,
 ) -> El {
+    split_pane_core(
+        theme,
+        orientation,
+        label,
+        state,
+        first,
+        second,
+        super::PaintMode::Baked(handle_state),
+    )
+}
+
+/// Shared split-pane body (ADR 0011).
+#[track_caller]
+pub(crate) fn split_pane_core(
+    theme: &Theme,
+    orientation: SplitOrientation,
+    label: &str,
+    state: &SplitState,
+    first: El,
+    second: El,
+    mode: super::PaintMode,
+) -> El {
     let ratio = state.ratio();
-    let active = state.is_dragging() || handle_state.is_pressed();
     // Phase 4 (C4): the visible divider is a 1px hairline in a strong
     // tone (the old `border` tone vanished at 1px); hover/focus/drag
     // deepen it. Focus also draws the inset ring on the hit strip —
     // an outer ring would be painted over by the following pane.
-    let line_color = if active {
-        theme.accent
-    } else if handle_state.is_focused() {
-        theme.focus_ring
-    } else if handle_state.is_hovered() {
-        theme.text_secondary
-    } else {
-        theme.border_strong
+    let (line_color, hover_line, active_line, focus_line) = match mode.baked() {
+        Some(handle_state) => {
+            let active = state.is_dragging() || handle_state.is_pressed();
+            let fill = if active {
+                theme.accent
+            } else if handle_state.is_focused() {
+                theme.focus_ring
+            } else if handle_state.is_hovered() {
+                theme.text_secondary
+            } else {
+                theme.border_strong
+            };
+            (fill, fill, fill, fill)
+        }
+        None => {
+            let rest = if state.is_dragging() {
+                theme.accent
+            } else {
+                theme.border_strong
+            };
+            (rest, theme.text_secondary, theme.accent, theme.focus_ring)
+        }
     };
-
     let pane_a = crate::col()
         .flex_grow(ratio)
         .flex_basis(0.0)
@@ -158,7 +192,6 @@ pub fn split_pane(
         .min_h(0.0)
         .overflow(Overflow::Hidden)
         .child(second);
-
     let line = match orientation {
         SplitOrientation::Horizontal => El::new()
             .w(theme.border_hairline)
@@ -166,6 +199,9 @@ pub fn split_pane(
             .flex_basis(0.0)
             .min_h(0.0)
             .bg(line_color)
+            .hover_bg(hover_line)
+            .active_bg(active_line)
+            .focus_bg(focus_line)
             .pointer_events(false),
         SplitOrientation::Vertical => El::new()
             .h(theme.border_hairline)
@@ -173,6 +209,9 @@ pub fn split_pane(
             .flex_basis(0.0)
             .min_w(0.0)
             .bg(line_color)
+            .hover_bg(hover_line)
+            .active_bg(active_line)
+            .focus_bg(focus_line)
             .pointer_events(false),
     };
     let mut handle = match orientation {
@@ -196,15 +235,21 @@ pub fn split_pane(
             .align(AlignItems::Center)
             .child(line),
     };
-    if handle_state.is_focused() {
-        handle = handle.border(theme.border_thick, theme.focus_ring);
+    match mode.baked() {
+        Some(state) if state.is_focused() => {
+            handle = handle.border(theme.border_thick, theme.focus_ring);
+        }
+        Some(_) => {}
+        None => {
+            handle = handle
+                .focus_border_width(theme.border_thick)
+                .focus_border_color(theme.focus_ring);
+        }
     }
-
     let direction = match orientation {
         SplitOrientation::Horizontal => FlexDirection::Row,
         SplitOrientation::Vertical => FlexDirection::Column,
     };
-
     El::new()
         .direction(direction)
         .align(AlignItems::Stretch)
@@ -517,23 +562,62 @@ pub fn scrollbar_interactive(
     interaction: InteractionState,
     label: &str,
 ) -> El {
+    scrollbar_core(
+        theme,
+        height,
+        state,
+        label,
+        super::PaintMode::Baked(interaction),
+    )
+}
+
+/// Shared scrollbar body (ADR 0011).
+#[track_caller]
+pub(crate) fn scrollbar_core(
+    theme: &Theme,
+    height: f32,
+    state: &ScrollState,
+    label: &str,
+    mode: super::PaintMode,
+) -> El {
     let track_rect = Rect::new(0.0, 0.0, 12.0, height);
     let metrics = state.thumb_metrics(track_rect);
-    let active = state.is_dragging() || interaction.is_pressed();
-    let thumb_color = if active {
-        theme.accent
-    } else if interaction.is_hovered() {
-        theme.text_muted
-    } else {
-        theme.border_strong
-    };
-    let thumb_width = if active || interaction.is_hovered() {
-        6.0
-    } else {
-        4.0
+    let (thumb_color, thumb_width) = match mode.baked() {
+        Some(interaction) => {
+            let active = state.is_dragging() || interaction.is_pressed();
+            let color = if active {
+                theme.accent
+            } else if interaction.is_hovered() {
+                theme.text_muted
+            } else {
+                theme.border_strong
+            };
+            let width = if active || interaction.is_hovered() {
+                6.0
+            } else {
+                4.0
+            };
+            (color, width)
+        }
+        None => {
+            let rest = if state.is_dragging() {
+                theme.accent
+            } else {
+                theme.border_strong
+            };
+            (rest, 4.0)
+        }
     };
     let top = (metrics.thumb_top - metrics.track_top).max(0.0);
-
+    let thumb = El::new()
+        .w(thumb_width)
+        .h(metrics.thumb_height)
+        .bg(thumb_color)
+        .radius(theme.radius_full);
+    let thumb = match mode.baked() {
+        Some(_) => thumb,
+        None => thumb.hover_bg(theme.text_muted).active_bg(theme.accent),
+    };
     crate::col()
         .role(SemanticRole::Slider)
         .label(label)
@@ -542,14 +626,7 @@ pub fn scrollbar_interactive(
         .h(height)
         .align(AlignItems::End)
         .p(4.0)
-        .children([
-            El::new().w(theme.border_hairline).h(top),
-            El::new()
-                .w(thumb_width)
-                .h(metrics.thumb_height)
-                .bg(thumb_color)
-                .radius(theme.radius_full),
-        ])
+        .children([El::new().w(theme.border_hairline).h(top), thumb])
 }
 
 #[cfg(test)]
