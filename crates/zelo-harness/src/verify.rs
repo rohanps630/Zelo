@@ -243,6 +243,8 @@ where
     F: Fn(&VerifyCell) -> Agent<T>,
 {
     let output_dir = output_dir_for(&options.name);
+    // Create up front: per-cell PNGs are written during the loop below.
+    let _ = std::fs::create_dir_all(&output_dir);
     let mut report = VerifyReport {
         name: options.name.clone(),
         output_dir: output_dir.clone(),
@@ -356,8 +358,91 @@ fn check_names(arena: &zelo_core::Arena, out: &mut Vec<Diagnostic>) {
     }
 }
 
-/// Tab through every focusable node: all must be reached, and the cycle
-/// must not close early (a trap) while a dialog is not open.
+/// Roles whose group members share one Tab stop (mirrors
+/// `keyboard/roving.rs::is_roving_role` in the runtime).
+fn is_roving_role(role: SemanticRole) -> bool {
+    matches!(
+        role,
+        SemanticRole::Radio
+            | SemanticRole::Tab
+            | SemanticRole::MenuItem
+            | SemanticRole::ListItem
+            | SemanticRole::TableRow
+            | SemanticRole::TreeItem
+    )
+}
+
+/// Tab stops in document order, mirroring the runtime's
+/// `collect_tab_stops`: roving groups collapse to their active member
+/// (checked, else focused, else first), hidden/disabled hold no stops.
+fn tab_stops(arena: &zelo_core::Arena) -> Vec<NodeId> {
+    let Some(root) = arena.root() else {
+        return Vec::new();
+    };
+    let mut stops = Vec::new();
+    let mut active: Vec<((Option<NodeId>, SemanticRole), NodeId)> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = arena.get(id) else {
+            continue;
+        };
+        if !node.visible || node.disabled {
+            continue;
+        }
+        if node.focusable && !node.bounds.is_empty() {
+            if is_roving_role(node.role) {
+                let group = (node.parent, node.role);
+                let chosen = match active.iter().find(|(g, _)| *g == group) {
+                    Some((_, chosen)) => *chosen,
+                    None => {
+                        let pick = node
+                            .parent
+                            .and_then(|parent| arena.get(parent))
+                            .map(|parent| {
+                                parent
+                                    .children
+                                    .iter()
+                                    .copied()
+                                    .filter(|member| {
+                                        arena.get(*member).is_some_and(|child| {
+                                            child.visible
+                                                && !child.disabled
+                                                && child.role == node.role
+                                        })
+                                    })
+                                    .collect::<Vec<NodeId>>()
+                            })
+                            .unwrap_or_default();
+                        let pick = pick
+                            .iter()
+                            .copied()
+                            .find(|member| {
+                                arena.get(*member).is_some_and(|n| n.checked == Some(true))
+                            })
+                            .or_else(|| pick.iter().copied().find(|m| Some(*m) == arena.focused()))
+                            .or_else(|| pick.first().copied())
+                            .unwrap_or(id);
+                        active.push((group, pick));
+                        pick
+                    }
+                };
+                if chosen == id {
+                    stops.push(id);
+                }
+            } else {
+                stops.push(id);
+            }
+        }
+        for &child in node.children.iter().rev() {
+            stack.push(child);
+        }
+    }
+    stops
+}
+
+/// Tab through every stop: all must be reached, and the cycle must not
+/// close early (a trap) while a dialog is not open. Focusable nodes in
+/// effectively-invisible subtrees are unreachable by construction.
 fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagnostic>) {
     let arena = agent.arena();
     let dialog_open = arena
@@ -366,27 +451,24 @@ fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagno
     if dialog_open {
         return;
     }
-    let focusables: Vec<NodeId> = arena
+    let stops = tab_stops(arena);
+    let hidden: Vec<NodeId> = arena
         .iter()
         .filter(|(id, node)| {
-            node.focusable && !node.disabled && zelo_core::is_effectively_visible(arena, *id)
+            node.focusable
+                && node.visible
+                && !node.disabled
+                && !zelo_core::is_effectively_visible(arena, *id)
         })
         .map(|(id, _)| id)
         .collect();
-    // Own-flag focusables inside invisible subtrees are exactly the seeded
-    // unreachable case: Tab traversal skips them, this list does not.
-    let own_flagged: Vec<NodeId> = arena
-        .iter()
-        .filter(|(_, node)| node.focusable && node.visible && !node.disabled)
-        .map(|(id, _)| id)
-        .collect();
-    if focusables.len() > 254 {
+    if stops.len() > 254 {
         return;
     }
 
     let mut order: Vec<NodeId> = Vec::new();
     let mut cycle_closed = false;
-    let presses = focusables.len().saturating_add(2);
+    let presses = stops.len().saturating_add(2);
     for _ in 0..presses {
         let _ = agent.press_key(Key::Tab);
         let Some(focused) = agent.arena().focused() else {
@@ -400,7 +482,7 @@ fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagno
     }
 
     let arena = agent.arena();
-    if cycle_closed && order.len() < focusables.len() {
+    if cycle_closed && order.len() < stops.len() {
         let first = order.first().copied();
         out.push(issue(
             "focus.trap",
@@ -412,7 +494,7 @@ fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut Vec<Diagno
             first,
         ));
     }
-    for id in &own_flagged {
+    for id in stops.iter().chain(hidden.iter()) {
         if !order.contains(id) {
             out.push(issue(
                 "focus.unreachable",
