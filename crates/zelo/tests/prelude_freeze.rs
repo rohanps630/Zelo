@@ -4,8 +4,8 @@
 //! below is updated in the same reviewed change. The list is parsed
 //! out of the actual `pub use` block, so it cannot drift silently.
 
-/// The frozen prelude surface for 1.0 (sorted). Count: 206 names.
-const FROZEN_PRELUDE: [&str; 206] = [
+/// The frozen prelude surface for 1.0 (sorted). Count: 207 names.
+const FROZEN_PRELUDE: [&str; 207] = [
     "AccordionState",
     "ActionId",
     "AlignItems",
@@ -23,6 +23,7 @@ const FROZEN_PRELUDE: [&str; 206] = [
     "CursorIcon",
     "Cx",
     "Diagnostic",
+    "Direction",
     "DirtyFlags",
     "DirtyRegions",
     "Display",

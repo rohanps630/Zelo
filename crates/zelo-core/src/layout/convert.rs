@@ -5,21 +5,50 @@ use taffy::style_helpers::minmax;
 use taffy::style_helpers::{FromFr, FromLength, FromPercent, TaffyAuto};
 use taffy::{
     AlignContent, AlignItems as TaffyAlignItems, AlignSelf as TaffyAlignSelf, Dimension,
-    Display as TaffyDisplay, FlexDirection as TaffyFlexDirection, FlexWrap as TaffyFlexWrap,
-    GridPlacement as TaffyGridPlacement, GridTemplateComponent, LayoutInput, LayoutOutput,
-    LengthPercentage, LengthPercentageAuto, Line, MaxTrackSizingFunction, MinTrackSizingFunction,
-    Overflow as TaffyOverflow, Style as TaffyStyle, TrackSizingFunction, compute_leaf_layout,
+    Direction as TaffyDirection, Display as TaffyDisplay, FlexDirection as TaffyFlexDirection,
+    FlexWrap as TaffyFlexWrap, GridPlacement as TaffyGridPlacement, GridTemplateComponent,
+    LayoutInput, LayoutOutput, LengthPercentage, LengthPercentageAuto, Line,
+    MaxTrackSizingFunction, MinTrackSizingFunction, Overflow as TaffyOverflow, Style as TaffyStyle,
+    TrackSizingFunction, compute_leaf_layout,
 };
 
 use super::{
-    AlignItems, AlignSelf, Display, FlexDirection, FlexWrap, GridPlacement, GridTrack,
+    AlignItems, AlignSelf, Direction, Display, FlexDirection, FlexWrap, GridPlacement, GridTrack,
     JustifyContent, LayoutStyle, Overflow, Position,
 };
 use crate::arena::Node;
 use crate::geometry::Size;
 
+/// Effective direction for `node_id`: its own explicit value, else the
+/// nearest ancestor's, else LTR (taffy has no `Inherit` variant, ADR 0008).
+pub(super) fn resolve_direction(
+    arena: &crate::arena::Arena,
+    node_id: crate::arena::NodeId,
+) -> Direction {
+    let mut current = Some(node_id);
+    let mut steps = 0usize;
+    while let Some(id) = current {
+        steps += 1;
+        if steps > arena.len() + 1 {
+            break;
+        }
+        let Some(node) = arena.get(id) else {
+            break;
+        };
+        if node.layout.text_direction != Direction::Inherit {
+            return node.layout.text_direction;
+        }
+        current = node.parent;
+    }
+    Direction::Ltr
+}
+
 /// Converts a retained [`LayoutStyle`] into a `taffy` style.
-pub(super) fn to_taffy_style(style: &LayoutStyle, visible: bool) -> TaffyStyle {
+pub(super) fn to_taffy_style(
+    style: &LayoutStyle,
+    visible: bool,
+    direction: Direction,
+) -> TaffyStyle {
     let px = |value: f32| LengthPercentage::length(value.max(0.0));
     let bounded = |value: Option<f32>| match value {
         Some(value) => LengthPercentageAuto::length(value.max(0.0)),
@@ -67,6 +96,10 @@ pub(super) fn to_taffy_style(style: &LayoutStyle, visible: bool) -> TaffyStyle {
             FlexDirection::Row => TaffyFlexDirection::Row,
             FlexDirection::ColumnReverse => TaffyFlexDirection::ColumnReverse,
             FlexDirection::RowReverse => TaffyFlexDirection::RowReverse,
+        },
+        direction: match direction {
+            Direction::Rtl => TaffyDirection::Rtl,
+            _ => TaffyDirection::Ltr,
         },
         flex_wrap: match style.wrap {
             FlexWrap::NoWrap => TaffyFlexWrap::NoWrap,
@@ -204,7 +237,11 @@ pub(super) fn leaf_output(input: LayoutInput, style: &TaffyStyle) -> LayoutOutpu
 
 /// Root style: a node without an explicit axis fills the viewport on that axis.
 pub(super) fn root_style(node: &Node, viewport: Size) -> TaffyStyle {
-    let mut style = to_taffy_style(&node.layout, node.visible);
+    let root_direction = match node.layout.text_direction {
+        Direction::Inherit => Direction::Ltr,
+        explicit => explicit,
+    };
+    let mut style = to_taffy_style(&node.layout, node.visible, root_direction);
     if node.layout.width.is_none() {
         style.size.width = Dimension::length(viewport.width.max(0.0));
     }

@@ -34,3 +34,4 @@ hooks/hidden reactive store, no renderer rewrite) are recorded in
 | [0005](0005-catalog-home.md) | Catalog stays feature-gated inside the facade for 1.0 | Accepted (Phase 10) |
 | [0006](0006-explicit-ergonomics.md) | Explicit ergonomics: typed element messages, field binding, ambient theme, generated agent references | Accepted (Phase A ergonomics) |
 | [0007](0007-packaging.md) | Minimal `.app` bundler in the CLI; signing/notarization stays the author's | Accepted (Phase B) |
+| [0008](0008-text-direction.md) | Plumb taffy's direction as `El::text_direction` (mirrored rows, physical padding unchanged) | Accepted (Phase B) |

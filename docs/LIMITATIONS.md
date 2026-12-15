@@ -54,6 +54,20 @@ updated in the same change.
   measure and paint: italic uses a real italic face when the font
   database has one (native builds, and bundled builds for glyphs in
   the subset ranges) and a synthetic oblique skew otherwise.
+- **Bidi text (works):** parley-shaped runs reorder visually, and
+  caret/selection/hit geometry is bidi-aware (an RTL cluster's downstream
+  edge is its visual left edge; Phase 5a fix) — proven by
+  `crates/zelo-cpu/src/text/tests_scripts.rs` (Arabic/Hebrew carets
+  reversed, mixed-script selection, system-font scripts). Paragraph
+  direction is inferred from content by the shaper; there is no API to
+  force a paragraph direction.
+- **Layout direction (mirrors when set):** `El::text_direction(Rtl)`
+  mirrors row/grid flow via taffy's `direction` (ADR 0008), including
+  inheritance to nested rows; the default is LTR. Padding/margin
+  `Edges` stay physical (left/right stay left/right — there are no
+  logical padding properties), and `TextAlign::Start` is physical left
+  regardless of script direction. Paragraph direction for shaping is
+  inferred from content by the shaper (no force-direction API).
 - **Sub-pixel text:** glyph baselines always snap to whole pixels.
   X advances are placed at quarter-pixel phases at 1.0 DPR by
   rasterizing the hinted outline at the exact phase (fix-batch

@@ -9,7 +9,8 @@ use rustc_hash::FxHashMap;
 use taffy::geometry::Size as TaffySize;
 use taffy::{AvailableSpace, LayoutInput, LayoutOutput, TaffyTree, compute_leaf_layout};
 
-use super::convert::{leaf_output, root_style, to_taffy_style};
+use super::Direction;
+use super::convert::{leaf_output, resolve_direction, root_style, to_taffy_style};
 use super::engine::{finite_coordinate, finite_length};
 use crate::arena::{Arena, Node, NodeId};
 use crate::geometry::{Rect, Size};
@@ -18,6 +19,7 @@ use crate::text::{FontFamily, FontWeight, TextMeasure, TextSpan};
 /// Owned per-node snapshot crossing to the worker thread.
 struct Snapshot {
     id: NodeId,
+    direction: Direction,
     layout: crate::layout::LayoutStyle,
     visible: bool,
     text: Option<String>,
@@ -39,13 +41,19 @@ pub(super) fn run_deep_layout(
     measure: &mut dyn TextMeasure,
 ) -> Result<Vec<(NodeId, Rect, Option<Size>)>, String> {
     let mut nodes: Vec<Snapshot> = Vec::new();
-    let mut stack = vec![root];
-    while let Some(id) = stack.pop() {
+    let mut stack = vec![(root, resolve_direction(arena, root))];
+    while let Some((id, direction)) = stack.pop() {
         let Some(node) = arena.get(id) else {
             continue;
         };
+        let effective = if node.layout.text_direction == Direction::Inherit {
+            direction
+        } else {
+            node.layout.text_direction
+        };
         nodes.push(Snapshot {
             id,
+            direction: effective,
             layout: node.layout.clone(),
             visible: node.visible,
             text: node.text.clone(),
@@ -57,7 +65,7 @@ pub(super) fn run_deep_layout(
             children: node.children.iter().copied().collect(),
         });
         for &child in node.children.iter().rev() {
-            stack.push(child);
+            stack.push((child, effective));
         }
     }
     if nodes.is_empty() {
@@ -121,7 +129,7 @@ fn compute_snapshot(
             };
             root_style(&root_node, viewport)
         } else {
-            to_taffy_style(&node.layout, node.visible)
+            to_taffy_style(&node.layout, node.visible, node.direction)
         };
         let children: Vec<taffy::NodeId> = node
             .children

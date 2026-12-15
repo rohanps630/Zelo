@@ -29,6 +29,19 @@ pub enum FlexDirection {
     RowReverse,
 }
 
+/// Text direction for row/grid flow mirroring (CSS `direction`, ADR 0008).
+/// Physical padding/margins are unaffected; only flow order mirrors.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Direction {
+    /// Left-to-right flow (explicit).
+    Ltr,
+    /// Right-to-left flow: rows start from the right edge.
+    Rtl,
+    /// Inherit from the nearest ancestor with an explicit direction.
+    #[default]
+    Inherit,
+}
+
 /// Flexbox/Grid main-axis distribution of free space.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum JustifyContent {
@@ -188,6 +201,8 @@ pub struct GridPlacement {
 pub struct LayoutStyle {
     pub display: Display,
     pub direction: FlexDirection,
+    /// Text direction for flow mirroring (ADR 0008); not the flex axis above.
+    pub text_direction: Direction,
     pub justify: JustifyContent,
     pub align: AlignItems,
     pub align_self: AlignSelf,
@@ -236,6 +251,7 @@ impl Default for LayoutStyle {
         Self {
             display: Display::Flex,
             direction: FlexDirection::Column,
+            text_direction: Direction::Inherit,
             justify: JustifyContent::Start,
             align: AlignItems::Stretch,
             align_self: AlignSelf::Auto,

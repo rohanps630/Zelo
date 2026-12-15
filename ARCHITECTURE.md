@@ -137,7 +137,7 @@ The public surface is frozen for 1.0 and machine-checkable:
   existing error types or messages.
 - **Doc ratchet:** `scripts/check_docs_ratchet.py` baselines the
   `missing_docs` counts for core/paint/kit/facade and fails CI on
-  growth; the prelude export list is pinned at 206 names.
+  growth; the prelude export list is pinned at 207 names.
 - **Decisions:** `docs/adr/` indexes the accepted ADRs (CPU-first,
   keyed identity, paint IR, LOC ratchet, catalog home) over the
   long-form phase docs.

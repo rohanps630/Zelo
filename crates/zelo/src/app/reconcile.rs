@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use zelo_core::{Arena, NodeId, NodeKey, PhaseError, SemanticRole};
+use zelo_core::{Arena, DirtyFlags, NodeId, NodeKey, PhaseError, SemanticRole};
 use zelo_kit::PlannedNode;
 
 /// What one rebuild did to the live tree, for perf assertions and `zelo bench`.
@@ -53,6 +53,8 @@ pub fn reconcile_sensitive(
     sensitive: &[NodeId],
 ) -> Result<ReconcileStats, PhaseError> {
     let mut stats = ReconcileStats::default();
+    let root_old_direction = arena.get(root).map(|node| node.layout.text_direction);
+    let root_new_direction = plan.node.layout.text_direction;
     // The node holding focus when the rebuild starts: if it sits among
     // unkeyed siblings whose count changes below, its identity shifts.
     let focused = if cfg!(debug_assertions) {
@@ -69,6 +71,9 @@ pub fn reconcile_sensitive(
         stats.dirty = stats.dirty.saturating_add(1);
         arena.mark_dirty(root, flags)?;
     }
+    if root_old_direction.is_some_and(|old| old != root_new_direction) {
+        mark_subtree_layout(arena, root)?;
+    }
     stats.reused = stats.reused.saturating_add(1);
     let root_key = plan.key;
     reconcile_children(
@@ -81,6 +86,20 @@ pub fn reconcile_sensitive(
         sensitive,
     )?;
     Ok(stats)
+}
+
+/// Marks `root` and its live subtree layout-dirty: used when a node's
+/// explicit text direction changed, which changes the *resolved*
+/// direction of every `Inherit` descendant (ADR 0008).
+fn mark_subtree_layout(arena: &mut Arena, root: NodeId) -> Result<(), PhaseError> {
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        arena.mark_dirty(id, DirtyFlags::LAYOUT)?;
+        if let Some(node) = arena.get(id) {
+            stack.extend(node.children.iter().copied());
+        }
+    }
+    Ok(())
 }
 
 fn reconcile_children(
@@ -270,6 +289,8 @@ fn reconcile_children(
         };
         match matched {
             Some(id) => {
+                let old_direction = arena.get(id).map(|node| node.layout.text_direction);
+                let new_direction = child.node.layout.text_direction;
                 if let Some(node) = arena.get_mut(id)? {
                     let flags = node.reuse(std::mem::take(&mut child.node));
                     if !flags.is_empty() {
@@ -277,6 +298,9 @@ fn reconcile_children(
                         arena.mark_dirty(id, flags)?;
                     }
                     stats.reused = stats.reused.saturating_add(1);
+                }
+                if old_direction.is_some_and(|old| old != new_direction) {
+                    mark_subtree_layout(arena, id)?;
                 }
                 let child_key = child.key;
                 let grandchildren = std::mem::take(&mut child.children);

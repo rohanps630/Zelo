@@ -7,7 +7,7 @@ use taffy::TaffyTree;
 use taffy::geometry::Size as TaffySize;
 use taffy::{AvailableSpace, LayoutOutput, compute_leaf_layout};
 
-use super::convert::{leaf_output, root_style, to_taffy_style};
+use super::convert::{leaf_output, resolve_direction, root_style, to_taffy_style};
 use crate::arena::{Arena, DirtyFlags, NodeId, PhaseError};
 use crate::geometry::{Rect, Size};
 use crate::text::{ApproxTextMeasure, TextMeasure};
@@ -307,7 +307,7 @@ impl LayoutEngine {
             let style = if is_root {
                 root_style(node, viewport)
             } else {
-                to_taffy_style(&node.layout, node.visible)
+                to_taffy_style(&node.layout, node.visible, resolve_direction(arena, id))
             };
             let children: Vec<taffy::NodeId> = node
                 .children
@@ -341,7 +341,7 @@ impl LayoutEngine {
             let style = if id == root {
                 root_style(node, viewport)
             } else {
-                to_taffy_style(&node.layout, node.visible)
+                to_taffy_style(&node.layout, node.visible, resolve_direction(arena, id))
             };
             if let Err(error) = self.tree.set_style(backend, style) {
                 self.record_error(format!("taffy set_style: {error:?}"));

@@ -108,6 +108,7 @@ impl Node {
         // family, spans, wrap) plus the box style must appear here, or a
         // change is misclassified PAINT-only and keeps stale geometry.
         self.layout != next.layout
+            || self.layout.text_direction != next.layout.text_direction
             || self.text != next.text
             || self.visible != next.visible
             || self.font_size != next.font_size

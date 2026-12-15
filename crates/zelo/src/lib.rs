@@ -56,10 +56,10 @@ pub mod prelude {
         WorkerMessage, run,
     };
     pub use zelo_core::{
-        ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, Diagnostic, DirtyFlags,
-        Display, Easing, Edges, FlexDirection, FlexWrap, FontFamily, FontStyle, FramePhase,
-        GradientStop, GridPlacement, GridTemplate, GridTrack, IconKind, ImageData, ImageFit,
-        ImageId, ImageStore, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine,
+        ActionId, AlignItems, AlignSelf, ApproxTextMeasure, Arena, Color, Diagnostic, Direction,
+        DirtyFlags, Display, Easing, Edges, FlexDirection, FlexWrap, FontFamily, FontStyle,
+        FramePhase, GradientStop, GridPlacement, GridTemplate, GridTrack, IconKind, ImageData,
+        ImageFit, ImageId, ImageStore, Inset, JustifyContent, Key, KeyChord, Keymap, LayoutEngine,
         LayoutStyle, LinearGradient, Live, Modifiers, MotionRegistry, Node, NodeId, NodeKey,
         NumericValue, Overflow, PathData, PathId, PathSegment, PathStore, PathStyle, PhaseError,
         Point, Position, Rect, SemanticRole, Size, SpringConfig, SpringTrack, TextAlign,
