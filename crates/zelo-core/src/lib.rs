@@ -4,6 +4,7 @@ pub mod action;
 pub mod arena;
 pub mod diagnostic;
 pub mod dirty;
+pub mod field;
 pub mod focus_gate;
 pub mod geometry;
 pub mod hit_test;
@@ -22,6 +23,7 @@ pub use arena::{
     Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeId, PhaseError, SemanticRole,
 };
 pub use diagnostic::{Diagnostic, Severity};
+pub use field::FieldId;
 pub use focus_gate::{can_hold_focus, is_effectively_visible};
 pub use geometry::{
     BoxShadow, Color, Edges, GradientStop, IconKind, LinearGradient, Point, PointerButton, Rect,

@@ -114,6 +114,11 @@ pub struct Node {
     /// (`El::on_press`). Replaced on every rebuild, never part of change
     /// detection, and never serialized into semantic JSON.
     pub message: Option<crate::ElMessage>,
+    /// Text-edit instance painted by this node (`TextEdit::id`), so the app
+    /// can route editing by identity instead of key paths. Replaced on every
+    /// rebuild, never part of change detection, and never serialized into
+    /// semantic JSON.
+    pub field_id: Option<crate::FieldId>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -190,6 +195,7 @@ impl Default for Node {
             interaction_styles: None,
             action: None,
             message: None,
+            field_id: None,
             label: None,
             text: None,
             font_size: 14.0,
