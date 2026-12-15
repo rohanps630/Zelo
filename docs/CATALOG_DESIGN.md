@@ -195,6 +195,11 @@ Target = the page that owns it after Phase 3 (coverage test in Phase 5
 derives the constructor list from `zelo::prelude` source and fails if a
 target page mounts none of them).
 
+Since ADR 0011 the prelude carries only the `*_auto` forms (plus the
+unpaired constructors); the baked `InteractionState` names below are
+`zelo_kit` constructors the catalog demos as specimens via kit paths,
+not prelude exports.
+
 | Constructor | Today | Target page |
 |---|---|---|
 | `text` | Text (+ everywhere) | Text |

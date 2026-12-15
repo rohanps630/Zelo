@@ -18,9 +18,10 @@ Conventions used below:
   in on every frame; the widget never mutates it. Almost everything
   in Zelo is controlled — there is no hidden widget state to reset.
 - **Uncontrolled** would mean the widget keeps its own state between
-  frames. Zelo's kit has none by design (stateless `*_auto` forms
-  plus styled forms keyed by `InteractionState`); the only
-  framework-held interaction state is runtime hover/press/focus.
+  frames. Zelo's kit has none by design (stateless `*_auto` forms in
+  the prelude; baked `InteractionState` forms kit-internal since
+  ADR 0011); the only framework-held interaction state is runtime
+  hover/press/focus.
 - Disabled (all families): not focusable, pointer-transparent where
   the widget says so, never activates by pointer, keyboard, or AT
   action, and advertises no Click/Focus action. This is

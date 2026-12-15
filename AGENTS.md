@@ -15,7 +15,7 @@ Never invert or bypass these boundaries (enforced by `scripts/check_boundaries.p
 - `crates/zelo-cpu` — Dirty-rect clipped CPU rasterizer (the reference backend), `SurfaceBuffer`, LRU glyph atlas (`skrifa`->`zeno`), parley text engine. (The `softbuffer` presenter lives in `zelo-platform`, not here.)
 - `crates/zelo-platform` — Narrow `PlatformWindow`/`PlatformApp`/`PlatformEvent`, isolated winit runner, softbuffer presenter, clipboard/dialogs, AccessKit adapter.
 - `crates/zelo-harness` — `HeadlessSession`, `Agent`/`HarnessTarget` driver, `check_invariants`, viewport audits, the user-app `sweep()` helper, PNG export.
-- `crates/zelo-kit` — The `El` builder (`.p().gap().radius().bg()` on elements), `Theme`, overlays, `VirtualList`, `TextEdit`, and the widget suite (state-free `*_auto` forms plus styled forms).
+- `crates/zelo-kit` — The `El` builder (`.p().gap().radius().bg()` on elements), `Theme`, overlays, `VirtualList`, `TextEdit`, and the widget suite (state-free `*_auto` forms are the prelude surface; baked `InteractionState` forms stay kit-internal, ADR 0011).
 - `crates/zelo` — Public facade: `App`/`Cx`/`Runtime`/`zelo::run` (CPU) / `zelo::run_gpu`, `zelo::prelude`, opt-in `catalog`, `harness`, `gpu`, `menu-bar` features (all off by default).
 - `crates/zelo-cli` — `zelo check` (catalog sweep via the shared harness sweep) / `zelo doctor` / `zelo bench` / `zelo manifest` (generated component/contract JSON, schema v1) / `zelo inspect <topic>` (read-only tree/layout/paint/focus/a11y/theme/frame/cache/manifest JSON).
 - `crates/zelo-web` — Opt-in `wasm32` Canvas 2D backend (experimental), never in desktop builds.
@@ -93,7 +93,7 @@ agent.write_png(Path::new("app.png"))?;
 | Missing-doc ratchet | `scripts/check_docs_ratchet.py` (baselines in-script; CI step) |
 
 ## Adding a Widget (checklist)
-1. Implement styled + `*_auto` forms in `zelo-kit` (derive the auto palette from the same source as styled; hover ≠ focus rings).
+1. Implement one core per widget in `zelo-kit` with an internal paint mode (ADR 0011): the `*_auto` wrapper is the prelude form, the baked wrapper stays kit-internal for catalog specimens; hover ≠ focus rings.
 2. Export through `zelo-kit` and the facade prelude (`prelude_surface`/`prelude_exports` tests enforce).
 3. Semantics: role/state on the node (AccessKit actions follow the role table in `zelo-paint/src/access/tests.rs`).
 4. Mount it on a catalog page (`catalog_coverage` enforces prelude constructors are exercised — no comment-only coverage).

@@ -112,17 +112,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Widget habits worth copying:
 
-- **State-free first (`*_auto`, `view_auto`), styled on purpose.** Every
-  control exists in two dialects: the styled/bare form takes an
-  `InteractionState` you resolve in `view()` (`cx.state_of(..)`), and the
-  `*_auto` form takes plain app state (`on`, `checked`, `enabled`) and
-  paints hover/press/focus declaratively — hover then repaints one node
-  instead of rebuilding `view()`. Use `*_auto` unless the tree shape
+- **State-free (`*_auto`, `view_auto`) is the prelude surface.** Every
+  control's public form takes plain app state (`on`, `checked`,
+  `enabled`) and paints hover/press/focus declaratively — hover then
+  repaints one node instead of rebuilding `view()`. Since ADR 0011 the
+  baked forms that take an `InteractionState` you resolve in `view()`
+  (`cx.state_of(..)`) live in `zelo_kit` only, for the catalog's state
+  specimens; reach for one by `zelo_kit::` path only when the tree shape
   genuinely depends on interaction state (springs, drags). Mixed views
-  are fine: the fast path is per control, so a state-reading control
-  only rebuilds itself. (`button_auto`/`checkbox_auto`/`toggle_auto`/
-  `slider_auto`/`select_auto`/`table_auto`/`tree_auto`/… — the whole
-  family is in the prelude.) The bare `text_input`/`textarea` helpers are
+  are fine either way: the fast path is per control, so a state-reading
+  control only rebuilds itself. (`button_auto`/`checkbox_auto`/
+  `toggle_auto`/`slider_auto`/`select_auto`/`table_auto`/`tree_auto`/…
+  — the whole `*_auto` family is in the prelude.) The bare
+  `text_input`/`textarea` helpers are
   state-free (`view_auto` underneath): focus rings and the caret paint
   declaratively when the field holds focus. And `button_auto`'s older
   3-arg form is gone, `enabled` is explicit.
