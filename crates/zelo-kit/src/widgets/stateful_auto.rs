@@ -60,6 +60,7 @@ fn accordion_header_auto(theme: &Theme, title: &str, open: bool, enabled: bool) 
 /// State-free [`super::stateful::collapsible`]: the header paints
 /// hover/press/focus declaratively.
 #[must_use]
+#[track_caller]
 pub fn collapsible_auto(
     theme: &Theme,
     title: &str,
@@ -74,6 +75,7 @@ pub fn collapsible_auto(
 /// State-free [`super::stateful::accordion`]: section headers paint
 /// hover/press/focus declaratively. `enabled` applies to every header.
 #[must_use]
+#[track_caller]
 pub fn accordion_auto(
     theme: &Theme,
     sections: Vec<(String, El)>,
@@ -99,6 +101,7 @@ pub fn accordion_auto(
 /// auto-disable at the value bounds (a constant disabled styled
 /// button, so no view ever reads interaction state for them).
 #[must_use]
+#[track_caller]
 pub fn number_input_auto(
     theme: &Theme,
     label: &str,
@@ -157,6 +160,7 @@ pub fn number_input_auto(
 /// State-free [`super::stateful::range_slider`]: the slider face is
 /// `slider_auto`, announcing the real min/max/value range.
 #[must_use]
+#[track_caller]
 pub fn range_slider_auto(
     theme: &Theme,
     label: &str,
@@ -175,6 +179,7 @@ pub fn range_slider_auto(
 /// value sliders are `slider_auto` (Phase 5, F3 — the auto form used
 /// to ship hue only while the page claimed HSV editing).
 #[must_use]
+#[track_caller]
 pub fn color_picker_auto(
     theme: &Theme,
     label: &str,
@@ -214,6 +219,7 @@ pub fn color_picker_auto(
 /// `select_menu_auto` panel, both painting declaratively. `width` is
 /// the trigger width and the panel width alike (Phase 4, C2).
 #[must_use]
+#[track_caller]
 pub fn combobox_auto(
     theme: &Theme,
     placeholder: &str,
@@ -241,6 +247,7 @@ pub fn combobox_auto(
 /// State-free [`super::advanced::context_menu`]: `menu_auto` rows at
 /// the position recorded in `state`.
 #[must_use]
+#[track_caller]
 pub fn context_menu_auto(theme: &Theme, items: &[MenuItem<'_>], state: &ContextMenuState) -> El {
     let Some(position) = state.position() else {
         return El::new().w(0.0).h(0.0).pointer_events(false);
@@ -252,6 +259,7 @@ pub fn context_menu_auto(theme: &Theme, items: &[MenuItem<'_>], state: &ContextM
 /// rows at the recorded position, clamped inside `viewport` by the
 /// panel's exact size (T28g).
 #[must_use]
+#[track_caller]
 pub fn context_menu_auto_in_viewport(
     theme: &Theme,
     items: &[MenuItem<'_>],

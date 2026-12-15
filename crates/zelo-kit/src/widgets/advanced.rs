@@ -67,6 +67,7 @@ impl DrawerState {
 /// "Close drawer" — beside the title. Apps route that label (or
 /// Escape) to `DrawerState::close`.
 #[must_use]
+#[track_caller]
 pub fn drawer(theme: &Theme, state: &DrawerState, body: El) -> El {
     if !state.is_open() {
         return El::new().w(0.0).h(0.0).pointer_events(false);
@@ -150,6 +151,7 @@ impl PopoverState {
 /// Anchored floating panel shown while `state` is open (mounts nothing when
 /// closed). The app positions it with the returned out-of-flow layer.
 #[must_use]
+#[track_caller]
 pub fn popover(theme: &Theme, anchor: Rect, state: &PopoverState, content: El) -> El {
     popover_with_label(theme, anchor, state, "Popover", content)
 }
@@ -161,6 +163,7 @@ pub fn popover(theme: &Theme, anchor: Rect, state: &PopoverState, content: El) -
 /// content, so fixed-size content is the honest use); it steers
 /// placement only — the panel still sizes to its content.
 #[must_use]
+#[track_caller]
 pub fn popover_in_viewport(
     theme: &Theme,
     anchor: Rect,
@@ -174,6 +177,7 @@ pub fn popover_in_viewport(
 
 /// [`popover_in_viewport`] with an overridable accessible label.
 #[must_use]
+#[track_caller]
 pub fn popover_with_label_in_viewport(
     theme: &Theme,
     anchor: Rect,
@@ -198,6 +202,7 @@ pub fn popover_with_label_in_viewport(
 /// non-trapping `Popover` role: it never becomes a Tab scope and is
 /// never announced modal (T28g).
 #[must_use]
+#[track_caller]
 pub fn popover_with_label(
     theme: &Theme,
     anchor: Rect,
@@ -269,6 +274,7 @@ impl ContextMenuState {
 
 /// Command menu floating at the position recorded in `state`.
 #[must_use]
+#[track_caller]
 pub fn context_menu(
     theme: &Theme,
     items: &[MenuItem<'_>],
@@ -287,6 +293,7 @@ pub fn context_menu(
 /// of spilling off it. The panel clamps — it does not flip above the
 /// cursor, so the recorded position stays inside the panel.
 #[must_use]
+#[track_caller]
 pub fn context_menu_in_viewport(
     theme: &Theme,
     items: &[MenuItem<'_>],
@@ -352,6 +359,7 @@ impl ComboboxState {
 /// app's `TextEdit` query applied before calling this. The trigger and
 /// the panel share the fixed 220px width (Phase 4, C2).
 #[must_use]
+#[track_caller]
 pub fn combobox(
     theme: &Theme,
     options: &[&str],
@@ -376,6 +384,7 @@ pub fn combobox(
 /// trigger must fill (e.g. `field_column_width`) and clamp it to the
 /// window with `dropdown_panel_width` when the trigger can overflow.
 #[must_use]
+#[track_caller]
 pub fn combobox_styled(
     theme: &Theme,
     placeholder: &str,

@@ -48,6 +48,7 @@ impl CollapsibleState {
 /// with the body mounted only while open, both inside one bordered
 /// container (Phase 4, C7).
 #[must_use]
+#[track_caller]
 pub fn collapsible(
     theme: &Theme,
     title: &str,
@@ -155,6 +156,7 @@ impl AccordionState {
 
 /// A stack of disclosure sections sharing one [`AccordionState`].
 #[must_use]
+#[track_caller]
 pub fn accordion(
     theme: &Theme,
     sections: Vec<(String, El)>,
@@ -306,6 +308,7 @@ impl NumberInputState {
 /// Number input: a stepper-down button, the text field, and a stepper-up
 /// button, announcing the value numerically for assistive technology.
 #[must_use]
+#[track_caller]
 pub fn number_input(
     theme: &Theme,
     label: &str,
@@ -329,6 +332,7 @@ pub fn number_input(
 /// both steppers hovered when either is). Steppers auto-disable at the
 /// value bounds regardless of the passed states.
 #[must_use]
+#[track_caller]
 pub fn number_input_styled(
     theme: &Theme,
     label: &str,
@@ -481,6 +485,7 @@ impl RangeSliderState {
 
 /// Ranged slider face, announcing the real min/max/value range.
 #[must_use]
+#[track_caller]
 pub fn range_slider(
     theme: &Theme,
     label: &str,
