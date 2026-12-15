@@ -86,6 +86,7 @@ fn the_conflict_report_carries_the_controls_site() {
 
     struct ConflictApp {
         site: (u32, u32),
+        delivered: u32,
     }
 
     impl App for ConflictApp {
@@ -98,13 +99,33 @@ fn the_conflict_report_carries_the_controls_site() {
         }
 
         fn on_message(&mut self, _message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
+            self.delivered += 1;
             Update::None
         }
     }
 
-    let mut rt = Runtime::new(ConflictApp { site: (0, 0) }, Size::new(320.0, 200.0));
+    let mut rt = Runtime::new(
+        ConflictApp {
+            site: (0, 0),
+            delivered: 0,
+        },
+        Size::new(320.0, 200.0),
+    );
     frame(&mut rt);
-    click(&mut rt, "Both");
+    // handle_app_event dispatches immediately: assert before the next
+    // frame clears the per-frame list (the element_messages pattern).
+    let position = center(&rt, "Both");
+    let _ = rt.handle_app_event(AppEvent::PointerMoved(position));
+    frame(&mut rt);
+    let _ = rt.handle_app_event(AppEvent::PointerDown {
+        button: PointerButton::Primary,
+        position,
+    });
+    let _ = rt.handle_app_event(AppEvent::PointerUp {
+        button: PointerButton::Primary,
+        position,
+    });
+    assert_eq!(rt.app().delivered, 1, "the message was delivered");
 
     let entry = rt
         .diagnostics()

@@ -6,7 +6,7 @@
 //! read, and `App::on_diagnostic` receives after the frame. `last_error()` and
 //! `last_error_code()` keep their old meaning: the most recent eligible entry.
 
-use zelo_core::{Diagnostic, NodeId};
+use zelo_core::{Diagnostic, NodeId, NodeKey};
 
 use super::Runtime;
 use crate::app::{App, ErrorCode};
@@ -49,6 +49,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         self.push_diagnostic(diagnostic);
         self.last_error = Some(message);
+    }
+
+    /// The live node carrying `key`, when one is mounted (diagnostic sites).
+    pub(super) fn node_by_key(&self, key: NodeKey) -> Option<NodeId> {
+        self.arena
+            .iter()
+            .find(|(_, node)| node.key == Some(key))
+            .map(|(id, _)| id)
     }
 
     /// Nodes the debug positional-identity warning treats as live:

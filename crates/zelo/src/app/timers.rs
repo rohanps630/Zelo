@@ -214,11 +214,32 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// node's key, role, label and construction site (debug builds) to the
     /// diagnostic, so agents can jump straight to the `view()` line.
     pub(super) fn note_once_at(&mut self, marker: &str, message: String, node: Option<NodeId>) {
-        let already = self
+        // A plain entry for this marker may already exist this frame (e.g.
+        // a sticky re-assertion recorded without a node): upgrade it with
+        // the node/site instead of deduping the richer report away.
+        if let Some(existing) = self
             .diagnostics
-            .iter()
-            .any(|seen| seen.message.contains(marker));
-        if already {
+            .iter_mut()
+            .find(|seen| seen.message.contains(marker))
+        {
+            if existing.node.is_none()
+                && let Some(node_id) = node
+                && let Some(found) = self.arena.get(node_id)
+            {
+                existing.node = Some(node_id);
+                if existing.node_key.is_none() {
+                    existing.node_key = found.key;
+                }
+                if existing.node_role.is_none() {
+                    existing.node_role = Some(found.role);
+                }
+                if existing.node_label.is_none() {
+                    existing.node_label = found.label.clone();
+                }
+                if existing.at.is_none() {
+                    existing.at = found.source();
+                }
+            }
             return;
         }
         let mapped = ErrorCode::from_runtime_message(&message);

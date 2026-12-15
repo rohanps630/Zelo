@@ -34,9 +34,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 "App::view mutated the arena through Cx; view must be pure".to_owned(),
             );
         } else if let Some(example) = self.duplicate_example {
-            self.note_diagnostic(format!(
-                "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
-            ));
+            let node = self.node_by_key(example);
+            self.note_once_at(
+                "duplicate sibling key",
+                format!(
+                    "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
+                ),
+                node,
+            );
         }
 
         // Phase 1 — input mutations: worker wakeups, springs, and pending rebuilds.
