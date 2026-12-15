@@ -146,32 +146,7 @@ pub fn color_picker_auto(
     width: f32,
     enabled: bool,
 ) -> El {
-    let hex = format!(
-        "#{:02X}{:02X}{:02X}",
-        state.color().r,
-        state.color().g,
-        state.color().b
-    );
-    crate::col()
-        .role(SemanticRole::Container)
-        .label(label)
-        .gap(theme.space_sm)
-        .w(width)
-        .children([
-            El::new()
-                .w(width)
-                .h(56.0)
-                .bg(state.color())
-                .border(theme.border_hairline, theme.border)
-                .radius(theme.radius_md),
-            slider_auto(theme, "Hue", state.hue() / 360.0, width, enabled),
-            slider_auto(theme, "Saturation", state.saturation(), width, enabled),
-            slider_auto(theme, "Value", state.value(), width, enabled),
-            crate::text(hex)
-                .font_size(theme.font_sm)
-                .fg(theme.text_secondary)
-                .text_wrap(false),
-        ])
+    super::color::color_picker_core(theme, label, state, width, super::PaintMode::Auto(enabled))
 }
 
 /// State-free [`super::advanced::combobox`]: `select_auto` trigger and

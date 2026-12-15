@@ -3,6 +3,7 @@
 use zelo_core::{Color, SemanticRole};
 
 use super::controls::slider;
+use super::controls_auto::slider_auto;
 use crate::{El, InteractionState, Theme};
 
 /// HSV colour-picker state (hue in degrees, saturation/value in `0.0..=1.0`).
@@ -76,12 +77,34 @@ pub fn color_picker(
     width: f32,
     interaction: InteractionState,
 ) -> El {
+    color_picker_core(
+        theme,
+        label,
+        state,
+        width,
+        super::PaintMode::Baked(interaction),
+    )
+}
+
+/// Shared colour-picker body (ADR 0011): sliders paint per mode.
+#[track_caller]
+pub(crate) fn color_picker_core(
+    theme: &Theme,
+    label: &str,
+    state: &ColorPickerState,
+    width: f32,
+    mode: super::PaintMode,
+) -> El {
     let hex = format!(
         "#{:02X}{:02X}{:02X}",
         state.color().r,
         state.color().g,
         state.color().b
     );
+    let slider_for = |name: &str, value: f32| match mode {
+        super::PaintMode::Baked(interaction) => slider(theme, name, value, width, interaction),
+        super::PaintMode::Auto(enabled) => slider_auto(theme, name, value, width, enabled),
+    };
     crate::col()
         .role(SemanticRole::Container)
         .label(label)
@@ -94,9 +117,9 @@ pub fn color_picker(
                 .bg(state.color())
                 .border(theme.border_hairline, theme.border)
                 .radius(theme.radius_md),
-            slider(theme, "Hue", state.hue() / 360.0, width, interaction),
-            slider(theme, "Saturation", state.saturation(), width, interaction),
-            slider(theme, "Value", state.value(), width, interaction),
+            slider_for("Hue", state.hue() / 360.0),
+            slider_for("Saturation", state.saturation()),
+            slider_for("Value", state.value()),
             crate::text(hex)
                 .font_size(theme.font_sm)
                 .fg(theme.text_secondary)
