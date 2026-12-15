@@ -316,6 +316,32 @@ pub fn table(
     body_height: f32,
     row_state: impl Fn(usize) -> InteractionState,
 ) -> El {
+    table_core(
+        theme,
+        columns,
+        rows,
+        state,
+        body_height,
+        TablePaint::Baked(&row_state),
+    )
+}
+
+/// Per-row paint source for tables (ADR 0011).
+pub(super) enum TablePaint<'a> {
+    Baked(&'a dyn Fn(usize) -> InteractionState),
+    Auto,
+}
+
+/// Shared table body (ADR 0011).
+#[track_caller]
+pub(crate) fn table_core(
+    theme: &Theme,
+    columns: &[TableColumn<'_>],
+    rows: &[Vec<String>],
+    state: &mut TableState,
+    body_height: f32,
+    mode: TablePaint<'_>,
+) -> El {
     let header_cells: Vec<El> = columns
         .iter()
         .enumerate()
@@ -374,17 +400,39 @@ pub fn table(
         .enumerate()
         .map(|(row_index, cells)| {
             let selected = state.selected == Some(row_index);
-            let interaction = row_state(row_index);
-            let bg = if selected {
-                theme.accent_subtle
-            } else if interaction.is_pressed() {
-                theme.surface_active
-            } else if interaction.is_hovered() {
-                theme.surface_hover
-            } else if row_index % 2 == 0 {
-                theme.surface
-            } else {
-                theme.input_bg
+            let (bg, hover_bg, active_bg, focused) = match &mode {
+                TablePaint::Baked(resolve) => {
+                    let interaction = resolve(row_index);
+                    let bg = if selected {
+                        theme.accent_subtle
+                    } else if interaction.is_pressed() {
+                        theme.surface_active
+                    } else if interaction.is_hovered() {
+                        theme.surface_hover
+                    } else if row_index % 2 == 0 {
+                        theme.surface
+                    } else {
+                        theme.input_bg
+                    };
+                    (bg, bg, bg, interaction.is_focused())
+                }
+                TablePaint::Auto => {
+                    if selected {
+                        (
+                            theme.accent_subtle,
+                            theme.accent_subtle,
+                            theme.accent_subtle,
+                            false,
+                        )
+                    } else {
+                        let rest = if row_index % 2 == 0 {
+                            theme.surface
+                        } else {
+                            theme.input_bg
+                        };
+                        (rest, theme.surface_hover, theme.surface_active, false)
+                    }
+                }
             };
             let cell_els: Vec<El> = columns
                 .iter()
@@ -419,8 +467,18 @@ pub fn table(
                 .align(AlignItems::Center)
                 .bg(bg)
                 .children(cell_els);
-            if interaction.is_focused() {
-                row_el = row_el.border(theme.border_thick, theme.focus_ring);
+            match &mode {
+                TablePaint::Baked(_) if focused => {
+                    row_el = row_el.border(theme.border_thick, theme.focus_ring);
+                }
+                TablePaint::Baked(_) => {}
+                TablePaint::Auto => {
+                    row_el = row_el
+                        .hover_bg(hover_bg)
+                        .active_bg(active_bg)
+                        .focus_border_width(theme.border_thick)
+                        .focus_border_color(theme.focus_ring);
+                }
             }
             row_el
         })

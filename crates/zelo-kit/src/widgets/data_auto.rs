@@ -150,137 +150,14 @@ pub fn table_auto(
     state: &mut TableState,
     body_height: f32,
 ) -> El {
-    let header_cells: Vec<El> = columns
-        .iter()
-        .enumerate()
-        .map(|(index, column)| {
-            let indicator = match state.sort {
-                Some((col, super::data::SortOrder::Ascending)) if col == index => " ▲",
-                Some((col, super::data::SortOrder::Descending)) if col == index => " ▼",
-                _ => "",
-            };
-            let title = format!("{}{indicator}", column.title);
-            let mut cell = crate::text(title)
-                .w(column.width)
-                .h(theme.header_h)
-                .px(theme.space_sm, 0.0)
-                .font_size(theme.font_xs)
-                .font_weight(FontWeight::SemiBold)
-                .fg(theme.text_secondary)
-                .text_align(column.align)
-                .center_vertical(true)
-                .text_wrap(false);
-            if column.sortable {
-                cell = cell
-                    .role(SemanticRole::Button)
-                    .focusable(true)
-                    .label(column.title);
-                // The painted arrow is visual-only; announce the active
-                // sort on the header itself (Phase 7a contract gap).
-                cell = match state.sort {
-                    Some((col, super::data::SortOrder::Ascending)) if col == index => {
-                        cell.description("Sorted ascending")
-                    }
-                    Some((col, super::data::SortOrder::Descending)) if col == index => {
-                        cell.description("Sorted descending")
-                    }
-                    _ => cell,
-                };
-            } else {
-                cell = cell.role(SemanticRole::ColumnHeader);
-            }
-            cell
-        })
-        .collect();
-
-    let header = crate::row()
-        .h(theme.header_h)
-        .align(AlignItems::Center)
-        .bg(theme.surface)
-        .children(header_cells);
-
-    let content_height = rows.len() as f32 * theme.row_h;
-    state.scroll.set_viewport_height(body_height);
-    state.scroll.set_content_height(content_height);
-
-    let row_els: Vec<El> = rows
-        .iter()
-        .enumerate()
-        .map(|(row_index, cells)| {
-            let selected = state.selected == Some(row_index);
-            let (bg, hover_bg, active_bg) = if selected {
-                (
-                    theme.accent_subtle,
-                    theme.accent_subtle,
-                    theme.accent_subtle,
-                )
-            } else {
-                let rest = if row_index % 2 == 0 {
-                    theme.surface
-                } else {
-                    theme.input_bg
-                };
-                (rest, theme.surface_hover, theme.surface_active)
-            };
-            let cell_els: Vec<El> = columns
-                .iter()
-                .enumerate()
-                .map(|(col_index, column)| {
-                    let value = cells.get(col_index).map_or("", String::as_str);
-                    crate::text(value)
-                        .role(SemanticRole::Cell)
-                        .w(column.width)
-                        .h(theme.row_h)
-                        .px(theme.space_sm, 0.0)
-                        .font_size(theme.font_sm)
-                        .fg(theme.text)
-                        .text_align(column.align)
-                        .center_vertical(true)
-                        .text_wrap(false)
-                })
-                .collect();
-
-            crate::row()
-                .role(SemanticRole::TableRow)
-                .focusable(true)
-                .checked(selected)
-                .label(
-                    cells
-                        .first()
-                        .filter(|first| !first.is_empty())
-                        .cloned()
-                        .unwrap_or_else(|| format!("Table row {row_index}")),
-                )
-                .h(theme.row_h)
-                .align(AlignItems::Center)
-                .bg(bg)
-                .hover_bg(hover_bg)
-                .active_bg(active_bg)
-                .focus_border_width(theme.border_thick)
-                .focus_border_color(theme.focus_ring)
-                .children(cell_els)
-        })
-        .collect();
-
-    // Container pads header+body by `scroll_pad` (Phase 4, C5); the
-    // body scroll view itself takes no inset (see `table`).
-    let body = scroll_view_stateful_padded(
+    super::data::table_core(
         theme,
+        columns,
+        rows,
+        state,
         body_height,
-        &state.scroll,
-        crate::col().gap(0.0).children(row_els),
-        0.0,
-    );
-
-    crate::col()
-        .role(SemanticRole::Table)
-        .p(theme.scroll_pad)
-        .gap(0.0)
-        .bg(theme.surface)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_md)
-        .overflow(Overflow::Hidden)
-        .children([header, divider(theme), body])
+        super::data::TablePaint::Auto,
+    )
 }
 
 /// State-free indented tree: rows paint hover/press/focus
