@@ -216,10 +216,20 @@ pub trait App: Sized + 'static {
         Update::None
     }
 
-    /// Cleared colour for the framebuffer. Defaults to the dark theme's
-    /// canvas so an unthemed app clears to the same colour its widgets use.
+    /// The app's ambient theme, copied into every [`Cx`] the runtime builds
+    /// (view and every handler) and read back as [`Cx::theme`].
+    ///
+    /// Override it to switch the whole app between light and dark once per
+    /// rebuild instead of rebuilding a theme per widget. Widgets still take an
+    /// explicit `&Theme`, so pass `cx.theme()` to them.
+    fn theme(&self) -> zelo_kit::Theme {
+        zelo_kit::Theme::dark()
+    }
+
+    /// Cleared colour for the framebuffer. Defaults to the app's theme
+    /// background, so a themed app never clears to the wrong canvas.
     fn background(&self) -> Color {
-        zelo_kit::Theme::dark().bg
+        self.theme().bg
     }
 
     /// Window title shown by the platform adapter when it changes.

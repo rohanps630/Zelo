@@ -67,8 +67,8 @@ impl App for NotesApp {
         cx.after(std::time::Duration::from_millis(300), "greet");
     }
 
-    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
-        let theme = Theme::dark();
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let theme = *cx.theme();
         let mut root = col()
             .key("notes")
             .p(20.0)

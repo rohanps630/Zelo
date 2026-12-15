@@ -440,6 +440,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         let focused_label = self.focused_label();
         let focused_key = self.focused_key();
         let wakeup = self.wakeups.sender();
+        let theme = self.app.theme();
         let (text, images, paths) = self.renderer.resources().split_mut();
         let mut cx = Cx {
             arena: &mut self.arena,
@@ -460,6 +461,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             close_cancelled: &mut self.close_vetoed,
             motion: &mut self.motion,
             display: self.display,
+            theme,
             interaction_read: &self.interaction_read,
             viewport: self.viewport,
             scale_factor: self.scale_factor,

@@ -56,6 +56,9 @@ pub struct Cx<'a> {
     pub(super) motion: &'a mut MotionRegistry,
     /// OS accessibility-display snapshot; see [`Cx::accessibility`].
     pub(super) display: zelo_platform::DisplaySettings,
+    /// The app's ambient theme, copied from [`App::theme`] when this context
+    /// was built; see [`Cx::theme`].
+    pub(super) theme: zelo_kit::Theme,
     pub viewport: Size,
     pub scale_factor: f32,
 }
@@ -286,6 +289,17 @@ impl Cx<'_> {
     #[must_use]
     pub fn viewport_rect(&self) -> Rect {
         Rect::new(0.0, 0.0, self.viewport.width, self.viewport.height)
+    }
+
+    /// The app's ambient theme as of this context: whatever `App::theme()`
+    /// returned when the runtime built this `Cx`.
+    ///
+    /// Use it in `view` instead of rebuilding `Theme::dark()` (or a
+    /// conditional light theme) on every rebuild, and in handlers for colours
+    /// that must match what the view painted.
+    #[must_use]
+    pub fn theme(&self) -> &zelo_kit::Theme {
+        &self.theme
     }
 
     /// Enables or disables reduced motion for every retained spring track:

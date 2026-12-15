@@ -111,8 +111,8 @@ struct Counter {
 }
 
 impl App for Counter {
-    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
-        let theme = Theme::dark();
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let theme = *cx.theme();
         col()
             .p(theme.space_2xl)
             .gap(theme.space_md)
@@ -131,10 +131,6 @@ impl App for Counter {
         }
         self.clicks = self.clicks.saturating_add(1);
         Update::Rebuild
-    }
-
-    fn background(&self) -> Color {
-        Theme::dark().bg
     }
 }
 
