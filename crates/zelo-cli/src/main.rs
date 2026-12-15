@@ -72,6 +72,9 @@ enum Command {
         /// (the framework repository at this checkout's HEAD).
         #[arg(long, value_enum, default_value_t = new::DepMode::Path)]
         dep: new::DepMode,
+        /// Also write a `web/` crate (`zelo_web::mount`, experimental).
+        #[arg(long)]
+        web: bool,
     },
 }
 
@@ -370,7 +373,12 @@ fn main() -> ExitCode {
             print!("{}", api::generate());
             ExitCode::SUCCESS
         }
-        Command::New { name, path, dep } => match new::run_new(&name, path.as_deref(), dep) {
+        Command::New {
+            name,
+            path,
+            dep,
+            web,
+        } => match new::run_new(&name, path.as_deref(), dep, web) {
             Ok(dir) => {
                 println!("created {}", dir.display());
                 ExitCode::SUCCESS

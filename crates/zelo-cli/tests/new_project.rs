@@ -6,10 +6,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run_new(parent: &Path, name: &str, git: bool) -> Result<Output, Box<dyn std::error::Error>> {
+    run_new_web(parent, name, git, false)
+}
+
+fn run_new_web(
+    parent: &Path,
+    name: &str,
+    git: bool,
+    web: bool,
+) -> Result<Output, Box<dyn std::error::Error>> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_zelo"));
     command.arg("new").arg(name).arg("--path").arg(parent);
     if git {
         command.arg("--dep").arg("git");
+    }
+    if web {
+        command.arg("--web");
     }
     Ok(command.output()?)
 }
@@ -150,5 +162,48 @@ fn refuses_a_non_empty_directory() -> Result<(), Box<dyn std::error::Error>> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("refusing to overwrite"), "{stderr}");
     assert_eq!(read(&dir.join("keep.txt"))?, "precious", "untouched");
+    Ok(())
+}
+
+#[test]
+fn web_flag_writes_the_web_crate() -> Result<(), Box<dyn std::error::Error>> {
+    let parent = test_parent("web");
+    let output = run_new_web(&parent, "demoapp", false, true)?;
+    assert!(
+        output.status.success(),
+        "zelo new --web failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dir = parent.join("demoapp");
+    for relative in [
+        "src/lib.rs",
+        "web/Cargo.toml",
+        "web/src/lib.rs",
+        "web/index.html",
+        "web/build.sh",
+        "web/README.md",
+    ] {
+        assert!(dir.join(relative).exists(), "missing {relative}");
+    }
+    // Root crate stays the same app: lib carries it, bin stays thin.
+    let lib = read(&dir.join("src/lib.rs"))?;
+    assert!(lib.contains("pub struct CounterApp"), "{lib}");
+    let main_rs = read(&dir.join("src/main.rs"))?;
+    assert!(
+        main_rs.contains("::main()"),
+        "thin bin delegates to lib: {main_rs}"
+    );
+
+    let web_toml = read(&dir.join("web/Cargo.toml"))?;
+    assert!(web_toml.contains("demoapp-web"), "{web_toml}");
+    assert!(web_toml.contains("zelo-web"), "{web_toml}");
+    assert!(web_toml.contains("path = \"..\""), "{web_toml}");
+
+    let web_lib = read(&dir.join("web/src/lib.rs"))?;
+    assert!(web_lib.contains("zelo_web::mount"), "{web_lib}");
+    assert!(web_lib.contains("demoapp::CounterApp"), "{web_lib}");
+
+    let readme = read(&dir.join("web/README.md"))?;
+    assert!(readme.contains("Experimental"), "{readme}");
     Ok(())
 }
