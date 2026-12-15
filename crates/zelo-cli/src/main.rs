@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use zelo::app::Runtime;
 use zelo::catalog::{Catalog, PageId};
 use zelo_core::{Rect, SemanticRole, Size};
-use zelo_harness::{Agent, HarnessTarget, check_invariants};
+use zelo_harness::{Agent, HarnessTarget, Located, check_invariants_located, report_json};
 
 mod bench;
 mod inspect;
@@ -74,9 +74,9 @@ const PROBE_VIEWPORT: Size = Size::new(320.0, 800.0);
 /// Frames rendered per catalog page: mount, layout, and one settled frame.
 const SETTLE_FRAMES: u32 = 3;
 
-/// Opens each 320px overlay in turn and returns the number of violations.
-fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> {
-    let mut violations = 0usize;
+/// Opens each 320px overlay in turn and returns their located violations.
+fn probe_narrow_overlays(dpr: f32) -> Result<Vec<Located>, Box<dyn std::error::Error>> {
+    let mut located: Vec<Located> = Vec::new();
     let size = Size::new(320.0, SWEEP_HEIGHT);
     for (page, trigger) in [
         (PageId::Dialog, "Open dialog"),
@@ -87,10 +87,12 @@ fn probe_narrow_overlays(dpr: f32) -> Result<usize, Box<dyn std::error::Error>> 
         // Mount, one height-convergence rebuild, then two clean frames.
         agent.wait_until_quiescent(SETTLE_FRAMES + 2)?;
         agent.click_label_nth(trigger, 0)?;
-        violations +=
-            check_invariants(agent.arena(), Rect::new(0.0, 0.0, 320.0, SWEEP_HEIGHT)).len();
+        located.extend(check_invariants_located(
+            agent.arena(),
+            Rect::new(0.0, 0.0, 320.0, SWEEP_HEIGHT),
+        ));
     }
-    Ok(violations)
+    Ok(located)
 }
 
 fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
@@ -162,9 +164,12 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         }));
     }
 
+    let mut all_located: Vec<Located> = Vec::new();
     for (theme_name, dark) in [("dark", true), ("light", false)] {
         for &dpr in dprs {
-            violations_total += probe_narrow_overlays(dpr)?;
+            let overlay = probe_narrow_overlays(dpr)?;
+            violations_total += overlay.len();
+            all_located.extend(overlay);
             if let Some(dir) = png_dir {
                 for &width in &WIDTHS {
                     let size = Size::new(width, SWEEP_HEIGHT);
@@ -184,6 +189,13 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         }
     }
 
+    all_located.extend(
+        report
+            .results
+            .iter()
+            .flat_map(|result| result.located.iter().cloned()),
+    );
+
     let failed = violations_total > 0 || frame_errors > 0;
     let payload = serde_json::json!({
         "status": if failed { "fail" } else { "ok" },
@@ -195,6 +207,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         "frame_errors": frame_errors,
         "first_frame_error": first_frame_error,
         "pngs": pngs,
+        "diagnostics": serde_json::from_str(&report_json(&all_located, 0)).unwrap_or_default(),
         "results": details,
     });
     println!("{payload}");

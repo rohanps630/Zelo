@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use zelo::app::{ErrorCode, Runtime};
 use zelo::catalog::{Catalog, PageId};
 use zelo_core::{Color, Rect, Size};
-use zelo_harness::{Agent, InvariantViolation, check_invariants, dump_semantic_json};
+use zelo_harness::{
+    Agent, InvariantViolation, check_invariants_located, dump_semantic_json, report_json,
+};
 use zelo_kit::Theme;
 
 use crate::manifest;
@@ -113,10 +115,10 @@ fn tree_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
 
 fn layout_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
     let viewport = Rect::new(0.0, 0.0, INSPECT_VIEWPORT.width, INSPECT_VIEWPORT.height);
-    let violations = check_invariants(agent.arena(), viewport);
+    let located = check_invariants_located(agent.arena(), viewport);
     let mut by_kind: BTreeMap<String, usize> = BTreeMap::new();
-    for violation in &violations {
-        let kind = match violation {
+    for entry in &located {
+        let kind = match &entry.violation {
             InvariantViolation::ZeroSizedVisible { .. } => "zero_sized_visible",
             InvariantViolation::OffscreenFocus { .. } => "offscreen_focus",
             InvariantViolation::OverlappingInteractiveTargets { .. } => {
@@ -132,8 +134,9 @@ fn layout_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
         "topic": "layout",
         "page": page.title(),
         "nodes": agent.arena().len(),
-        "violations": violations.len(),
+        "violations": located.len(),
         "violations_by_kind": by_kind,
+        "diagnostics": serde_json::from_str(&report_json(&located, 0)).unwrap_or_default(),
     })
 }
 
@@ -178,6 +181,7 @@ fn focus_payload(agent: &Agent<Runtime<Catalog>>, page: PageId) -> Value {
             "label": node.label,
             "role": format!("{:?}", node.role),
             "key": node.key.as_ref().map(|k| format!("{k:?}")),
+            "at": node.source().map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column())),
         })
     });
     json!({
