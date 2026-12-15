@@ -30,10 +30,11 @@ pub use catalog::Catalog;
 ///
 /// This list is **frozen for 1.0**: `crates/zelo/tests/prelude_freeze.rs`
 /// pins every name (changes require a reviewed update of the frozen
-/// list). Canonical widget form: prefer the state-free `*_auto`
-/// constructors (hover/press/focus paint declaratively; the app owns
-/// all values — every widget is controlled) and reach for the styled
-/// forms only when the view already reads `InteractionState`. Per-
+/// list). Canonical widget form: the state-free `*_auto` constructors
+/// (hover/press/focus paint declaratively; the app owns all values —
+/// every widget is controlled). The baked `InteractionState` forms
+/// stay in `zelo_kit` for the catalog's specimens but are not in this
+/// prelude (ADR 0011). Per-
 /// family contracts (roles, states, ownership, owning tests) are in
 /// `docs/COMPONENT_CONTRACTS.md` and the machine-readable
 /// `docs/component-manifest.json`; `crates/zelo/examples/prelude_tour.rs`
@@ -72,19 +73,15 @@ pub mod prelude {
         ContextMenuState, DrawerState, El, FieldResult, InteractionState, MenuItem,
         NumberInputState, OverlayHost, OverlayKind, PopoverState, RangeSliderState, ScrollState,
         ScrollThumbMetrics, SortOrder, SplitOrientation, SplitState, Style, TableColumn,
-        TableState, TextEdit, Theme, TreeNode, TreeState, VirtualList, accordion, accordion_auto,
-        badge, button, button_auto, button_styled, card, checkbox, checkbox_auto, col, collapsible,
-        collapsible_auto, color_picker, color_picker_auto, combobox, combobox_auto,
-        combobox_styled, context_menu, context_menu_auto, context_menu_auto_in_viewport,
-        context_menu_in_viewport, dialog, divider, divider_vertical, drawer, email_basic, field,
-        field_with, first_error, grid, image, max_len, menu, menu_auto, min_len, number_input,
-        number_input_auto, number_input_styled, popover, popover_in_viewport, progress, radio,
-        radio_auto, range_slider, range_slider_auto, required, row, scroll_view,
-        scroll_view_stateful, scrollbar, scrollbar_interactive, scrollbar_interactive_auto, select,
-        select_auto, select_menu, select_menu_auto, slider, slider_auto, split_pane,
-        split_pane_auto, switch, switch_auto, table, table_auto, tabs, tabs_auto, text, text_input,
-        textarea, toast, toast_auto, toast_styled, toggle, toggle_auto, tooltip,
-        tooltip_in_viewport, tree, tree_auto,
+        TableState, TextEdit, Theme, TreeNode, TreeState, VirtualList, accordion_auto, badge,
+        button, button_auto, card, checkbox_auto, col, collapsible_auto, color_picker_auto,
+        combobox_auto, context_menu_auto, context_menu_auto_in_viewport, dialog, divider,
+        divider_vertical, drawer, email_basic, field, field_with, first_error, grid, image,
+        max_len, menu_auto, min_len, number_input_auto, popover, popover_in_viewport, progress,
+        radio_auto, range_slider_auto, required, row, scroll_view, scroll_view_stateful, scrollbar,
+        scrollbar_interactive_auto, select_auto, select_menu_auto, slider_auto, split_pane_auto,
+        switch_auto, table_auto, tabs_auto, text, text_input, textarea, toast_auto, toggle_auto,
+        tooltip, tooltip_in_viewport, tree_auto,
     };
     pub use zelo_paint::{
         DirtyRegions, PaintArena, PaintCommand, PaintList, Renderer, TextRunSpec, emit_arena,

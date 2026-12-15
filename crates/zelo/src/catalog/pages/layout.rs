@@ -393,7 +393,7 @@ fn collapsible_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             "Section More details".to_owned(),
             playground,
             format!(
-                "collapsible(theme, \"More details\", body, state)\n// expanded: {}",
+                "collapsible_auto(theme, \"More details\", body, state, enabled)\n// expanded: {}",
                 catalog.stateful_collapsible.is_open()
             ),
             &["Enter / Space on the header — expand or collapse"],

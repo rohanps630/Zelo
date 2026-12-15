@@ -1,6 +1,8 @@
 //! Curated component-family table for the manifest (pure-move
 //! extraction from `manifest.rs` for the per-file LOC ratchet).
-//! Roles were measured from the trees the canonical `*_auto` forms
+//! Constructor lists name the public prelude forms only (ADR 0011:
+//! baked `InteractionState` forms stay kit-internal). Roles were
+//! measured from the trees the canonical `*_auto` forms
 //! emit; `crates/zelo/tests/manifest_drift.rs` re-measures them.
 
 use super::ComponentRow;
@@ -104,7 +106,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "button",
-        &["button", "button_auto", "button_styled"],
+        &["button", "button_auto"],
         &["Button"],
         &["disabled"],
         &["Click", "Focus"],
@@ -115,7 +117,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "toggle",
-        &["toggle", "toggle_auto"],
+        &["toggle_auto"],
         &["Switch"],
         &["checked", "disabled"],
         &["Click", "Focus"],
@@ -126,7 +128,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "switch",
-        &["switch", "switch_auto"],
+        &["switch_auto"],
         &["Switch"],
         &["checked", "disabled"],
         &["Click", "Focus"],
@@ -137,7 +139,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "checkbox",
-        &["checkbox", "checkbox_auto"],
+        &["checkbox_auto"],
         &["Checkbox"],
         &["checked", "disabled"],
         &["Click", "Focus"],
@@ -148,7 +150,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "radio",
-        &["radio", "radio_auto"],
+        &["radio_auto"],
         &["Radio"],
         &["checked", "disabled"],
         &["Click", "Focus"],
@@ -159,7 +161,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "slider",
-        &["slider", "slider_auto"],
+        &["slider_auto"],
         &["Slider"],
         &["numeric", "disabled"],
         &["Click", "Focus", "Increment", "Decrement"],
@@ -170,7 +172,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "range-slider",
-        &["range_slider", "range_slider_auto"],
+        &["range_slider_auto"],
         &["Slider"],
         &["numeric", "disabled"],
         &["Click", "Focus", "Increment", "Decrement"],
@@ -209,7 +211,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "number-input",
-        &["number_input", "number_input_auto", "number_input_styled"],
+        &["number_input_auto"],
         &["TextInput", "Button"],
         &["numeric", "disabled"],
         &["Click", "Focus"],
@@ -220,7 +222,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "select",
-        &["select", "select_auto"],
+        &["select_auto"],
         &["ComboBox"],
         &["expanded", "disabled"],
         &["Click", "Focus", "Expand", "Collapse"],
@@ -231,7 +233,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "select-menu",
-        &["select_menu", "select_menu_auto"],
+        &["select_menu_auto"],
         &["Menu", "MenuItem"],
         &["checked (selected)"],
         &["Click", "Focus"],
@@ -242,7 +244,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "combobox",
-        &["combobox", "combobox_auto", "combobox_styled"],
+        &["combobox_auto"],
         &["ComboBox", "Menu", "MenuItem"],
         &["expanded", "disabled"],
         &["Click", "Focus", "Expand", "Collapse"],
@@ -253,7 +255,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "color-picker",
-        &["color_picker", "color_picker_auto"],
+        &["color_picker_auto"],
         &["Slider"],
         &["numeric", "disabled"],
         &["Increment", "Decrement"],
@@ -264,7 +266,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "table",
-        &["table", "table_auto"],
+        &["table_auto"],
         &["Table", "TableRow", "Cell", "ColumnHeader"],
         &["checked (selected row)"],
         &["Click", "Focus"],
@@ -286,7 +288,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "tree",
-        &["tree", "tree_auto"],
+        &["tree_auto"],
         &["TreeItem"],
         &["expanded", "checked (selected)", "level"],
         &["Click", "Focus", "Expand", "Collapse"],
@@ -330,7 +332,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "menu",
-        &["menu", "menu_auto"],
+        &["menu_auto"],
         &["Menu", "MenuItem"],
         &["disabled (per item)"],
         &["Click", "Focus"],
@@ -341,12 +343,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "context-menu",
-        &[
-            "context_menu",
-            "context_menu_auto",
-            "context_menu_in_viewport",
-            "context_menu_auto_in_viewport",
-        ],
+        &["context_menu_auto", "context_menu_auto_in_viewport"],
         &["Menu", "MenuItem"],
         &["disabled (per item)"],
         &["Click", "Focus"],
@@ -357,7 +354,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "toast",
-        &["toast", "toast_auto", "toast_styled"],
+        &["toast_auto"],
         &["Button"],
         &["live:polite", "disabled"],
         &["Click", "Focus"],
@@ -379,7 +376,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "tabs",
-        &["tabs", "tabs_auto"],
+        &["tabs_auto"],
         &["Tab"],
         &["checked (selected)", "disabled"],
         &["Click", "Focus"],
@@ -405,7 +402,6 @@ pub const COMPONENTS: &[ComponentRow] = &[
             "scroll_view",
             "scroll_view_stateful",
             "scrollbar",
-            "scrollbar_interactive",
             "scrollbar_interactive_auto",
         ],
         &["Container", "Slider"],
@@ -418,7 +414,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "split-pane",
-        &["split_pane", "split_pane_auto"],
+        &["split_pane_auto"],
         &["Slider"],
         &["numeric", "disabled"],
         &["Increment", "Decrement", "Focus"],
@@ -429,7 +425,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "collapsible",
-        &["collapsible", "collapsible_auto"],
+        &["collapsible_auto"],
         &["Button"],
         &["expanded", "disabled"],
         &["Click", "Focus", "Expand", "Collapse"],
@@ -440,7 +436,7 @@ pub const COMPONENTS: &[ComponentRow] = &[
     ),
     row(
         "accordion",
-        &["accordion", "accordion_auto"],
+        &["accordion_auto"],
         &["Button"],
         &["expanded", "disabled"],
         &["Click", "Focus", "Expand", "Collapse"],

@@ -9,7 +9,7 @@ For worked patterns see `docs/RECIPES.md`; for the full contracts see
 
 ## Use this, not that
 
-- `*_auto` widgets over styled forms — hover/press/focus paint declaratively; styled forms take an explicit `InteractionState`.
+- `*_auto` widgets are the only widget forms in the prelude (ADR 0011) — hover/press/focus paint declaratively; the baked `InteractionState` forms stay in `zelo_kit` for catalog specimens.
 - `El::on_press(msg)` over `ActionId` — for any control carrying data (a row id, a command); typed payloads arrive in `App::on_message`.
 - `cx.edit_field(&mut self.field, &e).into()` over `focused_key` routing — instance-id routing needs no `.key()`.
 - `cx.theme()` over hand-threaded `Theme`s — override `App::theme()` once.
@@ -26,7 +26,7 @@ Core layout/text: `LayoutStyle` `LayoutEngine` `GridTemplate` `GridTrack` `GridP
 Core arena/input/semantics: `Arena` `Node` `NodeId` `NodeKey` `DirtyFlags` `FramePhase` `PhaseError`; `Key` `KeyChord` `Modifiers` (primary = Cmd macOS / Ctrl elsewhere) `ActionId` `Keymap`; `SemanticRole` `Live` `NumericValue`; `Diagnostic` (code/message/node/at/fix, see error table).
 Core motion/image/path: `Easing` `SpringConfig` `SpringTrack` `TweenTrack` `MotionRegistry`; `ImageId` `ImageData` `ImageStore` `ImageFit` `IconKind`; `PathData` `PathId` `PathSegment` `PathStore` `PathStyle` `GradientStop` `LinearGradient`.
 Core free fns: `compute_layout(style, size)` / `compute_layout_with_measure(..)`, `focus_next`/`focus_prev`/`next_focusable`/`set_focus`, `hit_test(arena, point)`.
-Kit state types: `El` `TextEdit` `Theme` `VirtualList` `Style`; `InteractionState` (hover/press/focus snapshot for styled forms); `ScrollState` `ScrollThumbMetrics`; `TableState` `TableColumn` `TreeState` `TreeNode` `MenuItem`; `AccordionState` `CollapsibleState` `DrawerState` `PopoverState` `ComboboxState` `ContextMenuState` `ColorPickerState` `NumberInputState` `RangeSliderState` `OverlayHost` `OverlayKind` `SplitState` `SplitOrientation` `SortOrder` `ButtonVariant` `FieldResult`.
+Kit state types: `El` `TextEdit` `Theme` `VirtualList` `Style`; `InteractionState` (hover/press/focus snapshot for the baked kit-internal forms); `ScrollState` `ScrollThumbMetrics`; `TableState` `TableColumn` `TreeState` `TreeNode` `MenuItem`; `AccordionState` `CollapsibleState` `DrawerState` `PopoverState` `ComboboxState` `ContextMenuState` `ColorPickerState` `NumberInputState` `RangeSliderState` `OverlayHost` `OverlayKind` `SplitState` `SplitOrientation` `SortOrder` `ButtonVariant` `FieldResult`.
 Paint/platform/cpu: `DirtyRegions` `PaintArena` `PaintCommand` `PaintList` `Renderer` `TextRunSpec` `emit_arena` `snap_rect_to_physical`; `CursorIcon` `MenuBarSpec` `MenuItemSpec` `MenuSpec` `PlatformError` `PlatformEvent` `PlatformWindow` `PointerButton` `Presenter` `SoftbufferPresenter` `WakeCallback` `WindowOptions` (`WindowOptions::new(title).size(w,h).min_size(w,h)`); `RenderBackend` `RenderResources`.
 
 ## Widget constructors (`zelo::prelude`, all take `&Theme` first)
@@ -39,14 +39,14 @@ State-free preferred forms (hover/press/focus paint declaratively):
 - `table_auto(theme, columns, rows, state, enabled)`, `tree_auto(theme, roots, state, enabled)`.
 - `tabs_auto(theme, labels, selected, enabled)`, `accordion_auto(theme, state, enabled)`, `collapsible_auto(theme, state, enabled)`.
 - `color_picker_auto(theme, state, enabled)`, `combobox_auto(theme, state, enabled)`, `number_input_auto(theme, state, enabled)`.
-- `context_menu_auto(theme, items, state)`, `context_menu_auto_in_viewport(theme, items, state, viewport)`, `context_menu_in_viewport(theme, items, state, viewport)`.
+- `context_menu_auto(theme, items, state)`, `context_menu_auto_in_viewport(theme, items, state, viewport)`.
 - `split_pane_auto(theme, state, first, second)`, `scrollbar_interactive_auto(theme, state, enabled)`, `toast_auto(theme, message, enabled)`.
 - `text_input(edit, theme)` / `textarea(edit, theme)` — state-free text fields over `TextEdit::view_auto`.
 
 Free constructors: `col()` `row()` `grid(columns)` `text(content)` `button(label)` `image(id)` — see `El` below. Containers: `card(theme, title, body)`, `dialog(theme, title, body, actions)`, `divider(theme)` / `divider_vertical(theme)`, `scroll_view(theme, height, content)`, `scroll_view_stateful(theme, height, state, content)`, `scrollbar(theme, offset, max)`.
 Fields/validation: `field(theme, label, control)`, `field_with(theme, label, required, control, helper, error)`, `field_with_width(.., width)`; validators `required(&str)`, `email_basic(&str)`, `min_len(n)`/`max_len(n)` returning `FieldResult`, combined by `first_error(&str, &[validators])`-style use in recipes.
 Meters/menus/misc: `progress(theme, value)` / `progress_labeled(theme, label, value)`, `badge(theme, label, accent)`, `tooltip(theme, hint, anchor)` / `tooltip_in_viewport(.., viewport)`, `drawer(theme, state, body)`, `popover(theme, anchor, state, content)`, `popover_in_viewport(.., viewport)`, `popover_with_label(..)` (+ in-viewport variant).
-Styled forms (take an `InteractionState` instead of `enabled`; same names otherwise): `button_styled`/`button`, `checkbox`, `radio`, `switch`, `toggle`, `slider`, `select`, `select_menu`, `table`, `tree`, `tabs`, `accordion`, `collapsible`, `combobox`, `combobox_styled`, `color_picker`, `number_input`, `number_input_styled`, `range_slider`, `context_menu`, `menu`, `menu_auto`, `split_pane`, `scrollbar`, `scrollbar_interactive`, `scroll_view_stateful` (shared), `toast`, `toast_styled`. Prefer the `*_auto` forms above.
+Baked forms (take an `InteractionState` instead of `enabled`; same names otherwise) are kit-internal since ADR 0011 — importable from `zelo_kit`, not the prelude: `button_styled`, `checkbox`, `radio`, `switch`, `toggle`, `slider`, `select`, `select_menu`, `table`, `tree`, `tabs`, `accordion`, `collapsible`, `combobox`, `combobox_styled`, `color_picker`, `number_input`, `number_input_styled`, `range_slider`, `context_menu`, `context_menu_in_viewport`, `menu`, `split_pane`, `scrollbar_interactive`, `toast`, `toast_styled`.
 
 ## `El` (`zelo::kit::El`, the builder)
 

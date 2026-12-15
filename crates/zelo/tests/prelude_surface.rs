@@ -31,7 +31,7 @@ fn prelude_covers_the_auto_family() {
     let _ = scrollbar;
     let _ = FontFamily::Monospace;
     let _: fn(PhaseError) -> String = |e| e.to_string();
-    let menu_el = menu(&Theme::dark(), &[], |_| InteractionState::IDLE);
+    let menu_el = menu_auto(&Theme::dark(), &[]);
     assert_eq!(menu_el.node().role, SemanticRole::Menu);
 
     // The leaf signature shape (state…, enabled last) actually builds.

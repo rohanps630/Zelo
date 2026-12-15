@@ -4,21 +4,11 @@
 //!
 //! This is intentionally a compile-time test (T31j): the `let _ =`
 //! bindings exist only to force name resolution; runtime behaviour is
-//! covered by the widget journeys.
+//! covered by the widget journeys. Since ADR 0011 the baked
+//! `InteractionState` widget forms are `zelo_kit`-only (catalog
+//! specimens) and intentionally absent here.
 
 use zelo::prelude::*;
-
-type ByIndex = fn(usize) -> InteractionState;
-type ByLabel = fn(&str) -> InteractionState;
-type AccordionFn = fn(&Theme, Vec<(String, El)>, &AccordionState, ByIndex) -> El;
-type ContextMenuFn = fn(&Theme, &[MenuItem<'_>], &ContextMenuState, ByLabel) -> El;
-type ContextMenuViewportFn = fn(&Theme, &[MenuItem<'_>], &ContextMenuState, ByLabel, Size) -> El;
-type SelectMenuFn = fn(&Theme, &[&str], Option<&str>, f32, ByLabel) -> El;
-type TableFn = fn(&Theme, &[TableColumn<'_>], &[Vec<String>], &mut TableState, f32, ByIndex) -> El;
-type TabsFn = fn(&Theme, &[&str], usize, ByLabel) -> El;
-type TreeFn = fn(&Theme, &[TreeNode], &TreeState, ByLabel) -> El;
-type ComboboxStyledFn =
-    fn(&Theme, &str, &[&str], f32, &ComboboxState, InteractionState, ByLabel) -> El;
 
 #[test]
 fn every_prelude_name_resolves() {
@@ -100,22 +90,21 @@ fn every_prelude_name_resolves() {
     let _ = std::mem::size_of::<TreeNode>();
     let _ = std::mem::size_of::<TreeState>();
 
-    // Widget constructor functions.
-    let _: AccordionFn = accordion;
+    // Widget constructor functions: the public `*_auto` family plus
+    // the non-paired constructors (ADR 0011).
+    let _ = accordion_auto;
     let _ = badge;
     let _: fn(String) -> El = button;
-    let _: fn(&Theme, String, ButtonVariant, InteractionState) -> El = button_styled;
     let _: fn(&Theme, String, ButtonVariant, bool) -> El = button_auto;
     let _ = card;
-    let _ = checkbox;
+    let _ = checkbox_auto;
     let _ = col;
-    let _ = collapsible;
-    let _ = color_picker;
-    let _ = combobox;
-    let _: ComboboxStyledFn = combobox_styled;
-    let _: ContextMenuFn = context_menu;
-    let _: ContextMenuViewportFn = context_menu_in_viewport;
+    let _ = collapsible_auto;
+    let _ = color_picker_auto;
+    let _ = combobox_auto;
+    let _ = context_menu_auto;
     let _ = context_menu_auto_in_viewport;
+    let _ = menu_auto;
     let _ = popover_in_viewport;
     let _ = tooltip_in_viewport;
     let _ = dialog;
@@ -130,30 +119,29 @@ fn every_prelude_name_resolves() {
     let _ = image;
     let _ = max_len;
     let _ = min_len;
-    let _ = number_input;
-    let _ = number_input_styled;
+    let _ = number_input_auto;
     let _ = popover;
     let _ = progress;
-    let _ = radio;
-    let _ = range_slider;
+    let _ = radio_auto;
+    let _ = range_slider_auto;
     let _ = required;
     let _ = row;
     let _ = scroll_view;
     let _ = scroll_view_stateful;
-    let _ = scrollbar_interactive;
-    let _ = select;
-    let _: SelectMenuFn = select_menu;
-    let _ = slider;
-    let _ = split_pane;
-    let _ = switch;
-    let _: TableFn = table;
-    let _: TabsFn = tabs;
+    let _ = scrollbar;
+    let _ = scrollbar_interactive_auto;
+    let _ = select_auto;
+    let _ = select_menu_auto;
+    let _ = slider_auto;
+    let _ = split_pane_auto;
+    let _ = switch_auto;
+    let _ = table_auto;
+    let _ = tabs_auto;
     let _: fn(String) -> El = text;
     let _ = text_input;
     let _ = textarea;
-    let _ = toast;
-    let _ = toast_styled;
-    let _ = toggle;
+    let _ = toast_auto;
+    let _ = toggle_auto;
     let _ = tooltip;
-    let _: TreeFn = tree;
+    let _ = tree_auto;
 }

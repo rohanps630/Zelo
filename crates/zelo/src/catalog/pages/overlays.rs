@@ -107,7 +107,7 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             preview_label: labels::SHOW_TOAST.to_owned(),
             playground,
             states: template::trigger_states(theme, labels::SHOW_TOAST, ButtonVariant::Primary),
-            snippet: "toast(theme, message) // polite live region; never steals focus".to_owned(),
+            snippet: "toast_auto(theme, message, enabled) // polite live region; never steals focus".to_owned(),
             keyboard: &["Tab — reach the dismiss pill while the toast is up"],
         },
         &mut catalog.a11y,

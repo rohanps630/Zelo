@@ -4,6 +4,7 @@
 //! parent row (the nested-shape fallback in `keyboard_nav` is kept).
 
 use zelo::prelude::*;
+use zelo_kit::tree;
 
 fn frame<A: App, R: RenderBackend>(rt: &mut Runtime<A, R>) {
     let s = rt.viewport();

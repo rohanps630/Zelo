@@ -8,6 +8,7 @@ use zelo::app::{App, AppEvent, Cx, Runtime, Update, WorkerMessage};
 use zelo::platform::{PlatformApp, PlatformEvent};
 use zelo::prelude::*;
 use zelo_harness::check_invariants;
+use zelo_kit::{split_pane, table};
 
 struct WorkerApp {
     status: String,

@@ -9,6 +9,9 @@ mod common;
 use common::*;
 use zelo::prelude::*;
 use zelo_harness::Agent;
+use zelo_kit::{
+    button_styled, checkbox, menu, number_input, radio, select, slider, switch, toggle,
+};
 
 // ---------------------------------------------------------------------------
 // State matrix: styled specimens in every state, both themes. Hover must

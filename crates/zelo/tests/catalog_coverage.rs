@@ -17,19 +17,11 @@ use zelo_core::SemanticRole as R;
 
 /// Constructors deliberately not called by the catalog, with reasons.
 /// Keep this list honest and short; everything else must be covered.
-const EXCEPTIONS: [(&str, &str); 19] = [
+const EXCEPTIONS: [(&str, &str); 7] = [
     (
         "button",
         "unstyled base constructor; the catalog demos button_auto/button_styled, \
          which are built on it (kit-tested)",
-    ),
-    (
-        "combobox",
-        "unstyled wrapper over combobox_styled; the page demos the styled form",
-    ),
-    (
-        "number_input",
-        "unstyled wrapper over number_input_styled; the page demos the styled form",
     ),
     (
         "text_input",
@@ -37,52 +29,9 @@ const EXCEPTIONS: [(&str, &str); 19] = [
     ),
     ("textarea", "state-free helper; see text_input"),
     (
-        "select_menu",
-        "styled form superseded by select_menu_auto on every page (hover is \
-         paint-only); the styled form remains for state-reading apps",
-    ),
-    (
-        "tabs",
-        "styled form superseded by tabs_auto on every page; see select_menu",
-    ),
-    (
-        "accordion",
-        "styled form superseded by accordion_auto on every page; see select_menu",
-    ),
-    (
-        "combobox_styled",
-        "styled form superseded by combobox_auto on every page; see select_menu",
-    ),
-    (
-        "number_input_styled",
-        "styled form superseded by number_input_auto on every page; see select_menu",
-    ),
-    (
-        "scrollbar_interactive",
-        "styled form superseded by scrollbar_interactive_auto on every page; \
-         see select_menu",
-    ),
-    (
-        "toast_styled",
-        "styled form superseded by toast_auto on every page; see select_menu",
-    ),
-    (
         "scrollbar",
         "non-interactive thumb used inside scroll_view_stateful; every catalog \
          scrollbar that must respond to the pointer uses scrollbar_interactive_auto",
-    ),
-    (
-        "collapsible",
-        "styled form superseded by collapsible_auto on every page; see select_menu",
-    ),
-    (
-        "split_pane",
-        "styled form superseded by split_pane_auto on every page; see select_menu",
-    ),
-    (
-        "context_menu_in_viewport",
-        "styled form superseded by context_menu_auto_in_viewport on every page; \
-         see select_menu",
     ),
     (
         "popover",

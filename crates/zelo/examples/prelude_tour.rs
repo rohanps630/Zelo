@@ -2,12 +2,20 @@
 //! widget constructor re-exported by `zelo::prelude`, so the frozen
 //! surface is exercised by `cargo test`'s example build and by the
 //! doc-test harness contract. Canonical form is the `*_auto`
-//! constructor; styled forms appear where the prelude exports them.
+//! constructor (ADR 0011: the only widget form in the prelude); the
+//! baked `InteractionState` forms below are imported from `zelo_kit`
+//! directly, where they remain for catalog specimens.
 //! Run: `cargo run -p zelo --example prelude_tour`.
 
 use std::process::ExitCode;
 
 use zelo::prelude::*;
+use zelo_kit::{
+    accordion, button_styled, checkbox, collapsible, color_picker, combobox, combobox_styled,
+    context_menu, context_menu_in_viewport, menu, number_input, number_input_styled, radio,
+    range_slider, scrollbar_interactive, select, select_menu, slider, split_pane, switch, table,
+    tabs, toast, toast_styled, toggle, tree,
+};
 
 fn main() -> ExitCode {
     let theme = Theme::dark();
@@ -41,7 +49,7 @@ fn main() -> ExitCode {
         divider(&theme),
         divider_vertical(&theme),
         card(&theme, "Title", text("Body")),
-        // Buttons and toggles (styled + canonical auto forms).
+        // Buttons and toggles (baked kit forms + canonical auto forms).
         button("Plain"),
         button_auto(&theme, "Save", ButtonVariant::Primary, true),
         button_styled(&theme, "Styled", ButtonVariant::Secondary, idle),
