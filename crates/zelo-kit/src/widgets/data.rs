@@ -118,6 +118,7 @@ impl SplitState {
 /// `label` names the handle for assistive technology and for the app's
 /// `state_of(..)`, so nested splits keep distinct handles.
 #[must_use]
+#[track_caller]
 pub fn split_pane(
     theme: &Theme,
     orientation: SplitOrientation,
@@ -306,6 +307,7 @@ impl TableState {
 /// The laid-out width is the column widths plus `theme.scroll_pad` on
 /// each side (Phase 4, C5): header and body inset together.
 #[must_use]
+#[track_caller]
 pub fn table(
     theme: &Theme,
     columns: &[TableColumn<'_>],
@@ -449,6 +451,7 @@ pub fn table(
 /// Interactive right-edge scrollbar track + thumb that highlights on hover/drag
 /// and pairs with [`ScrollState::pointer_down`] / [`ScrollState::pointer_move`].
 #[must_use]
+#[track_caller]
 pub fn scrollbar_interactive(
     theme: &Theme,
     height: f32,

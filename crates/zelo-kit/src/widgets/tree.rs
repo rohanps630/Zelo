@@ -87,6 +87,7 @@ impl TreeState {
 
 /// Indented, disclosure-aware tree rows for the visible nodes of `roots`.
 #[must_use]
+#[track_caller]
 pub fn tree(
     theme: &Theme,
     roots: &[TreeNode],

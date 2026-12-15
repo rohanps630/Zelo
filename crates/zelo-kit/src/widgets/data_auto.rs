@@ -14,6 +14,7 @@ use crate::{El, ScrollState, Theme, divider};
 /// hover/press/focus declaratively (dragging still reads app state, as
 /// the ratio does). Matches [`super::data::split_pane`].
 #[must_use]
+#[track_caller]
 pub fn split_pane_auto(
     theme: &Theme,
     orientation: SplitOrientation,
@@ -102,6 +103,7 @@ pub fn split_pane_auto(
 /// brightens without widening. Matches
 /// [`super::data::scrollbar_interactive`]'s palette.
 #[must_use]
+#[track_caller]
 pub fn scrollbar_interactive_auto(
     theme: &Theme,
     height: f32,
@@ -140,6 +142,7 @@ pub fn scrollbar_interactive_auto(
 /// State-free sortable table: body rows paint hover/press/focus
 /// declaratively. Matches [`super::data::table`]'s palette exactly.
 #[must_use]
+#[track_caller]
 pub fn table_auto(
     theme: &Theme,
     columns: &[TableColumn<'_>],
@@ -284,6 +287,7 @@ pub fn table_auto(
 /// declaratively. `enabled` applies to every row (the styled
 /// [`super::tree::tree`] resolves it per row through its closure).
 #[must_use]
+#[track_caller]
 pub fn tree_auto(theme: &Theme, roots: &[TreeNode], state: &TreeState, enabled: bool) -> El {
     let mut rows = Vec::new();
     let mut stack: Vec<(Vec<usize>, &TreeNode, usize)> = roots
