@@ -59,23 +59,34 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             .map(|(id, _)| id)
     }
 
-    /// Nodes the debug positional-identity warning treats as live:
+    /// Takes the reused sensitivity buffer out and fills it with the
+    /// nodes the debug positional-identity warning treats as live:
     /// in-flight motion tracks plus the hovered/pressed controls (focus
-    /// itself is read from the arena by reconcile). Empty in release
-    /// builds, which pay nothing for the check.
-    pub(super) fn sensitive_nodes(&self) -> Vec<NodeId> {
-        if !cfg!(debug_assertions) {
-            return Vec::new();
-        }
-        let mut nodes = self.motion.active_nodes();
-        for target in [self.interaction.hovered(), self.interaction.pressed()] {
-            if let Some(target) = target
-                && !nodes.contains(&target.node)
-            {
-                nodes.push(target.node);
+    /// itself is read from the arena by reconcile). The caller hands the
+    /// buffer back with [`Self::put_sensitive`]; steady state allocates
+    /// nothing. Empty in release builds, which pay nothing for the check.
+    pub(super) fn take_sensitive(&mut self) -> Vec<NodeId> {
+        let mut nodes = std::mem::take(&mut self.sensitive_scratch);
+        if cfg!(debug_assertions) {
+            self.motion.active_nodes_into(&mut nodes);
+            for target in [self.interaction.hovered(), self.interaction.pressed()] {
+                if let Some(target) = target
+                    && !nodes.contains(&target.node)
+                {
+                    nodes.push(target.node);
+                }
             }
+        } else {
+            nodes.clear();
         }
         nodes
+    }
+
+    /// Returns the sensitivity buffer for the next rebuild (contents are
+    /// cleared on the next take, so capacity — not stale ids — is kept).
+    pub(super) fn put_sensitive(&mut self, mut nodes: Vec<NodeId>) {
+        nodes.clear();
+        self.sensitive_scratch = nodes;
     }
 
     /// Reports the last reconcile's positional-identity shift once, when
@@ -139,5 +150,42 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         for diagnostic in &pending {
             self.with_cx(|app, cx| app.on_diagnostic(diagnostic, cx));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{App, Cx};
+    use zelo_core::Size;
+    use zelo_kit::El;
+
+    struct ProbeApp;
+
+    impl App for ProbeApp {
+        fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+            El::new()
+        }
+    }
+
+    #[test]
+    fn sensitive_buffer_is_reused_across_takes() {
+        let mut runtime = Runtime::new(ProbeApp, Size::new(100.0, 100.0));
+        runtime.frame(100, 100);
+        assert!(
+            runtime.arena.root().is_some(),
+            "probe app must mount a root after one frame"
+        );
+        let root = runtime.arena.root().unwrap_or(NodeId::from_raw(0));
+        let mut seeded = runtime.take_sensitive();
+        seeded.push(root);
+        let ptr = seeded.as_ptr();
+        let capacity = seeded.capacity();
+        runtime.put_sensitive(seeded);
+        let reused = runtime.take_sensitive();
+        assert_eq!(reused.as_ptr(), ptr, "buffer allocation must be reused");
+        assert_eq!(reused.capacity(), capacity);
+        assert!(reused.is_empty(), "stale ids must not survive a put/take");
+        runtime.put_sensitive(reused);
     }
 }

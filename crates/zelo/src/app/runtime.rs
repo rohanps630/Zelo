@@ -109,9 +109,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) display: zelo_platform::DisplaySettings,
     /// Latest OS appearance from `ThemeChanged`; dark until reported (B1).
     pub(super) os_dark: bool,
-    /// Caret-blink state (Phase 7/J8): visibility phase, generation of
-    /// the pending toggle, its timer id, and the last focused node the
-    /// blink was armed for.
+    /// Caret-blink state (Phase 7/J8): phase, toggle generation, timer id,
+    /// and the last focused node the blink was armed for.
     pub(super) caret_visible: bool,
     pub(super) caret_gen: u64,
     pub(super) caret_timer: Option<super::timers::TimerId>,
@@ -133,8 +132,7 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_stats: ReconcileStats,
     pub(super) interaction: Interaction,
     pub(super) last_tick: Option<ClockInstant>,
-    /// Deterministic runtime clock (sum of `frame_with_dt` steps), the
-    /// single time source for interaction click counting (T8).
+    /// Deterministic runtime clock (sum of `frame_with_dt` steps; T8).
     pub(super) virtual_elapsed: std::time::Duration,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
@@ -167,6 +165,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     /// affected nodes (declarative interaction styles resolve at emission).
     pub(super) interaction_read: std::cell::RefCell<InteractionReads>,
     pub(super) view_reads: InteractionReads,
+    /// Reused sensitivity buffer, taken/put per rebuild (`take_sensitive`).
+    sensitive_scratch: Vec<NodeId>,
     /// `(viewport, scale, layout_epoch)` of the last completed layout, for
     /// skipping Phase 2 when nothing that could change geometry did.
     last_layout: Option<(Size, f32, u64)>,
@@ -252,6 +252,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             impure_view: false,
             interaction_read: std::cell::RefCell::new(InteractionReads::default()),
             view_reads: InteractionReads::default(),
+            sensitive_scratch: Vec::new(),
             last_layout: None,
         };
         // The bundled-font feature makes this backend register Inter (a
@@ -482,8 +483,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
         match self.root {
             Some(root) => {
-                let sensitive = self.sensitive_nodes();
+                let sensitive = self.take_sensitive();
                 let reconciled = reconcile_sensitive(&mut self.arena, root, plan, &sensitive);
+                self.put_sensitive(sensitive);
                 if let Some(stats) = self.note("reconcile", reconciled) {
                     self.last_stats = stats;
                 }

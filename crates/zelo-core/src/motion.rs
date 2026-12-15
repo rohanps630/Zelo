@@ -341,12 +341,20 @@ impl MotionRegistry {
     #[must_use]
     pub fn active_nodes(&self) -> Vec<NodeId> {
         let mut nodes = Vec::new();
+        self.active_nodes_into(&mut nodes);
+        nodes
+    }
+
+    /// [`Self::active_nodes`] into a caller-owned buffer (cleared first),
+    /// so steady-state callers reuse their allocation instead of
+    /// allocating per call.
+    pub fn active_nodes_into(&self, out: &mut Vec<NodeId>) {
+        out.clear();
         for (node, _) in &self.active {
-            if !nodes.contains(node) {
-                nodes.push(*node);
+            if !out.contains(node) {
+                out.push(*node);
             }
         }
-        nodes
     }
 
     /// Number of retained tracks (active and settled).
