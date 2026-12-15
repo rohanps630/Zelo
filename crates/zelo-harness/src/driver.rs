@@ -91,13 +91,11 @@ pub trait HarnessTarget {
     fn surface(&self) -> &SurfaceBuffer;
     /// Clears every dirty flag and commits the painted frame baseline.
     fn settle(&mut self);
-    /// First pipeline error of the last settled frame(s), when the
-    /// target tracks one (the runtime does; fakes may not).
+    /// First pipeline error of the last settled frame(s), when tracked.
     fn last_error(&self) -> Option<&str> {
         None
     }
-    /// Every diagnostic recorded for the current frame, when the target
-    /// tracks them (the runtime does; fakes may not).
+    /// Every diagnostic recorded for the current frame, when tracked.
     fn diagnostics(&self) -> &[zelo_core::Diagnostic] {
         &[]
     }
