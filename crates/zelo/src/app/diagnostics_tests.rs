@@ -74,12 +74,20 @@ fn a_duplicate_note_is_recorded_once() {
 fn the_cap_drops_the_oldest_and_counts_the_drop() {
     let mut rt = Runtime::new(HookApp::new(), Size::new(200.0, 150.0));
     for index in 0..70 {
-        rt.note_once(&format!("marker {index}"), format!("note {index}: cap check"));
+        rt.note_once(
+            &format!("marker {index}"),
+            format!("note {index}: cap check"),
+        );
     }
     assert_eq!(rt.diagnostics().len(), 64, "the list is capped at 64");
-    assert_eq!(rt.diagnostics_dropped(), 6, "six oldest entries were dropped");
     assert_eq!(
-        rt.diagnostics()[0].message, "note 6: cap check",
+        rt.diagnostics_dropped(),
+        6,
+        "six oldest entries were dropped"
+    );
+    assert_eq!(
+        rt.diagnostics()[0].message,
+        "note 6: cap check",
         "the oldest survivors start after the dropped prefix"
     );
     assert_eq!(rt.diagnostics()[63].message, "note 69: cap check");

@@ -92,9 +92,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                         } else {
                             // A sticky report already owns `last_error`; the
                             // layout failure is still recorded in the list.
-                            self.push_diagnostic(zelo_core::Diagnostic::new(
-                                "ZELO-010", message,
-                            ));
+                            self.push_diagnostic(zelo_core::Diagnostic::new("ZELO-010", message));
                         }
                     }
                     None => {
