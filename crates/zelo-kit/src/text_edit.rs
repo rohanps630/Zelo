@@ -6,6 +6,7 @@
 //! geometry in the private `view` module.
 
 mod events;
+mod limits;
 mod pointer;
 mod view;
 mod viewport;
@@ -23,6 +24,9 @@ use std::borrow::Cow;
 use crate::grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
 
 pub use events::{ClipboardText, EditOutcome};
+pub use limits::MAX_TEXT_BYTES;
+
+use self::limits::{MAX_HISTORY, MAX_HISTORY_BYTES, floored_len};
 
 /// One undo step: text plus cursor and selection anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,29 +34,6 @@ struct Snapshot {
     text: String,
     cursor: usize,
     anchor: usize,
-}
-
-const MAX_HISTORY: usize = 128;
-
-/// Largest buffer the edit model will hold (1 MiB), enforced on every entry
-/// path (`set_text`, `insert`/paste) at a char boundary. Without a cap, a
-/// huge paste — times up to 128 full-buffer undo snapshots — is an
-/// unbounded-memory footgun.
-pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
-/// Total bytes retained across undo snapshots (16 MiB budget): oldest
-/// steps drop first once the budget is exceeded.
-const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
-
-/// Truncates `value` to at most `max` bytes, floored to a char boundary.
-fn floored_len(value: &str, max: usize) -> usize {
-    if value.len() <= max {
-        return value.len();
-    }
-    let mut end = max;
-    while end > 0 && !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
 }
 
 /// Grapheme-safe text edit state with selection, clipboard, undo/redo, and IME preedit.
