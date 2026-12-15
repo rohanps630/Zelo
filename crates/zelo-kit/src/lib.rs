@@ -25,36 +25,42 @@ pub use zelo_core::{GridTrack, ImageFit, ImageId};
 
 /// Convenience constructor for a column container.
 #[must_use]
+#[track_caller]
 pub fn col() -> El {
     El::col()
 }
 
 /// Convenience constructor for a row container.
 #[must_use]
+#[track_caller]
 pub fn row() -> El {
     El::row()
 }
 
 /// Convenience constructor for a CSS Grid container with the given column tracks.
 #[must_use]
+#[track_caller]
 pub fn grid(columns: impl Into<Vec<GridTrack>>) -> El {
     El::grid(columns)
 }
 
 /// Convenience constructor for a text element.
 #[must_use]
+#[track_caller]
 pub fn text(content: impl Into<String>) -> El {
     El::text(content)
 }
 
 /// Convenience constructor for a focusable button element.
 #[must_use]
+#[track_caller]
 pub fn button(label: impl Into<String>) -> El {
     El::button(label)
 }
 
 /// Convenience constructor for an image element backed by an uploaded [`ImageId`].
 #[must_use]
+#[track_caller]
 pub fn image(id: ImageId) -> El {
     El::new().image(id)
 }

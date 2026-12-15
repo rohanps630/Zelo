@@ -49,27 +49,35 @@ impl Drop for El {
 impl El {
     /// Empty element with default styling.
     #[must_use]
+    #[track_caller]
     pub fn new() -> Self {
         Self {
-            node: Node::default(),
+            node: Node {
+                #[cfg(debug_assertions)]
+                source_location: Some(std::panic::Location::caller()),
+                ..Node::default()
+            },
             children: Vec::new(),
         }
     }
 
     /// Column flex container (the default Zelo layout direction).
     #[must_use]
+    #[track_caller]
     pub fn col() -> Self {
         Self::new()
     }
 
     /// Row flex container.
     #[must_use]
+    #[track_caller]
     pub fn row() -> Self {
         Self::new().direction(FlexDirection::Row)
     }
 
     /// CSS Grid container with the given column tracks and `gap` spacing.
     #[must_use]
+    #[track_caller]
     pub fn grid(columns: impl Into<Vec<GridTrack>>) -> Self {
         let mut el = Self::new();
         el.node.layout.display = Display::Grid;
@@ -79,6 +87,7 @@ impl El {
 
     /// Text leaf with wrapping and intrinsic measurement enabled.
     #[must_use]
+    #[track_caller]
     pub fn text(content: impl Into<String>) -> Self {
         let s = content.into();
         let mut el = Self::new();
@@ -94,6 +103,7 @@ impl El {
     /// The label never wraps: a button that runs out of width clips its
     /// label instead of spilling a second line outside its fixed height.
     #[must_use]
+    #[track_caller]
     pub fn button(label: impl Into<String>) -> Self {
         let s = label.into();
         let mut el = Self::new();
