@@ -135,6 +135,9 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) virtual_elapsed: std::time::Duration,
     pub(super) needs_rebuild: bool,
     pub(super) needs_redraw: bool,
+    /// Debug hover inspector on/off (Task 10); absent in release builds.
+    #[cfg(debug_assertions)]
+    pub(super) debug_hover: bool,
     pub(super) surface_valid: bool,
     last_surface_size: (u32, u32),
     pub(super) applied_title: Option<String>,
@@ -230,6 +233,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             virtual_elapsed: std::time::Duration::ZERO,
             needs_rebuild: true,
             needs_redraw: true,
+            #[cfg(debug_assertions)]
+            debug_hover: std::env::var("ZELO_DEBUG_HOVER").is_ok_and(|v| v == "1"),
             surface_valid: false,
             last_surface_size: (0, 0),
             applied_title: None,
@@ -327,6 +332,26 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     #[must_use]
     pub fn wakeup_sender(&self) -> WakeupSender {
         self.wakeups.sender()
+    }
+
+    /// Turns the debug hover inspector on or off (debug builds only,
+    /// Task 10): while on, the hovered node's bounds get a 1px magenta
+    /// outline plus a `role · key-hash · w×h` label after the app paint.
+    /// Also enabled at startup by `ZELO_DEBUG_HOVER=1`.
+    #[cfg(debug_assertions)]
+    pub fn set_debug_hover(&mut self, on: bool) {
+        self.debug_hover = on;
+        self.needs_redraw = true;
+        if let Some(root) = self.root {
+            let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::PAINT);
+        }
+    }
+
+    /// Whether the debug hover inspector is on (debug builds only).
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn debug_hover(&self) -> bool {
+        self.debug_hover
     }
 
     /// Drains any queued worker messages and dispatches them to [`App::on_message`].

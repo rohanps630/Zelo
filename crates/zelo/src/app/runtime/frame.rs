@@ -1,6 +1,6 @@
 //! The frame transaction: one full three-phase frame (input, layout, paint).
 
-use zelo_core::FramePhase;
+use zelo_core::{FramePhase, Point};
 use zelo_cpu::{EngineMeasure, RenderBackend};
 use zelo_paint::{DirtyRegions, emit_arena_with_caret};
 
@@ -151,6 +151,31 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                     pressed,
                     self.caret_visible,
                 );
+                // Debug hover inspector (Task 10): magenta 1px outline +
+                // role/key/size label on the hovered node, after app paint.
+                #[cfg(debug_assertions)]
+                if self.debug_hover
+                    && let Some(hovered_id) = hovered
+                    && let Some(node) = self.arena.get(hovered_id)
+                {
+                    let key_hash = node.key.map_or_else(|| hovered_id.raw(), |key| key.raw());
+                    let label = format!(
+                        "{:?} · {key_hash:x} · {}×{}",
+                        node.role,
+                        node.bounds.width.round(),
+                        node.bounds.height.round()
+                    );
+                    let magenta = zelo_core::Color::rgb(255, 0, 255);
+                    list.push_rounded_rect(
+                        node.bounds,
+                        0.0,
+                        zelo_core::Color::TRANSPARENT,
+                        1.0,
+                        magenta,
+                    );
+                    let origin = Point::new(node.bounds.x, (node.bounds.y - 16.0).max(0.0));
+                    list.push_text_run(zelo_paint::TextRunSpec::new(origin, &label, 11.0, magenta));
+                }
                 self.last_dirty.coalesce();
                 // Pixels painted by subtrees removed this frame (outside
                 // their parents' bounds) repaint too, or they ghost.
