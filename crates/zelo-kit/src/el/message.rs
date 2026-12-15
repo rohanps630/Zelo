@@ -36,11 +36,7 @@ impl El {
     /// assert!(el.node().focusable);
     ///
     /// // Activation hands `App::on_message` a fresh clone of this value.
-    /// let delivered = el
-    ///     .node()
-    ///     .message
-    ///     .as_ref()
-    ///     .map(zelo_core::ElMessage::instantiate);
+    /// let delivered = el.node().message().map(zelo_core::ElMessage::instantiate);
     /// assert_eq!(
     ///     delivered.and_then(|message| message.downcast_ref::<Msg>().cloned()),
     ///     Some(Msg::Delete(37))
