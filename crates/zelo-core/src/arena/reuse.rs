@@ -3,6 +3,18 @@
 use super::*;
 
 impl Node {
+    /// Construction site of the element that planned this node (`file:line:col`),
+    /// in debug builds (D10); always `None` in release builds, which carry no
+    /// location field. Diagnostics and `zelo inspect` read it from here.
+    #[must_use]
+    pub fn source(&self) -> Option<&'static std::panic::Location<'static>> {
+        #[cfg(debug_assertions)]
+        let location = self.source_location;
+        #[cfg(not(debug_assertions))]
+        let location = None;
+        location
+    }
+
     /// Folds a rebuilt node into this live one, returning the dirt to schedule.
     ///
     /// `bounds`, `prev_bounds`, the key, and the children are preserved, so

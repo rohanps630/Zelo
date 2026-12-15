@@ -119,6 +119,12 @@ pub struct Node {
     /// rebuild, never part of change detection, and never serialized into
     /// semantic JSON.
     pub field_id: Option<crate::FieldId>,
+    /// Construction site (`file:line:col`) of the element that planned this
+    /// node (D10), debug builds only — release builds carry no field at all.
+    /// Replaced on every rebuild, never part of change detection, and never
+    /// serialized into semantic JSON; read it through [`Node::source`].
+    #[cfg(debug_assertions)]
+    pub source_location: Option<&'static std::panic::Location<'static>>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -196,6 +202,8 @@ impl Default for Node {
             action: None,
             message: None,
             field_id: None,
+            #[cfg(debug_assertions)]
+            source_location: None,
             label: None,
             text: None,
             font_size: 14.0,
