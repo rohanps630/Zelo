@@ -42,6 +42,7 @@ pub(super) fn toggle_knob_el(theme: &Theme, on: bool, enabled: bool) -> El {
 /// Pill toggle used as an on/off switch chip: label plus a knob whose
 /// position and glyph (check/minus) state on/off beyond the fill (B6).
 #[must_use]
+#[track_caller]
 pub fn toggle(theme: &Theme, label: &str, on: bool, state: InteractionState) -> El {
     let (bg, fg) = if !state.is_enabled() {
         (theme.surface, theme.text_muted)

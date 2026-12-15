@@ -17,6 +17,7 @@ use crate::{El, Theme};
 /// [`super::controls::button_auto`]), so transitions never rebuild the view. Matches
 /// [`super::toggle::toggle`]'s palette exactly, knob included (B6).
 #[must_use]
+#[track_caller]
 pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
     let (bg, fg, border) = if !enabled {
         (
@@ -83,6 +84,7 @@ pub fn toggle_auto(theme: &Theme, label: &str, on: bool, enabled: bool) -> El {
 /// declarative hover/press/focus styles and inherits the row's target
 /// state at emission. Matches [`super::controls::checkbox`]'s palette exactly.
 #[must_use]
+#[track_caller]
 pub fn checkbox_auto(theme: &Theme, label: &str, checked: bool, enabled: bool) -> El {
     // B5 mirror of the styled form: disabled keeps a visible box —
     // strong 2px edge unchecked, muted filled box + surface check when
@@ -164,6 +166,7 @@ pub fn checkbox_auto(theme: &Theme, label: &str, checked: bool, enabled: bool) -
 /// State-free radio: the ring carries the declarative border styles and
 /// inherits the row's target state at emission. Matches [`super::controls::radio`].
 #[must_use]
+#[track_caller]
 pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> El {
     let ring = if !enabled {
         theme.border_strong
@@ -223,6 +226,7 @@ pub fn radio_auto(theme: &Theme, label: &str, selected: bool, enabled: bool) -> 
 /// `thumb` stays app state (typically a spring), so animating it still
 /// rebuilds — only pointer transitions are free. Matches [`super::controls::switch`].
 #[must_use]
+#[track_caller]
 pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bool) -> El {
     let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
     // B4/B5 mirror of the styled form: mid-grey off track, muted
@@ -291,6 +295,7 @@ pub fn switch_auto(theme: &Theme, label: &str, on: bool, thumb: f32, enabled: bo
 /// are declarative parts inheriting the lane's target state. The halo
 /// always exists (transparent until pressed). Matches [`super::controls::slider`].
 #[must_use]
+#[track_caller]
 pub fn slider_auto(theme: &Theme, label: &str, value: f32, width: f32, enabled: bool) -> El {
     let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);

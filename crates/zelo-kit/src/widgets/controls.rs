@@ -46,6 +46,7 @@ pub(super) fn knob(theme: &Theme, on: bool) -> Color {
 
 /// Button with a theme-aware variant plus hover, press, focus, and disabled states.
 #[must_use]
+#[track_caller]
 pub fn button_styled(
     theme: &Theme,
     label: impl Into<String>,
@@ -133,6 +134,7 @@ pub fn button_styled(
 /// state (see `Cx::state_of`). Matches `button_styled`'s palette exactly,
 /// including the disabled form when `enabled` is false.
 #[must_use]
+#[track_caller]
 pub fn button_auto(
     theme: &Theme,
     label: impl Into<String>,
@@ -203,6 +205,7 @@ pub fn button_auto(
 
 /// Checkbox with an 18px box, a crisp vector check mark, and a label.
 #[must_use]
+#[track_caller]
 pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionState) -> El {
     // B5: disabled keeps a visible box — a 2px `border_strong` edge on
     // the input well when unchecked, and a muted *filled* box (strong
@@ -293,6 +296,7 @@ pub fn checkbox(theme: &Theme, label: &str, checked: bool, state: InteractionSta
 
 /// Radio option with an 18px ring and a filled dot when selected.
 #[must_use]
+#[track_caller]
 pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState) -> El {
     // B5: the disabled ring keeps the strong 2px edge (never the faint
     // `border` hairline tone); focus is the outer ring, not a recolour.
@@ -356,6 +360,7 @@ pub fn radio(theme: &Theme, label: &str, selected: bool, state: InteractionState
 
 /// Switch: `thumb` is the 0..=1 spring position of the knob on a 42x24 pill.
 #[must_use]
+#[track_caller]
 pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: InteractionState) -> El {
     let position = crate::el::finite_or_zero(thumb).clamp(0.0, 1.0);
     // B4: off is a mid-grey track (`switch_off`, ≥3:1 on the surface and
@@ -432,6 +437,7 @@ pub fn switch(theme: &Theme, label: &str, on: bool, thumb: f32, state: Interacti
 /// draws the outer ring around the whole lane. `label` names
 /// the control for assistive technology and for the app's own `state_of(..)`.
 #[must_use]
+#[track_caller]
 pub fn slider(theme: &Theme, label: &str, value: f32, width: f32, state: InteractionState) -> El {
     let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let inner = (width - THUMB_SIZE).max(1.0);
