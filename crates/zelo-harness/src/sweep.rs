@@ -20,6 +20,11 @@ pub struct SweepResult {
     pub scale_factor: f32,
     pub nodes: usize,
     pub violations: Vec<InvariantViolation>,
+    /// Located diagnostics for the same findings (stable codes, fixes,
+    /// construction sites); skipped in serialization — render them with
+    /// [`report_json`](crate::report_json).
+    #[serde(skip)]
+    pub located: Vec<crate::Located>,
     /// First pipeline error recorded during the settle frames, if any.
     pub frame_error: Option<String>,
     /// AccessKit summary when the target exposes an access tree.
@@ -95,7 +100,11 @@ pub fn sweep_items<T: HarnessTarget, S>(
         // The sweep resized the agent to the spec above, so the spec rect
         // is the sweep viewport.
         let viewport = zebra_rect(spec.size);
-        let violations = crate::check_invariants(agent.arena(), viewport);
+        let located = crate::check_invariants_located(agent.arena(), viewport);
+        let violations: Vec<InvariantViolation> = located
+            .iter()
+            .map(|entry| entry.violation.clone())
+            .collect();
         violations_total += violations.len();
         let frame_error = agent.target().last_error().map(str::to_owned);
         let access = agent.target().access_summary();
@@ -105,6 +114,7 @@ pub fn sweep_items<T: HarnessTarget, S>(
             scale_factor: spec.scale_factor,
             nodes: agent.arena().len(),
             violations,
+            located,
             frame_error,
             access,
         });

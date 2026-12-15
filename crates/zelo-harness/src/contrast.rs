@@ -39,7 +39,7 @@ pub(crate) fn check_state_contrast(
     arena: &Arena,
     id: NodeId,
     node: &Node,
-    violations: &mut Vec<InvariantViolation>,
+    found: &mut Vec<(InvariantViolation, NodeId)>,
 ) {
     let Some(styles) = node.interaction_styles.as_deref() else {
         return;
@@ -68,11 +68,14 @@ pub(crate) fn check_state_contrast(
         };
         let ratio = fg.over(bg).contrast_ratio(bg);
         if ratio < min_required {
-            violations.push(InvariantViolation::LowContrast {
-                label: node.label.clone(),
-                ratio,
-                min_required,
-            });
+            found.push((
+                InvariantViolation::LowContrast {
+                    label: node.label.clone(),
+                    ratio,
+                    min_required,
+                },
+                id,
+            ));
         }
     }
 }

@@ -3,13 +3,14 @@
 pub mod audit;
 pub mod contrast;
 pub mod driver;
+pub mod located;
 pub mod sweep;
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use zelo_core::{Arena, Color, FontWeight, Live, NodeId, Rect, SemanticRole, Size};
+use zelo_core::{Arena, Color, Live, NodeId, Rect, SemanticRole, Size};
 use zelo_cpu::CpuRenderer;
 use zelo_paint::{DirtyRegions, PaintArena, PaintList, Renderer, emit_arena};
 
@@ -108,192 +109,19 @@ pub struct SemanticNode {
 pub use audit::{SnapshotReport, ViewportSpec};
 pub(crate) use driver::effective_background;
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
+pub use located::{DEFAULT_REPORT_CAP, Located, check_invariants_located, kind_name, report_json};
 pub use sweep::{SweepReport, SweepResult, sweep, sweep_items};
 
 /// Runs automatic geometry and contrast invariant checks directly against the post-layout [`Arena`].
+///
+/// Projects [`check_invariants_located`] down to the bare violations, so
+/// ordering and results are identical.
 #[must_use]
 pub fn check_invariants(arena: &Arena, viewport: Rect) -> Vec<InvariantViolation> {
-    let mut violations = Vec::new();
-    let mut interactive = Vec::new();
-
-    for (id, node) in arena.iter() {
-        if !node.visible {
-            continue;
-        }
-        if node.bounds.is_empty() && (node.focusable || node.label.is_some()) {
-            violations.push(InvariantViolation::ZeroSizedVisible {
-                label: node.label.clone(),
-                role: node.role,
-            });
-        }
-        // Text wider/taller than its own box — unless an ancestor clips
-        // it on purpose (code wells, search triggers with overflow
-        // hidden), in visible-overflow contexts it paints outside.
-        if node.text.is_some()
-            && !node.bounds.is_empty()
-            && !driver::clipped_by_ancestor(arena, node.parent)
-        {
-            let overflow_w = (node.text_size.width - node.bounds.width).max(0.0);
-            let overflow_h = (node.text_size.height - node.bounds.height).max(0.0);
-            if overflow_w > 2.0 || overflow_h > 2.0 {
-                violations.push(InvariantViolation::TextOverflow {
-                    label: node.label.clone(),
-                    overflow_w,
-                    overflow_h,
-                });
-            }
-        }
-        if node.focused && !viewport.intersects(node.bounds) {
-            violations.push(InvariantViolation::OffscreenFocus {
-                label: node.label.clone(),
-                bounds: node.bounds,
-            });
-        }
-        // Contrast against the *effective* background: the node's own fill
-        // composited over its ancestors' (the usual pattern — muted text in
-        // a bare child of a card — used to escape this check entirely).
-        // Large text (WCAG: >= 18px, or >= 14px bold) requires only 3:1.
-        if let Some(fg) = node.fg_color
-            && let Some(bg) = driver::effective_background(arena, Some(id))
-        {
-            let large = node.font_size >= 18.0
-                || (node.font_size >= 14.0 && node.font_weight == FontWeight::Bold);
-            let min_required = if large { 3.0 } else { 4.5 };
-            let ratio = fg.over(bg).contrast_ratio(bg);
-            if ratio < min_required {
-                violations.push(InvariantViolation::LowContrast {
-                    label: node.label.clone(),
-                    ratio,
-                    min_required,
-                });
-            }
-        }
-        contrast::check_state_contrast(arena, id, node, &mut violations);
-        if let Some(parent_id) = node.parent
-            && let Some(parent) = arena.get(parent_id)
-            && !parent.bounds.is_empty()
-            && !node.bounds.is_empty()
-            && parent.layout.overflow == zelo_core::Overflow::Visible
-        {
-            let overflow_right = (node.bounds.right() - parent.bounds.right()).max(0.0);
-            let overflow_bottom = (node.bounds.bottom() - parent.bounds.bottom()).max(0.0);
-            let overflow_left = (parent.bounds.x - node.bounds.x).max(0.0);
-            let overflow_top = (parent.bounds.y - node.bounds.y).max(0.0);
-            let overflow = overflow_right
-                .max(overflow_bottom)
-                .max(overflow_left)
-                .max(overflow_top);
-            if overflow > 0.5 {
-                violations.push(InvariantViolation::ClippedByParent {
-                    child_label: node.label.clone(),
-                    parent_label: parent.label.clone(),
-                    overflow_px: overflow,
-                });
-            }
-        }
-        if node.focusable && !node.bounds.is_empty() {
-            interactive.push((id, node.label.clone(), node.bounds));
-        }
-    }
-
-    // Overlap rule (T31a): flag focusable pairs overlapping by more
-    // than half the smaller bounds, excluding ancestor/descendant
-    // pairs, overlay scopes, and non-paint-order-sibling pairs
-    // (scroll/shrink neighbours share a few edge pixels legitimately).
-    for i in 0..interactive.len() {
-        for j in (i + 1)..interactive.len() {
-            let (a_id, a_label, a_bounds) = &interactive[i];
-            let (b_id, b_label, b_bounds) = &interactive[j];
-            if is_ancestor(arena, *a_id, *b_id) || is_ancestor(arena, *b_id, *a_id) {
-                continue;
-            }
-            if !paint_order_siblings(arena, *a_id, *b_id) {
-                continue;
-            }
-            if inside_overlay_scope(arena, *a_id) || inside_overlay_scope(arena, *b_id) {
-                continue;
-            }
-            let intersection = a_bounds.intersect(*b_bounds);
-            if intersection.is_empty() {
-                continue;
-            }
-            let area = |b: &Rect| (b.width * b.height).max(0.0);
-            let smaller = area(a_bounds).min(area(b_bounds));
-            if smaller > 0.0 && intersection.width * intersection.height > smaller * 0.5 {
-                violations.push(InvariantViolation::OverlappingInteractiveTargets {
-                    first_label: a_label.clone(),
-                    second_label: b_label.clone(),
-                });
-            }
-        }
-    }
-
-    violations
-}
-
-/// True when `ancestor` is a strict ancestor of `node`.
-fn is_ancestor(arena: &Arena, ancestor: NodeId, node: NodeId) -> bool {
-    let mut current = arena.get(node).and_then(|n| n.parent);
-    let mut steps = 0usize;
-    while let Some(id) = current {
-        if id == ancestor {
-            return true;
-        }
-        steps += 1;
-        if steps > arena.len() + 1 {
-            return false;
-        }
-        current = arena.get(id).and_then(|n| n.parent);
-    }
-    false
-}
-
-/// True when `node` is or sits inside a Dialog/Menu/Popover scope.
-fn inside_overlay_scope(arena: &Arena, node: NodeId) -> bool {
-    let mut current = Some(node);
-    let mut steps = 0usize;
-    while let Some(id) = current {
-        steps += 1;
-        if steps > arena.len() + 1 {
-            return false;
-        }
-        let Some(current_node) = arena.get(id) else {
-            return false;
-        };
-        if matches!(
-            current_node.role,
-            SemanticRole::Dialog | SemanticRole::Menu | SemanticRole::Popover
-        ) {
-            return true;
-        }
-        current = current_node.parent;
-    }
-    false
-}
-
-/// True when `a` and `b` are paint-order siblings (shared ancestor within two levels).
-fn paint_order_siblings(arena: &Arena, a: NodeId, b: NodeId) -> bool {
-    fn chain(arena: &Arena, mut node: NodeId) -> Vec<NodeId> {
-        let mut out = vec![node];
-        let mut steps = 0usize;
-        while let Some(parent) = arena.get(node).and_then(|n| n.parent) {
-            out.push(parent);
-            node = parent;
-            steps += 1;
-            if steps > arena.len() + 1 {
-                break;
-            }
-        }
-        out
-    }
-    let a_chain = chain(arena, a);
-    let b_chain = chain(arena, b);
-    for (depth_a, ancestor) in a_chain.iter().enumerate() {
-        if let Some(depth_b) = b_chain.iter().position(|id| id == ancestor) {
-            return depth_a <= 2 && depth_b <= 2;
-        }
-    }
-    false
+    located::check_invariants_located(arena, viewport)
+        .into_iter()
+        .map(|located| located.violation)
+        .collect()
 }
 
 /// Advertised AccessKit action names, mirroring `zelo-paint`'s rule table.
