@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use zelo_core::{Arena, NodeId, NodeKey, PhaseError};
+use zelo_core::{Arena, NodeId, NodeKey, PhaseError, SemanticRole};
 use zelo_kit::PlannedNode;
 
 /// What one rebuild did to the live tree, for perf assertions and `zelo bench`.
@@ -26,6 +26,12 @@ pub struct ReconcileStats {
     pub duplicate_keys: usize,
     /// First duplicated key seen, for the runtime's `last_error` report.
     pub first_duplicate_key: Option<NodeKey>,
+    /// First parent whose unkeyed child count changed while a focused or
+    /// live (motion/interaction) node sat among those siblings, so
+    /// positional identity shifted under it (debug builds only, Task 7).
+    pub positional_shift_parent: Option<NodeKey>,
+    /// Role of that parent, for the runtime's warning message.
+    pub positional_shift_role: Option<SemanticRole>,
 }
 
 /// Folds `plan` into the live tree rooted at `root`, reusing nodes by key.
@@ -35,9 +41,31 @@ pub struct ReconcileStats {
 pub fn reconcile(
     arena: &mut Arena,
     root: NodeId,
+    plan: PlannedNode,
+) -> Result<ReconcileStats, PhaseError> {
+    reconcile_sensitive(arena, root, plan, &[])
+}
+
+/// [`reconcile`] plus the runtime's live-node set (in-flight motion and
+/// hover/press targets) for the debug positional-identity warning: when an
+/// unkeyed parent's child count changes while one of those nodes — or the
+/// focused node — sits among its unkeyed siblings, the first such parent is
+/// recorded in [`ReconcileStats::positional_shift_parent`]. Debug builds
+/// only; release builds record `None` and pay nothing for the check.
+pub fn reconcile_sensitive(
+    arena: &mut Arena,
+    root: NodeId,
     mut plan: PlannedNode,
+    sensitive: &[NodeId],
 ) -> Result<ReconcileStats, PhaseError> {
     let mut stats = ReconcileStats::default();
+    // The node holding focus when the rebuild starts: if it sits among
+    // unkeyed siblings whose count changes below, its identity shifts.
+    let focused = if cfg!(debug_assertions) {
+        arena.focused()
+    } else {
+        None
+    };
     // `take`/`replace`: `PlannedNode` implements `Drop`.
     let flags = match arena.get_mut(root)? {
         Some(node) => node.reuse(std::mem::take(&mut plan.node)),
@@ -55,6 +83,8 @@ pub fn reconcile(
         root_key,
         std::mem::take(&mut plan.children),
         &mut stats,
+        focused,
+        sensitive,
     )?;
     Ok(stats)
 }
@@ -65,6 +95,8 @@ fn reconcile_children(
     parent_key: NodeKey,
     planned: Vec<PlannedNode>,
     stats: &mut ReconcileStats,
+    focused: Option<NodeId>,
+    sensitive: &[NodeId],
 ) -> Result<(), PhaseError> {
     // Iterative frame machine (explicit stack): deep trees must not
     // overflow the call stack (T10c). Processing order, matching, and
@@ -82,10 +114,24 @@ fn reconcile_children(
         seen_keys: std::collections::HashSet<NodeKey>,
         order: Vec<NodeId>,
         pending: Option<NodeId>,
+        /// Planned children whose key is the positional fallback (debug
+        /// positional-identity warning; 0 in release builds).
+        planned_unkeyed: usize,
     }
     impl Frame {
         fn new(parent: NodeId, parent_key: NodeKey, planned: Vec<PlannedNode>) -> Self {
             let capacity = planned.len();
+            // A planned child is unkeyed exactly when `into_plan` gave it the
+            // positional fallback key for its slot under this parent.
+            let planned_unkeyed = if cfg!(debug_assertions) {
+                planned
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, child)| child.key == NodeKey::child(Some(parent_key), *index))
+                    .count()
+            } else {
+                0
+            };
             Self {
                 parent,
                 parent_key,
@@ -99,6 +145,7 @@ fn reconcile_children(
                 seen_keys: std::collections::HashSet::with_capacity(capacity),
                 order: Vec::with_capacity(capacity),
                 pending: None,
+                planned_unkeyed,
             }
         }
     }
@@ -112,6 +159,12 @@ fn reconcile_children(
         if !stack[top].entered {
             stack[top].entered = true;
             let frame_parent = stack[top].parent;
+            let frame_parent_key = stack[top].parent_key;
+            // Debug positional-identity warning: live unkeyed siblings are
+            // the children whose key is still the positional fallback for
+            // their slot (counted in the scan below).
+            let mut live_unkeyed = 0_usize;
+            let mut sensitive_among = false;
             let existing_len = arena
                 .get(frame_parent)
                 .map_or(0, |node| node.children.len());
@@ -129,7 +182,17 @@ fn reconcile_children(
                 }
                 for ci in 0..node.children.len() {
                     let child_id = node.children[ci];
-                    match arena.get(child_id).and_then(|n| n.key) {
+                    let child_key = arena.get(child_id).and_then(|n| n.key);
+                    if cfg!(debug_assertions)
+                        && let Some(key) = child_key
+                        && key == NodeKey::child(Some(frame_parent_key), ci)
+                    {
+                        live_unkeyed += 1;
+                        if focused == Some(child_id) || sensitive.contains(&child_id) {
+                            sensitive_among = true;
+                        }
+                    }
+                    match child_key {
                         Some(key) if use_map => {
                             if let Some(duplicate) = stack[top].map_live.insert(key, child_id) {
                                 stack[top].stale.push(duplicate);
@@ -149,6 +212,17 @@ fn reconcile_children(
                         None => stack[top].stale.push(child_id),
                     }
                 }
+            }
+            // Same parent, different unkeyed population, and a live node
+            // among the old unkeyed siblings: identity shifted by slot.
+            // Record the first such parent only; the runtime reports it.
+            if cfg!(debug_assertions)
+                && stats.positional_shift_parent.is_none()
+                && live_unkeyed != stack[top].planned_unkeyed
+                && sensitive_among
+            {
+                stats.positional_shift_parent = Some(frame_parent_key);
+                stats.positional_shift_role = arena.get(frame_parent).map(|node| node.role);
             }
         }
 

@@ -48,6 +48,10 @@ pub enum ErrorCode {
     /// A control declared both `.action(..)` and `.on_press(..)`; the typed
     /// message is delivered and the action is ignored.
     ActionMessageConflict,
+    /// An unkeyed dynamic list changed size around the focused (or
+    /// motion/interaction-live) node, so positional identity shifted
+    /// focus or state to the wrong row. Debug builds only.
+    PositionalIdentityShift,
 }
 
 impl ErrorCode {
@@ -70,6 +74,7 @@ impl ErrorCode {
             Self::WindowCreateFailed => "ZELO-013",
             Self::RuntimeNotice => "ZELO-014",
             Self::ActionMessageConflict => "ZELO-015",
+            Self::PositionalIdentityShift => "ZELO-016",
         }
     }
 
@@ -143,6 +148,12 @@ impl ErrorCode {
                  element message is delivered and the typed action is ignored \
                  — keep exactly one of the two on a control"
             }
+            Self::PositionalIdentityShift => {
+                "an unkeyed dynamic list changed size around the focused or \
+                 live control, so identity shifted by slot: focus/state now \
+                 belongs to a different row — give dynamic rows a stable \
+                 .key(..) (debug builds only)"
+            }
         }
     }
 
@@ -211,6 +222,8 @@ impl ErrorCode {
             Some(Self::RenderFailed)
         } else if message.contains("action and on_press") {
             Some(Self::ActionMessageConflict)
+        } else if message.contains("positional identity shift") {
+            Some(Self::PositionalIdentityShift)
         } else if message.contains("surface clamped") {
             Some(Self::MissingFeature)
         } else {

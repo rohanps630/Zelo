@@ -6,7 +6,7 @@
 //! read, and `App::on_diagnostic` receives after the frame. `last_error()` and
 //! `last_error_code()` keep their old meaning: the most recent eligible entry.
 
-use zelo_core::Diagnostic;
+use zelo_core::{Diagnostic, NodeId};
 
 use super::Runtime;
 use crate::app::{App, ErrorCode};
@@ -55,6 +55,48 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub(crate) fn report_diagnostic(&mut self, diagnostic: Diagnostic) {
         self.last_error = Some(diagnostic.message.clone());
         self.push_diagnostic(diagnostic);
+    }
+
+    /// Nodes the debug positional-identity warning treats as live:
+    /// in-flight motion tracks plus the hovered/pressed controls (focus
+    /// itself is read from the arena by reconcile). Empty in release
+    /// builds, which pay nothing for the check.
+    pub(super) fn sensitive_nodes(&self) -> Vec<NodeId> {
+        if !cfg!(debug_assertions) {
+            return Vec::new();
+        }
+        let mut nodes = self.motion.active_nodes();
+        for target in [self.interaction.hovered(), self.interaction.pressed()] {
+            if let Some(target) = target
+                && !nodes.contains(&target.node)
+            {
+                nodes.push(target.node);
+            }
+        }
+        nodes
+    }
+
+    /// Reports the last reconcile's positional-identity shift once, when
+    /// it recorded one (`ZELO-016`, debug builds only): an unkeyed
+    /// parent's child count changed around a focused or live node, so
+    /// identity moved by slot.
+    pub(super) fn note_positional_shift(&mut self) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let Some(parent_key) = self.last_stats.positional_shift_parent else {
+            return;
+        };
+        let role = self.last_stats.positional_shift_role;
+        self.note_once(
+            "positional identity shift",
+            format!(
+                "positional identity shift under parent {parent_key:?} ({role:?}): \
+                 the unkeyed child count changed while a focused or live \
+                 control sits among those siblings, so identity moved by \
+                 slot — give dynamic rows a stable .key(..)"
+            ),
+        );
     }
 
     /// Clears the list for a new frame (the same reset `last_error` gets), so a

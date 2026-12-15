@@ -17,7 +17,7 @@ use zelo_paint::{DirtyRegions, PaintArena};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::Interaction;
-use super::reconcile::{ReconcileStats, reconcile};
+use super::reconcile::{ReconcileStats, reconcile_sensitive};
 use super::timers::TimerQueue;
 use super::wakeup::WakeupQueue;
 use super::{App, WakeupSender};
@@ -473,7 +473,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
         match self.root {
             Some(root) => {
-                let reconciled = reconcile(&mut self.arena, root, plan);
+                let sensitive = self.sensitive_nodes();
+                let reconciled = reconcile_sensitive(&mut self.arena, root, plan, &sensitive);
                 if let Some(stats) = self.note("reconcile", reconciled) {
                     self.last_stats = stats;
                 }
@@ -503,6 +504,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 ),
             );
         }
+        self.note_positional_shift();
 
         if let Some(key) = focused_key {
             let focused = focus_restore::restore_focus(&mut self.arena, key);

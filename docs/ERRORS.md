@@ -30,6 +30,7 @@ the next number.
 | ZELO-013 | `WindowCreateFailed` | `PlatformError::WindowCreateFailed` | Native window creation failed (display server/session). See `docs/PLATFORMS.md`. |
 | ZELO-014 | `RuntimeNotice` | any runtime note with no more specific code (timer/wakeup queue pressure, a swallowed pipeline detail) | A runtime condition dropped or deferred work. Read the message: it names the queue or pipeline. Other entries from the same frame stay in `Runtime::diagnostics()`. |
 | ZELO-015 | `ActionMessageConflict` | runtime activation when a node carries both `.action(..)` and `.on_press(..)` | One control declared two reducers. The element message (`App::on_message`) is delivered, the typed action (`App::on_action`) is ignored. Keep exactly one. |
+| ZELO-016 | `PositionalIdentityShift` | debug-build reconcile warning (`positional identity shift …`), reported once per frame via `note_once` | An unkeyed parent's child count changed while the focused (or motion/interaction-live) node sat among its unkeyed siblings, so identity shifted by slot. Give dynamic rows a stable `.key(..)`. Keyed lists and unchanged counts never report; release builds pay nothing. |
 
 ## API
 

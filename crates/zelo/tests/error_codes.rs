@@ -28,6 +28,7 @@ fn code_table_is_stable_and_unique() {
         (ErrorCode::WindowCreateFailed, "ZELO-013"),
         (ErrorCode::RuntimeNotice, "ZELO-014"),
         (ErrorCode::ActionMessageConflict, "ZELO-015"),
+        (ErrorCode::PositionalIdentityShift, "ZELO-016"),
     ];
     let mut codes: Vec<&str> = table.iter().map(|(_, code)| *code).collect();
     for (variant, code) in table {
