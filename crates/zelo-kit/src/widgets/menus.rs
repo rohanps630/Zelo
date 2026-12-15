@@ -29,6 +29,7 @@ const MENU_CHECK_SIZE: f32 = 12.0;
 /// The pill never takes input, so hovering the trigger keeps working while the
 /// hint floats above the surrounding layout.
 #[must_use]
+#[track_caller]
 pub fn tooltip(theme: &Theme, hint: &str, anchor: Rect) -> El {
     tooltip_panel(
         theme,
@@ -43,6 +44,7 @@ pub fn tooltip(theme: &Theme, hint: &str, anchor: Rect) -> El {
 /// code cannot measure — is caller-supplied; it steers placement only
 /// and the pill still sizes to the hint text.
 #[must_use]
+#[track_caller]
 pub fn tooltip_in_viewport(
     theme: &Theme,
     hint: &str,
@@ -176,6 +178,7 @@ pub fn menu_size(theme: &Theme, items: &[MenuItem<'_>]) -> Size {
 /// The panel is an out-of-flow layer the app positions with [`El::at`], so
 /// opening a menu never moves the layout underneath it.
 #[must_use]
+#[track_caller]
 pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> InteractionState) -> El {
     let rows: Vec<El> = items
         .iter()
@@ -205,6 +208,7 @@ pub fn menu(theme: &Theme, items: &[MenuItem<'_>], state: impl Fn(&str) -> Inter
 /// State-free floating command menu: rows paint hover/press/focus
 /// declaratively. Matches [`menu`]'s palette exactly.
 #[must_use]
+#[track_caller]
 pub fn menu_auto(theme: &Theme, items: &[MenuItem<'_>]) -> El {
     let rows: Vec<El> = items
         .iter()

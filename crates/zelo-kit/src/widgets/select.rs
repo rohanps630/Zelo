@@ -13,6 +13,7 @@ const CHEVRON_SIZE: f32 = 12.0;
 
 /// Select field showing the current value (or a muted placeholder).
 #[must_use]
+#[track_caller]
 pub fn select(
     theme: &Theme,
     placeholder: &str,
@@ -90,6 +91,7 @@ pub fn select(
 /// matches its trigger, clamped inside the window). `state` resolves
 /// the hover/press/focus state of each option row.
 #[must_use]
+#[track_caller]
 pub fn select_menu(
     theme: &Theme,
     options: &[&str],
@@ -172,6 +174,7 @@ pub fn select_menu(
 /// declaratively and the chevron (a part) inherits the row's hover.
 /// Matches [`select`]'s palette exactly.
 #[must_use]
+#[track_caller]
 pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, enabled: bool) -> El {
     let label = selected.unwrap_or(placeholder);
     let text_color = if selected.is_some() && enabled {
@@ -227,6 +230,7 @@ pub fn select_auto(theme: &Theme, placeholder: &str, selected: Option<&str>, ena
 /// State-free dropdown panel for a [`select_auto`] field: option rows
 /// paint hover/press/focus declaratively. Matches [`select_menu`].
 #[must_use]
+#[track_caller]
 pub fn select_menu_auto(theme: &Theme, options: &[&str], selected: Option<&str>, width: f32) -> El {
     let items: Vec<El> = options
         .iter()

@@ -103,6 +103,7 @@ pub fn field_column_width(theme: &Theme, available: f32) -> f32 {
 /// stack of fields shares one left and right edge. Build `width` with
 /// [`field_column_width`] for the shared-column policy.
 #[must_use]
+#[track_caller]
 pub fn field_with_width(
     theme: &Theme,
     label: &str,
@@ -118,6 +119,7 @@ pub fn field_with_width(
 /// A labelled control: the label line above `control`, with the field label
 /// applied as the control's accessible name.
 #[must_use]
+#[track_caller]
 pub fn field(theme: &Theme, label: &str, control: El) -> El {
     field_with(theme, label, false, control, None, None)
 }
@@ -129,6 +131,7 @@ pub fn field(theme: &Theme, label: &str, control: El) -> El {
 /// control's own accessible label is set to `label`, so assistive technology
 /// names the control by the same words the sighted user reads.
 #[must_use]
+#[track_caller]
 pub fn field_with(
     theme: &Theme,
     label: &str,
