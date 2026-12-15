@@ -7,6 +7,32 @@
 //! `Menu`, each rendering hover, press, focus, and disabled states from an
 //! `InteractionState`.
 
+use crate::InteractionState;
+
+/// How a widget core paints interaction (ADR 0011 internal unification):
+/// declarative (`Auto`, runtime-resolved hover/press/focus styles) or
+/// baked from an exact `InteractionState` snapshot (catalog specimens).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum PaintMode {
+    Auto(bool),
+    Baked(InteractionState),
+}
+
+impl PaintMode {
+    pub(super) fn enabled(self) -> bool {
+        match self {
+            Self::Auto(enabled) => enabled,
+            Self::Baked(state) => state.is_enabled(),
+        }
+    }
+    pub(super) fn baked(self) -> Option<InteractionState> {
+        match self {
+            Self::Auto(_) => None,
+            Self::Baked(state) => Some(state),
+        }
+    }
+}
+
 pub mod advanced;
 pub mod color;
 pub mod containers;

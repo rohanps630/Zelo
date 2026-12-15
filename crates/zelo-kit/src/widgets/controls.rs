@@ -53,79 +53,7 @@ pub fn button_styled(
     variant: ButtonVariant,
     state: InteractionState,
 ) -> El {
-    let (rest, hover, active, rest_fg) = match variant {
-        ButtonVariant::Primary => (
-            theme.accent,
-            theme.accent_hover,
-            theme.accent_active,
-            theme.accent_text,
-        ),
-        ButtonVariant::Secondary => (
-            theme.surface,
-            theme.surface_hover,
-            theme.surface_active,
-            theme.text,
-        ),
-        ButtonVariant::Ghost => (
-            Color::TRANSPARENT,
-            theme.surface_hover,
-            theme.surface_active,
-            theme.text_secondary,
-        ),
-    };
-    let live_fg = if matches!(variant, ButtonVariant::Ghost) {
-        theme.text
-    } else {
-        rest_fg
-    };
-    let (bg, fg) = if !state.is_enabled() {
-        (theme.surface, theme.text_muted)
-    } else if state.is_pressed() {
-        (active, live_fg)
-    } else if state.is_hovered() {
-        (hover, live_fg)
-    } else {
-        (rest, rest_fg)
-    };
-    // Phase 3 state system (docs/INTERACTION.md): hover and press are
-    // fill-only — no thick border, so neither can be mistaken for focus.
-    // Focus is the outer ring in `focus_ring` past a `focus_gap` of page,
-    // on every variant including primary (the gap separates the ring from
-    // the accent fill it would otherwise match). Ghost rests with a
-    // hairline `border_strong` border (B7) so tertiary actions still read
-    // as controls, distinct from secondary's filled surface.
-    let border = if !state.is_enabled() {
-        Some((theme.border_hairline, theme.border))
-    } else {
-        match variant {
-            ButtonVariant::Primary => None,
-            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border)),
-            ButtonVariant::Ghost => Some((theme.border_hairline, theme.border_strong)),
-        }
-    };
-
-    let mut el = crate::button(label)
-        .px(theme.space_lg, theme.space_sm)
-        .h(theme.control_h)
-        .bg(bg)
-        .fg(fg)
-        .font_size(theme.font_md)
-        .font_weight(FontWeight::Medium)
-        .radius(theme.radius_sm)
-        .focusable(state.is_enabled())
-        .pointer_events(state.is_enabled())
-        .disabled(!state.is_enabled());
-    if let Some((width, color)) = border {
-        el = el.border(width, color);
-    }
-    if state.is_focused() {
-        el = el
-            .focus_ring_width(theme.border_thick)
-            .focus_ring_gap(theme.focus_gap)
-            .focus_ring_color(theme.focus_ring)
-            .paint_focus_ring(true);
-    }
-    el
+    button_core(theme, label, variant, super::PaintMode::Baked(state))
 }
 
 /// State-free button: hover/press/focus paint through declarative interaction
@@ -140,6 +68,18 @@ pub fn button_auto(
     label: impl Into<String>,
     variant: ButtonVariant,
     enabled: bool,
+) -> El {
+    button_core(theme, label, variant, super::PaintMode::Auto(enabled))
+}
+
+/// Shared button body (ADR 0011): one palette, paint-mode decides whether
+/// hover/press/focus are baked from a snapshot or resolved declaratively.
+#[track_caller]
+pub(crate) fn button_core(
+    theme: &Theme,
+    label: impl Into<String>,
+    variant: ButtonVariant,
+    mode: super::PaintMode,
 ) -> El {
     let (rest, hover, active, rest_fg) = match variant {
         ButtonVariant::Primary => (
@@ -166,39 +106,67 @@ pub fn button_auto(
     } else {
         rest_fg
     };
-    // Phase 3: hover/press are fill-only (no thick borders — B2); focus
-    // is the outer ring on every variant, primary included (B1/B3).
-    let (bg, fg) = if enabled {
-        (rest, rest_fg)
-    } else {
-        (theme.surface, theme.text_muted)
+    // Phase 3 state system (docs/INTERACTION.md): hover and press are
+    // fill-only — no thick border, so neither can be mistaken for focus.
+    // Focus is the outer ring in `focus_ring` past a `focus_gap` of page,
+    // on every variant including primary (the gap separates the ring from
+    // the accent fill it would otherwise match). Ghost rests with a
+    // hairline `border_strong` border (B7) so tertiary actions still read
+    // as controls, distinct from secondary's filled surface.
+    let enabled = mode.enabled();
+    let (bg, fg) = match mode.baked() {
+        Some(state) if !state.is_enabled() => (theme.surface, theme.text_muted),
+        Some(state) if state.is_pressed() => (active, live_fg),
+        Some(state) if state.is_hovered() => (hover, live_fg),
+        Some(_) => (rest, rest_fg),
+        None if enabled => (rest, rest_fg),
+        None => (theme.surface, theme.text_muted),
     };
+    let border = match mode.baked() {
+        Some(state) if !state.is_enabled() => Some((theme.border_hairline, theme.border)),
+        Some(_) => match variant {
+            ButtonVariant::Primary => None,
+            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border)),
+            ButtonVariant::Ghost => Some((theme.border_hairline, theme.border_strong)),
+        },
+        None if matches!(variant, ButtonVariant::Primary) && enabled => None,
+        None if matches!(variant, ButtonVariant::Ghost) && enabled => {
+            Some((theme.border_hairline, theme.border_strong))
+        }
+        None => Some((theme.border_hairline, theme.border)),
+    };
+
     let mut el = crate::button(label)
         .px(theme.space_lg, theme.space_sm)
         .h(theme.control_h)
         .bg(bg)
         .fg(fg)
-        .hover_bg(hover)
-        .hover_fg(live_fg)
-        .active_bg(active)
-        .active_fg(live_fg)
-        .focus_ring_width(theme.border_thick)
-        .focus_ring_gap(theme.focus_gap)
-        .focus_ring_color(theme.focus_ring)
-        .focusable(enabled)
-        .pointer_events(enabled)
-        .disabled(!enabled)
         .font_size(theme.font_md)
         .font_weight(FontWeight::Medium)
-        .radius(theme.radius_sm);
-    match variant {
-        ButtonVariant::Primary if enabled => {}
-        ButtonVariant::Ghost if enabled => {
-            el = el.border(theme.border_hairline, theme.border_strong);
+        .radius(theme.radius_sm)
+        .focusable(enabled)
+        .pointer_events(enabled)
+        .disabled(!enabled);
+    if let Some(state) = mode.baked() {
+        if state.is_focused() {
+            el = el
+                .focus_ring_width(theme.border_thick)
+                .focus_ring_gap(theme.focus_gap)
+                .focus_ring_color(theme.focus_ring)
+                .paint_focus_ring(true);
         }
-        _ => {
-            el = el.border(theme.border_hairline, theme.border);
-        }
+    } else {
+        el = el
+            .hover_bg(hover)
+            .hover_fg(live_fg)
+            .active_bg(active)
+            .active_fg(live_fg)
+            .focus_ring_width(theme.border_thick)
+            .focus_ring_gap(theme.focus_gap)
+            .focus_ring_color(theme.focus_ring);
+    }
+    if let Some((width, color)) = border {
+        el = el.border(width, color);
     }
     el
 }
