@@ -25,6 +25,7 @@ const SCROLLBAR_MIN_THUMB: f32 = 20.0;
 
 /// Surface card with a hairline border, generous padding, and a semibold title.
 #[must_use]
+#[track_caller]
 pub fn card(theme: &Theme, title: &str, body: El) -> El {
     let mut content = crate::col().gap(theme.space_md);
     if !title.is_empty() {
@@ -52,6 +53,7 @@ pub fn card(theme: &Theme, title: &str, body: El) -> El {
 /// The selected tab is an elevated pill inside a recessed strip: a soft shadow in
 /// the light theme and a crisp border in the dark one.
 #[must_use]
+#[track_caller]
 pub fn tabs(
     theme: &Theme,
     labels: &[&str],
@@ -132,6 +134,7 @@ pub fn tabs(
 /// `theme.scroll_pad` on every side, reserving the 4px outer focus-ring
 /// reach), so rows never sit flush against the border or the scrollbar.
 #[must_use]
+#[track_caller]
 pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
     crate::col()
         .h(height)
@@ -151,6 +154,7 @@ pub fn scroll_view(theme: &Theme, height: f32, content: El) -> El {
 /// frame height and the caller's [`ScrollState`] viewport stay in sync
 /// while the first row insets by `theme.scroll_pad` at rest.
 #[must_use]
+#[track_caller]
 pub fn scroll_view_stateful(theme: &Theme, height: f32, state: &ScrollState, content: El) -> El {
     scroll_view_stateful_padded(theme, height, state, content, theme.scroll_pad)
 }
@@ -189,6 +193,7 @@ pub(super) fn scroll_view_stateful_padded(
 /// It is an out-of-flow overlay, so adding it to a [`scroll_view`] never changes
 /// the layout of the scrolled content.
 #[must_use]
+#[track_caller]
 pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El {
     let track = (height - SCROLLBAR_WIDTH * 2.0).max(1.0);
     let visible = (track / (height + max_scroll.max(0.0))).clamp(0.0, 1.0);
@@ -218,6 +223,7 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
 /// Modal dialog layer: a darkened scrim plus an elevated card with a title,
 /// body, and right-aligned actions.
 #[must_use]
+#[track_caller]
 pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
     let scrim = theme.scrim_strong;
     let content = crate::col()
@@ -261,6 +267,7 @@ pub fn dialog(theme: &Theme, title: &str, body: El, actions: El) -> El {
 /// safe-area inset with `shadow_lg` elevation, so it never sits in the
 /// middle of the page over its primary content.
 #[must_use]
+#[track_caller]
 pub fn toast(theme: &Theme, message: &str) -> El {
     toast_styled(theme, message, InteractionState::IDLE)
 }
@@ -268,6 +275,7 @@ pub fn toast(theme: &Theme, message: &str) -> El {
 /// [`toast`] with an interaction state, so the dismiss pill can paint its
 /// focus ring (the plain form is always unfocused).
 #[must_use]
+#[track_caller]
 pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El {
     let mut pill = crate::row()
         .role(SemanticRole::Button)
@@ -316,6 +324,7 @@ pub fn toast_styled(theme: &Theme, message: &str, state: InteractionState) -> El
 /// State-free [`toast`]: the dismiss pill paints its focus ring
 /// declaratively. Matches [`toast_styled`]'s palette exactly.
 #[must_use]
+#[track_caller]
 pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
     crate::col()
         .overlay()
@@ -363,6 +372,7 @@ pub fn toast_auto(theme: &Theme, message: &str, enabled: bool) -> El {
 /// It never shrinks, so a hairline stays exactly one pixel inside a squeezed
 /// column instead of collapsing to nothing.
 #[must_use]
+#[track_caller]
 pub fn divider(theme: &Theme) -> El {
     El::new()
         .h(theme.border_hairline)
@@ -373,6 +383,7 @@ pub fn divider(theme: &Theme) -> El {
 
 /// Crisp 1px vertical hairline for toolbars and split headers.
 #[must_use]
+#[track_caller]
 pub fn divider_vertical(theme: &Theme) -> El {
     El::new()
         .w(theme.border_hairline)
@@ -386,6 +397,7 @@ pub fn divider_vertical(theme: &Theme) -> El {
 /// `enabled` applies to every tab (the styled [`tabs`] resolves it per
 /// tab through its state closure). Matches [`tabs`]' palette.
 #[must_use]
+#[track_caller]
 pub fn tabs_auto(theme: &Theme, labels: &[&str], selected: usize, enabled: bool) -> El {
     let tabs: Vec<El> = labels
         .iter()

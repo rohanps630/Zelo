@@ -21,12 +21,14 @@ const BADGE_HEIGHT: f32 = 20.0;
 /// (or `.label(..)` on the returned element's bar) so assistive
 /// technology can announce what is progressing.
 #[must_use]
+#[track_caller]
 pub fn progress(theme: &Theme, value: f32, width: f32) -> El {
     progress_labeled(theme, "", value, width)
 }
 
 /// [`progress`] with an accessible name on the progress bar node.
 #[must_use]
+#[track_caller]
 pub fn progress_labeled(theme: &Theme, label: &str, value: f32, width: f32) -> El {
     let value = crate::el::finite_or_zero(value).clamp(0.0, 1.0);
     let percent = (value * 100.0).round() as i32;
@@ -61,6 +63,7 @@ pub fn progress_labeled(theme: &Theme, label: &str, value: f32, width: f32) -> E
 /// `.align_self(AlignSelf::Start)` so the column cannot stretch it into
 /// a wide centered pill (Phase 4, C3 — Overview does).
 #[must_use]
+#[track_caller]
 pub fn badge(theme: &Theme, label: &str, accent: bool) -> El {
     let (bg, fg) = if accent {
         (theme.accent_subtle, theme.accent)

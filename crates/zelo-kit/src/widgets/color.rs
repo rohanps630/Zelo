@@ -68,6 +68,7 @@ impl ColorPickerState {
 
 /// Colour picker face: a large swatch of the current colour over a hue slider.
 #[must_use]
+#[track_caller]
 pub fn color_picker(
     theme: &Theme,
     label: &str,
