@@ -69,3 +69,28 @@ Key APIs: `App::theme` override for light/dark, plain-text `key=value`
 save/load with `std::fs` at a caller-given path, `edit_field` for the
 text setting, and `App::on_diagnostic` logging runtime diagnostics with
 `eprintln!`.
+
+## Virtual list — `crates/zelo/examples/recipe_virtual_list.rs`
+
+When a list is too large to mount in full (10,000 rows here). Key APIs:
+`VirtualList` (`visible_range`, `lead_offset`/`trailing_height` spacers,
+`scroll_offset`, `wheel`) with rows keyed by index; only the viewport
+window mounts. Baseline measured at 86 lines; a `virtual_list_auto`
+helper was evaluated for ADR B4 and rejected (<30% cut — see the
+progress log's friction notes).
+
+## Spring panel — `crates/zelo/examples/recipe_animation.rs`
+
+When a panel should slide with physics. Key APIs: app-owned
+`SpringTrack` stepped in `on_tick` until settled, painted at a transform
+`offset` (paint-only, no per-frame layout), Reduce Motion snapping to
+the target. Baseline 97 lines; a tick helper was evaluated and rejected
+under B4's 30% rule.
+
+## i18n + RTL — `crates/zelo/examples/recipe_i18n.rs`
+
+When strings switch locale at runtime. Key APIs: a `Strings` table per
+locale read at view time, `field_with` for localized labels,
+`El::text_direction(Direction::Rtl)` mirroring rows for Arabic (ADR
+0008), and `edit_field` routing that works in every locale. Long German
+strings double as the clipping test.

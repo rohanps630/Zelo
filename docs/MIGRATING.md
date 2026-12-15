@@ -118,3 +118,20 @@ helpers (`ErrorCode::from_runtime_message`) cover the new runtime strings.
 - `zelo new <name>` scaffolds the lean skeleton (see README Quick start);
   `zelo api` regenerates `docs/API_BRIEF.md`.
 - `MotionRegistry::active_nodes()` is new in `zelo-core`.
+
+## Phase B additions (still unreleased)
+
+- **OS appearance:** `cx.prefers_dark()` tracks `ThemeChanged` reports
+  (dark until reported); `Theme::for_dark(bool)` picks the ramp. No
+  automatic switching — apps flip their own `App::theme` override.
+- **`TaskSlot::spawn`:** drive a future on a worker thread (desktop) or
+  `spawn_local` (wasm); results arrive through the tagged path, panics
+  arrive as `SpawnPanic`, start failures report `ZELO-023`.
+- **Text direction:** `Direction` (new prelude export, pin 206 → 207)
+  and `El::text_direction(..)` mirror row/grid flow with inheritance;
+  physical padding is unchanged.
+- **Anchored overlays:** `El::anchor(key, OverlaySide)` self-sizes and
+  clamps after layout (ADR 0010); caller-sized forms are unchanged.
+- **Tooling:** `bench_app` harness benchmarking, `zelo bundle`
+  (minimal unsigned `.app`), and `zelo new --web` (experimental web
+  crate). No existing API changed shape.

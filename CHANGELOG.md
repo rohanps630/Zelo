@@ -27,6 +27,16 @@ note and are removed by the next minor. MSRV is pinned in the root
   `docs/llms.txt`). Behaviour change to re-check: element messages now
   always rebuild once (D2); everything else is additive. Migration
   notes: `docs/MIGRATING.md`. React-shaped mapping: `docs/FROM_REACT.md`.
+- Phase B (larger gaps, ADR-gated): OS light/dark preference
+  (`cx.prefers_dark()`, `Theme::for_dark`), `TaskSlot::spawn` async
+  bridge with `SpawnPanic` reporting (`ZELO-023`, ADR 0009), text
+  direction mirroring (`Direction`, `El::text_direction`, ADR 0008;
+  prelude pin 206 → 207), self-sizing anchored overlays resolved after
+  layout (ADR 0010), `bench_app` harness benchmarking, `zelo bundle`
+  minimal `.app` assembly (ADR 0007; signing stays the author's), and
+  `zelo new --web` scaffolding. `docs/PACKAGING.md` documents signing
+  and the NOT VERIFIED Windows/Linux options. A widget-form
+  unification study is recorded Proposed (ADR 0011) with no code change.
 
 - Agent-native DX & stabilization (Phase 10, final phase): the public
   surface is frozen and machine-checkable. A generated
