@@ -11,6 +11,7 @@ use zelo_harness::{Agent, HarnessTarget, Located, check_invariants_located, repo
 
 mod api;
 mod bench;
+mod bundle;
 mod inspect;
 mod manifest;
 mod new;
@@ -61,6 +62,16 @@ enum Command {
     },
     /// Print the generated API brief (docs/API_BRIEF.md).
     Api,
+    /// Assemble a minimal macOS .app bundle around a built binary
+    /// (unsigned; see docs/PACKAGING.md).
+    Bundle {
+        /// Binary name as built by cargo (under target/release or debug).
+        #[arg(long)]
+        bin: String,
+        /// Optional PNG to convert to AppIcon.icns (needs iconutil).
+        #[arg(long)]
+        icon: Option<PathBuf>,
+    },
     /// Scaffold a new app project against this checkout.
     New {
         /// Project/package name; also the directory created under `--path`.
@@ -366,6 +377,16 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zelo bench failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::Bundle { bin, icon } => match bundle::run_bundle(&bin, icon.as_deref()) {
+            Ok(dir) => {
+                println!("created {}", dir.display());
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("zelo bundle failed: {err}");
                 ExitCode::FAILURE
             }
         },
