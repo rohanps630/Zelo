@@ -4,8 +4,8 @@
 
 use zelo_core::{AlignItems, Edges, FontWeight, IconKind, Point, Rect, SemanticRole};
 
-use super::controls::{ButtonVariant, button_styled, slider};
-use super::controls_auto::{button_auto, slider_auto};
+use super::controls::{ButtonVariant, button_auto, button_styled, slider};
+use super::controls_auto::slider_auto;
 use crate::{El, InteractionState, TextEdit, Theme, divider};
 
 /// Height of an accordion header row.
