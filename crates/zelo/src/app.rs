@@ -202,7 +202,50 @@ pub trait App: Sized + 'static {
         Update::None
     }
 
-    /// Handles a typed message sent from a background worker via [`WakeupSender::send`].
+    /// Handles a typed message sent from a background worker via
+    /// [`WakeupSender::send`], or from an element via
+    /// [`El::on_press`](zelo_kit::El::on_press).
+    ///
+    /// Element messages rebuild automatically — a control's payload is almost
+    /// always a state change — so the handler may return [`Update::None`] and
+    /// the new state still appears on the next frame. Worker and timer messages
+    /// keep their explicit semantics: return [`Update::Rebuild`] when the view
+    /// depends on data the handler changed.
+    ///
+    /// ```
+    /// use zelo::prelude::*;
+    ///
+    /// #[derive(Clone)]
+    /// enum Msg {
+    ///     Add(u32),
+    /// }
+    ///
+    /// #[derive(Default)]
+    /// struct Counter {
+    ///     total: u32,
+    /// }
+    ///
+    /// impl App for Counter {
+    ///     fn view(&mut self, _cx: &mut Cx<'_>) -> El {
+    ///         col().p(8.0).gap(8.0).children([
+    ///             text(format!("Total: {}", self.total)),
+    ///             button("Add 2").on_press(Msg::Add(2)),
+    ///         ])
+    ///     }
+    ///
+    ///     fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
+    ///         if let Some(Msg::Add(n)) = message.downcast_ref::<Msg>() {
+    ///             self.total += n;
+    ///         }
+    ///         // An element message rebuilds whatever this returns.
+    ///         Update::None
+    ///     }
+    /// }
+    ///
+    /// let mut rt = Runtime::new(Counter::default(), Size::new(200.0, 120.0));
+    /// rt.frame(200, 120);
+    /// # let _ = rt;
+    /// ```
     fn on_message(&mut self, message: WorkerMessage, cx: &mut Cx<'_>) -> Update {
         let _ = (message, cx);
         Update::None

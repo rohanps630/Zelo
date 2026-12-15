@@ -4,6 +4,7 @@ mod diagnostics;
 mod focus_restore;
 mod fonts;
 mod frame;
+mod messages;
 
 #[cfg(not(target_arch = "wasm32"))]
 type ClockInstant = std::time::Instant;

@@ -45,6 +45,9 @@ pub enum ErrorCode {
     /// A runtime condition with no more specific code (queue pressure, a
     /// dropped message, a swallowed pipeline detail).
     RuntimeNotice,
+    /// A control declared both `.action(..)` and `.on_press(..)`; the typed
+    /// message is delivered and the action is ignored.
+    ActionMessageConflict,
 }
 
 impl ErrorCode {
@@ -66,6 +69,7 @@ impl ErrorCode {
             Self::ViewDepthTruncated => "ZELO-012",
             Self::WindowCreateFailed => "ZELO-013",
             Self::RuntimeNotice => "ZELO-014",
+            Self::ActionMessageConflict => "ZELO-015",
         }
     }
 
@@ -133,6 +137,11 @@ impl ErrorCode {
                 "a runtime condition was reported; read the diagnostic \
                  message — it names the queue or pipeline that dropped work"
             }
+            Self::ActionMessageConflict => {
+                "a control declared both .action(..) and .on_press(..): the \
+                 element message is delivered and the typed action is ignored \
+                 — keep exactly one of the two on a control"
+            }
         }
     }
 
@@ -199,6 +208,8 @@ impl ErrorCode {
             Some(Self::LayoutFailed)
         } else if message.starts_with("render:") {
             Some(Self::RenderFailed)
+        } else if message.contains("action and on_press") {
+            Some(Self::ActionMessageConflict)
         } else if message.contains("surface clamped") {
             Some(Self::MissingFeature)
         } else {

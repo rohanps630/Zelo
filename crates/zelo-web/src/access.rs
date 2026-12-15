@@ -379,3 +379,7 @@ impl Drop for AccessMirror {
 #[cfg(test)]
 #[path = "access/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "access/parity_tests.rs"]
+mod parity_tests;

@@ -9,6 +9,7 @@
 
 use zelo_core::{Arena, Key, KeyChord, NodeId, SemanticRole};
 
+mod activation;
 mod roving;
 
 use roving::dismiss_scope;
@@ -212,50 +213,28 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
     /// Runs the one activation path shared by pointer clicks, `Enter`/`Space`, and AccessKit.
     ///
-    /// Exactly one reducer runs per activation: a node declaring `.action(..)`
-    /// routes to `App::on_action` only; any other keyed node raises
+    /// Exactly one reducer runs per activation: an element message
+    /// (`El::on_press`) goes to `App::on_message` and rebuilds, a node declaring
+    /// `.action(..)` routes to `App::on_action`, and any other keyed node raises
     /// `AppEvent::Activate`. A disabled or invisible node never activates.
     pub(crate) fn activate_node(&mut self, node: NodeId) -> bool {
         let Some(target) = self.arena.get(node) else {
             return false;
         };
-        if !zelo_core::is_effectively_visible(&self.arena, node) {
-            return false;
-        }
-        let action = target.action;
         let key = target.key;
         let label = target.label.clone();
-        match (action, key) {
-            (Some(action), _) => {
-                let update = self.dispatch_action(action);
-                self.apply(update)
-            }
-            (None, Some(key)) => {
-                let update = self.dispatch(AppEvent::Activate { node, key, label });
-                self.apply(update)
-            }
-            (None, None) => false,
-        }
+        self.activate_with(node, key, label)
     }
 
     /// Pointer-release activation with the same one-reducer rule as
-    /// [`Self::activate_node`]: typed action if declared, else `Activate`.
+    /// [`Self::activate_node`]; the pointer path already resolved `key`/`label`.
     pub(crate) fn activate_with_action(
         &mut self,
         node: NodeId,
         key: zelo_core::NodeKey,
         label: Option<String>,
     ) -> bool {
-        match self.arena.get(node).and_then(|target| target.action) {
-            Some(action) => {
-                let update = self.dispatch_action(action);
-                self.apply(update)
-            }
-            None => {
-                let update = self.dispatch(AppEvent::Activate { node, key, label });
-                self.apply(update)
-            }
-        }
+        self.activate_with(node, Some(key), label)
     }
 }
 
