@@ -28,6 +28,7 @@ impl TextEdit {
 
     /// Builds the input element with an accent focus ring.
     #[must_use]
+    #[track_caller]
     pub fn view_focused(&self, theme: &Theme, focused: bool) -> El {
         let state = if focused {
             InteractionState::IDLE.focus()
@@ -43,6 +44,7 @@ impl TextEdit {
     /// The well clips its own text, so a long value or a wide composition is
     /// scrolled out of sight instead of painting over the surrounding card.
     #[must_use]
+    #[track_caller]
     pub fn view_state(&self, theme: &Theme, state: InteractionState) -> El {
         let placeholder = self.is_placeholder();
         let color: Color = if placeholder {
@@ -129,6 +131,7 @@ impl TextEdit {
     /// `Cx::edit_field` routes editing to it while it holds focus — no
     /// `.key(..)` path is needed.
     #[must_use]
+    #[track_caller]
     pub fn view_auto(&self, theme: &Theme, enabled: bool) -> El {
         let placeholder = self.is_placeholder();
         let color: Color = if placeholder {

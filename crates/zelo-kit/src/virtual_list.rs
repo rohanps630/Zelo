@@ -228,6 +228,7 @@ impl VirtualList {
     /// This bare mount owns no chrome: callers that want the scrollbar
     /// mount it themselves from [`Self::scroll_state`], or use
     /// [`Self::mount_into_themed`] (Phase 4, C6).
+    #[track_caller]
     pub fn mount_into(
         &self,
         arena: &mut Arena,
@@ -246,6 +247,7 @@ impl VirtualList {
     /// is the caller's event wiring: read `state_of(scrollbar_label)`,
     /// drive a kept `ScrollState`, and fold `offset()` back with
     /// [`Self::scroll_to_offset`].
+    #[track_caller]
     pub fn mount_into_themed(
         &self,
         arena: &mut Arena,

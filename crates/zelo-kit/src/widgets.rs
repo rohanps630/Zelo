@@ -71,6 +71,7 @@ use crate::{El, TextEdit, Theme};
 /// declaratively from runtime interaction state, so the focus ring and
 /// caret show exactly when the field holds focus.
 #[must_use]
+#[track_caller]
 pub fn text_input(edit: &TextEdit, theme: &Theme) -> El {
     edit.view_auto(theme, true)
 }
@@ -78,6 +79,7 @@ pub fn text_input(edit: &TextEdit, theme: &Theme) -> El {
 /// Multi-line textarea widget backed by a multi-line [`TextEdit`].
 /// See [`text_input`] for the state-free focus contract.
 #[must_use]
+#[track_caller]
 pub fn textarea(edit: &TextEdit, theme: &Theme) -> El {
     edit.view_auto(theme, true)
 }
