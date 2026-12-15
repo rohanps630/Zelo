@@ -110,6 +110,10 @@ pub struct Node {
     pub interaction_styles: Option<Box<InteractionStyles>>,
     /// Declarative action dispatched to `App::on_action` when this node activates.
     pub action: Option<ActionId>,
+    /// Typed message delivered to `App::on_message` when this node activates
+    /// (`El::on_press`). Replaced on every rebuild, never part of change
+    /// detection, and never serialized into semantic JSON.
+    pub message: Option<crate::ElMessage>,
     pub label: Option<String>,
     pub text: Option<String>,
     pub font_size: f32,
@@ -185,6 +189,7 @@ impl Default for Node {
             live: None,
             interaction_styles: None,
             action: None,
+            message: None,
             label: None,
             text: None,
             font_size: 14.0,

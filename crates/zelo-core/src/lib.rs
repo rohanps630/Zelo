@@ -11,6 +11,7 @@ pub mod image;
 pub mod input;
 pub mod key;
 pub mod layout;
+pub mod message;
 pub mod motion;
 pub mod path;
 pub mod semantic;
@@ -38,6 +39,7 @@ pub use layout::{
     GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow, Position,
     compute_layout, compute_layout_with_measure,
 };
+pub use message::ElMessage;
 pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack, TweenTrack};
 pub use path::{PathData, PathId, PathSegment, PathStore, PathStyle};
 pub use semantic::NumericValue;
