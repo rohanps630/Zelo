@@ -37,4 +37,4 @@ hooks/hidden reactive store, no renderer rewrite) are recorded in
 | [0008](0008-text-direction.md) | Plumb taffy's direction as `El::text_direction` (mirrored rows, physical padding unchanged) | Accepted (Phase B) |
 | [0009](0009-async-bridge.md) | `TaskSlot::spawn` over the tagged-delivery path (thread-per-spawn desktop, spawn_local wasm) | Accepted (Phase B) |
 | [0010](0010-anchored-overlays.md) | Self-sizing anchored overlays resolved after layout, inside `LayoutFlush` | Accepted (Phase B) |
-| [0011](0011-widget-form-unification.md) | Unify styled/`*_auto` internals; deprecate styled public forms over two releases | Proposed (Phase B) |
+| [0011](0011-widget-form-unification.md) | One core per widget; `*_auto` public, baked mode kit-internal, styled leaves the prelude | Accepted (Phase B) |

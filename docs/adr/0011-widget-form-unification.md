@@ -1,7 +1,9 @@
-# ADR 0011 — Widget forms: unify styled and `*_auto` internals; deprecate styled public forms over two releases
+# ADR 0011 — Widget forms: one core per widget, `*_auto` public, baked mode kit-internal
 
-**Status:** Proposed (Phase B, Task B9 — study only; needs the person's
-decision before any code changes).
+**Status:** Accepted (Phase B, Task B9 study; decision recorded after
+the study — the clean-break end state below, executed directly
+because 0.10 is unpublished and a deprecation staging would be
+patchwork with no external users to protect).
 
 ## Context
 
@@ -71,15 +73,22 @@ in Phase A); any external app on styled forms breaks at N+1 — by
 design, after a full release of deprecation warnings. In-repo, the
 catalog is the only styled consumer of note and migrates in step.
 
-## Recommendation
+## Decision (accepted)
 
-**B now, C staged.** Do the internal unification (B) on its own merits
-(single body per widget; it pays for itself in the next contrast fix),
-and treat public deprecation (C) as a separate decision for the next
-minor: the catalog-specimen need is real, and removing styled forms
-before the internal specimen path exists would force the catalog onto
-forked widget code — the worst of both worlds. Revisit C when the
-catalog can build specimens from `*_auto` plus its own state-baking
-helper (the same `Baked` mode from B, kept kit-internal).
+Long-term clean end state, executed directly (no deprecation staging —
+0.10 is unpublished, so a two-release deprecation would be patchwork):
 
-No code changes land with this record.
+1. **One core per widget** with an internal paint-mode parameter
+   (`Auto(enabled)` / `Baked(InteractionState)`); `*_auto` and styled
+   become thin wrappers over it. The catalog's baked specimens use the
+   same core in `Baked` mode, kept `pub` in `zelo-kit` but **not**
+   re-exported in the prelude.
+2. **Styled forms leave the prelude** in the same change: the manifest
+   regenerates, the prelude pin drops the styled names, the brief
+   regenerates, and the catalog switches its imports to the kit path.
+   `*_auto` is the only widget form in the public prelude surface.
+
+Option A (keep both bodies) is rejected: the mirror-fix duplication
+evidenced above is a standing correctness risk. The originally
+proposed two-release deprecation (option C staging) is also rejected
+as unnecessary complexity for an unpublished crate.
