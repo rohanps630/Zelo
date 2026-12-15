@@ -17,7 +17,7 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::{App, Cx, Runtime, Update};
 use zelo_core::{Color, Point, Size};
 use zelo_harness::{Agent, HarnessTarget};
 use zelo_kit::{El, button, col, text};
@@ -39,10 +39,6 @@ impl App for DeclarativeGrid {
                 .hover_bg(Color::rgb(52, 58, 70))
         }))
     }
-
-    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        Update::None
-    }
 }
 
 struct RebuildGrid {
@@ -61,10 +57,6 @@ impl App for RebuildGrid {
             };
             button(label).h(ROW_HEIGHT).bg(bg)
         }))
-    }
-
-    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        Update::None
     }
 }
 

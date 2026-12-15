@@ -7,7 +7,7 @@
 
 use std::process::ExitCode;
 
-use zelo::app::{App, AppEvent, Cx, Update, run};
+use zelo::app::{App, Cx, Update, run};
 use zelo::platform::WindowOptions;
 use zelo::prelude::*;
 
@@ -79,12 +79,6 @@ impl App for HelloApp {
                     ]),
                 ]),
         )
-    }
-
-    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        // No manual focus/hover bookkeeping: the runtime owns both, and
-        // activation arrives through `on_action`.
-        Update::None
     }
 
     fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {

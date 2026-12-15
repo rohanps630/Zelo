@@ -89,9 +89,16 @@ styling comes from `Theme` tokens (`crates/zelo/examples/counter.rs`,
 compiled by CI):
 
 ```rust
+//! Minimal Zelo app (the README example, kept compiling by CI): one button
+//! wired with `El::action`, themed entirely from `Theme` tokens. Hover and
+//! press come from `button_auto`, so the view has no interaction code of its
+//! own and no fixed geometry.
+//!
+//! Run with `cargo run -p zelo --example counter`.
+
 use std::process::ExitCode;
 
-use zelo::app::{App, AppEvent, Cx, Update, run};
+use zelo::app::{App, Cx, Update, run};
 use zelo::platform::WindowOptions;
 use zelo::prelude::*;
 
@@ -104,18 +111,9 @@ struct Counter {
 }
 
 impl App for Counter {
-    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+    fn view(&mut self, _cx: &mut Cx<'_>) -> El {
         let theme = Theme::dark();
-        let state = cx.state_of_key(NodeKey::path(&["counter", "add"]));
-        let fill = if state.is_pressed() {
-            theme.accent_active
-        } else if state.is_hovered() {
-            theme.accent_hover
-        } else {
-            theme.accent
-        };
         col()
-            .key("counter")
             .p(theme.space_2xl)
             .gap(theme.space_md)
             .bg(theme.bg)
@@ -123,18 +121,8 @@ impl App for Counter {
                 text(format!("Clicked {} times", self.clicks))
                     .font_size(theme.font_lg)
                     .fg(theme.text),
-                button("Add one")
-                    .key("add")
-                    .action(ADD)
-                    .w(120.0)
-                    .h(36.0)
-                    .bg(fill)
-                    .fg(theme.accent_text),
+                button_auto(&theme, "Add one", ButtonVariant::Primary, true).action(ADD),
             ])
-    }
-
-    fn on_event(&mut self, _event: AppEvent, _cx: &mut Cx<'_>) -> Update {
-        Update::None
     }
 
     fn on_action(&mut self, action: ActionId, _cx: &mut Cx<'_>) -> Update {
@@ -151,11 +139,9 @@ impl App for Counter {
 }
 
 fn main() -> ExitCode {
-    let options = WindowOptions {
-        menu_bar: None,
-        title: "Zelo — Counter".to_owned(),
-        size: Size::new(420.0, 220.0),
-    };
+    let options = WindowOptions::new("Zelo — Counter")
+        .size(420.0, 220.0)
+        .min_size(420.0, 220.0);
     match run(options, Counter { clicks: 0 }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
