@@ -12,6 +12,7 @@ use zelo_harness::{Agent, HarnessTarget, Located, check_invariants_located, repo
 mod bench;
 mod inspect;
 mod manifest;
+mod new;
 
 #[derive(Debug, Parser)]
 #[command(name = "zelo", version, about = "Zelo native Rust UI CLI")]
@@ -56,6 +57,18 @@ enum Command {
         /// Print the raw JSON report instead of the human summary.
         #[arg(long)]
         json: bool,
+    },
+    /// Scaffold a new app project against this checkout.
+    New {
+        /// Project/package name; also the directory created under `--path`.
+        name: String,
+        /// Parent directory to create the project in (default: `.`).
+        #[arg(long)]
+        path: Option<PathBuf>,
+        /// Dependency source: `path` (this checkout; local only) or `git`
+        /// (the framework repository at this checkout's HEAD).
+        #[arg(long, value_enum, default_value_t = new::DepMode::Path)]
+        dep: new::DepMode,
     },
 }
 
@@ -347,6 +360,16 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("zelo bench failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::New { name, path, dep } => match new::run_new(&name, path.as_deref(), dep) {
+            Ok(dir) => {
+                println!("created {}", dir.display());
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("zelo new failed: {err}");
                 ExitCode::FAILURE
             }
         },
