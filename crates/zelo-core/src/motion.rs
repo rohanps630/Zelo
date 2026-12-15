@@ -335,6 +335,20 @@ impl MotionRegistry {
         !self.reduced_motion && !self.active.is_empty()
     }
 
+    /// Nodes with a track still in flight (one entry per node, however many
+    /// channels it animates), so callers can spare animating rows — the
+    /// runtime's debug positional-identity warning is one.
+    #[must_use]
+    pub fn active_nodes(&self) -> Vec<NodeId> {
+        let mut nodes = Vec::new();
+        for (node, _) in &self.active {
+            if !nodes.contains(node) {
+                nodes.push(*node);
+            }
+        }
+        nodes
+    }
+
     /// Number of retained tracks (active and settled).
     #[must_use]
     pub fn len(&self) -> usize {
