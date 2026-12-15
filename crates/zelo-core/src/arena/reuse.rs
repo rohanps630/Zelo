@@ -51,6 +51,19 @@ impl Node {
         self.extras_mut().field_id = id;
     }
 
+    /// Anchored-overlay declaration of this node, if any (ADR 0010).
+    #[must_use]
+    pub fn anchor(&self) -> Option<&Anchored> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.anchor.as_ref())
+    }
+
+    /// Sets or clears the anchored-overlay declaration of this node.
+    pub fn set_anchor(&mut self, anchor: Option<Anchored>) {
+        self.extras_mut().anchor = anchor;
+    }
+
     fn extras_mut(&mut self) -> &mut NodeExtras {
         self.extras
             .get_or_insert_with(|| Box::new(NodeExtras::default()))

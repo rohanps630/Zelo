@@ -125,12 +125,15 @@ updated in the same change.
   subtrees own no focus or dismiss scope — a dialog under a
   `visible(false)` wrapper neither traps Tab nor swallows Escape.
   View-placed
-  overlays come in anchor-only and viewport forms (T28g): context menus
+  overlays come in anchor-only and viewport forms (T28g), plus
+  runtime-resolved anchored forms (`El::anchor(key, side)`, ADR 0010)
+  that self-size from laid-out content and clamp after layout; context menus
   clamp inside the viewport by their exact panel size (`menu_size`), while
   popovers and tooltips take a caller-supplied size/width because view
-  code cannot measure arbitrary content — full auto-placement at view
-  time remains impossible, so the plain forms keep anchor-relative
-  placement for callers who position overlays themselves.
+  code cannot measure arbitrary content — full auto-placement at
+  *view* time remains impossible (view cannot measure content), so the
+  plain forms keep caller placement; `El::anchor` resolves after layout
+  instead (ADR 0010).
 - **Opacity:** group opacity applies per drawn element, not as a composited
   group: overlapping children inside an `opacity` subtree each blend at the
   group alpha (double-blend). Avoid fading overlapping content; offscreen

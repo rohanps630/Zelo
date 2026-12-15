@@ -33,6 +33,8 @@ pub struct LayoutEngine {
     /// First backend (taffy) error of the last pass, if any (T25a).
     first_error: Option<String>,
     inject_failure: bool,
+    /// Full layout passes run (diagnostics/tests; B8 anchor counting).
+    passes: u64,
 }
 
 impl Default for LayoutEngine {
@@ -58,6 +60,7 @@ impl LayoutEngine {
             computed_scale: None,
             first_error: None,
             inject_failure: false,
+            passes: 0,
         }
     }
 
@@ -94,6 +97,12 @@ impl LayoutEngine {
     }
 
     /// Lays out `root` using deterministic approximation metrics.
+    /// Full layout passes run so far (diagnostics; anchor tests count these).
+    #[must_use]
+    pub fn pass_count(&self) -> u64 {
+        self.passes
+    }
+
     pub fn compute(
         &mut self,
         arena: &mut Arena,
@@ -111,6 +120,7 @@ impl LayoutEngine {
         viewport: Size,
         measure: &mut dyn TextMeasure,
     ) -> Result<(), PhaseError> {
+        self.passes = self.passes.saturating_add(1);
         // A NaN or infinite viewport must never poison the layout: clamp it to a
         // finite, non-negative size so bounds stay real and dirty rects stay sane.
         let viewport = Size::new(

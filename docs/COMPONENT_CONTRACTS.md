@@ -255,6 +255,9 @@ Conventions used below:
 - **Responsive**: `*_in_viewport` flips above the anchor and clamps
   inside the viewport when space is short; the caller supplies the
   expected panel `Size` (placement only, content still sizes).
+  Self-sizing: `El::anchor(key, OverlaySide)` on the panel resolves its
+  clamped position after layout from its laid-out size (ADR 0010);
+  caller-sized forms keep working unchanged.
 - **Errors**: none owned.
 - **Lifecycle**: `PopoverState` (app-owned) open bool; unmount =
   close.
@@ -342,6 +345,9 @@ Two honoured shapes, both controlled:
   steals pointer or focus.
 - **Focus**: none by design; the hint describes the focused/hovered
   control it sits on.
+- **Placement**: caller-rect forms take an anchor `Rect`; the
+  self-sizing form is `El::anchor(key, OverlaySide::Below)` on the hint
+  (resolved after layout, flipped/clamped like popovers).
 - **A11y**: Label role carrying the hint text itself. (AT exposure
   of hover-only hints is NOT VERIFIED; do not put essential
   information only in a tooltip.)

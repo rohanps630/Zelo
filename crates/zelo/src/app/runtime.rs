@@ -1,5 +1,6 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
+mod anchors;
 mod diagnostics;
 mod focus_restore;
 mod fonts;
@@ -438,6 +439,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     #[must_use]
     pub fn renderer(&self) -> &R {
         &self.renderer
+    }
+
+    /// Full layout passes run so far (anchor resolution counts these).
+    #[must_use]
+    pub fn layout_passes(&self) -> u64 {
+        self.layout.pass_count()
     }
 
     /// Dirty regions repainted by the last frame (empty on a fully idle frame).

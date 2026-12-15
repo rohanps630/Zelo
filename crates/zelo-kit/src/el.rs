@@ -1,6 +1,7 @@
 //! Declarative, chained pure-Rust element builder that mounts into the `Arena`.
 
 mod a11y;
+mod anchor;
 mod conditional;
 mod field;
 mod interaction;

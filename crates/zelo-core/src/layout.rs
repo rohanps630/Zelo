@@ -42,6 +42,20 @@ pub enum Direction {
     Inherit,
 }
 
+/// Side of the anchor an overlay is placed on (ADR 0010).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OverlaySide {
+    /// Below the anchor (flips above when there is no room).
+    #[default]
+    Below,
+    /// Above the anchor (flips below when there is no room).
+    Above,
+    /// Right of the anchor (flips left when there is no room).
+    Right,
+    /// Left of the anchor (flips right when there is no room).
+    Left,
+}
+
 /// Flexbox/Grid main-axis distribution of free space.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum JustifyContent {

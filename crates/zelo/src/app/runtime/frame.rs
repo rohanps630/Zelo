@@ -107,6 +107,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             }
         }
 
+        // Anchored overlays resolve against this frame's layout (ADR 0010).
+        self.resolve_anchors();
+
         // Phase 3 — strictly read-only paint emission.
         self.enter_phase(FramePhase::PaintReadOnly);
         let size_changed = self.last_surface_size != (physical_width, physical_height);

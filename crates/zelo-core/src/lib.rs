@@ -20,8 +20,8 @@ pub mod text;
 
 pub use action::{Action, ActionId, Keymap};
 pub use arena::{
-    Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeExtras, NodeId, PhaseError,
-    SemanticRole,
+    Anchored, Arena, DirtyFlags, FramePhase, InteractionStyles, Live, Node, NodeExtras, NodeId,
+    PhaseError, SemanticRole,
 };
 pub use diagnostic::{Diagnostic, Severity};
 pub use field::FieldId;
@@ -39,8 +39,8 @@ pub use input::{Key, KeyChord, Modifiers};
 pub use key::NodeKey;
 pub use layout::{
     AlignItems, AlignSelf, Direction, Display, FlexDirection, FlexWrap, GridPlacement,
-    GridTemplate, GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow, Position,
-    compute_layout, compute_layout_with_measure,
+    GridTemplate, GridTrack, Inset, JustifyContent, LayoutEngine, LayoutStyle, Overflow,
+    OverlaySide, Position, compute_layout, compute_layout_with_measure,
 };
 pub use message::ElMessage;
 pub use motion::{Easing, MAX_TWEEN_DT, MotionRegistry, SpringConfig, SpringTrack, TweenTrack};
