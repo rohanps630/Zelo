@@ -1,0 +1,147 @@
+//! Task 8 generator tests: drive the built `zelo` binary into temp dirs
+//! under `target/`, assert the generated file set and contents for both
+//! dependency modes, and assert refusal over a non-empty directory.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn run_new(parent: &Path, name: &str, git: bool) -> Result<Output, Box<dyn std::error::Error>> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_zelo"));
+    command.arg("new").arg(name).arg("--path").arg(parent);
+    if git {
+        command.arg("--dep").arg("git");
+    }
+    Ok(command.output()?)
+}
+
+fn test_parent(tag: &str) -> PathBuf {
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(format!("zelo-new-test-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    parent
+}
+
+fn read(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(std::fs::read_to_string(path)?)
+}
+
+#[test]
+fn path_mode_generates_the_full_project() -> Result<(), Box<dyn std::error::Error>> {
+    let parent = test_parent("path");
+    let output = run_new(&parent, "demoapp", false)?;
+    assert!(
+        output.status.success(),
+        "zelo new failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dir = parent.join("demoapp");
+    for relative in [
+        "Cargo.toml",
+        "src/main.rs",
+        "tests/smoke.rs",
+        "tests/verify.rs",
+        "tests/inspect.rs",
+        ".github/workflows/ci.yml",
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".gitignore",
+    ] {
+        assert!(dir.join(relative).exists(), "missing {relative}");
+    }
+
+    let manifest = read(&dir.join("Cargo.toml"))?;
+    assert!(manifest.contains("crates/zelo"), "{manifest}");
+    assert!(manifest.contains("default-features = false"), "{manifest}");
+    assert!(manifest.contains("features = [\"harness\"]"), "{manifest}");
+    assert!(manifest.contains("[workspace]"), "{manifest}");
+
+    let workflow = read(&dir.join(".github/workflows/ci.yml"))?;
+    assert!(workflow.contains("cannot build in CI"), "{workflow}");
+    assert!(
+        workflow.contains("cargo fmt --all -- --check"),
+        "{workflow}"
+    );
+    assert!(
+        workflow.contains("cargo clippy --all-targets -- -D warnings"),
+        "{workflow}"
+    );
+    assert!(workflow.contains("cargo test"), "{workflow}");
+    assert!(workflow.contains("macos-latest"), "{workflow}");
+    assert!(workflow.contains("ubuntu-latest"), "{workflow}");
+    assert!(workflow.contains("libfontconfig1-dev"), "{workflow}");
+    assert!(
+        workflow.contains("actions/checkout@11d5960a326750d5838078e36cf38b85af677262"),
+        "actions pinned by SHA like this repo: {workflow}"
+    );
+
+    let agents = read(&dir.join("AGENTS.md"))?;
+    for needle in [
+        "edit_field",
+        "on_press",
+        "cx.theme()",
+        "API_BRIEF.md",
+        "ERRORS.md",
+    ] {
+        assert!(agents.contains(needle), "AGENTS.md mentions {needle}");
+    }
+    assert_eq!(read(&dir.join("CLAUDE.md"))?.trim(), "@AGENTS.md");
+
+    let main_rs = read(&dir.join("src/main.rs"))?;
+    assert!(
+        main_rs.lines().count() < 60,
+        "template main stays under 60 lines: {}",
+        main_rs.lines().count()
+    );
+    Ok(())
+}
+
+#[test]
+fn git_mode_pins_the_repository_at_head() -> Result<(), Box<dyn std::error::Error>> {
+    let parent = test_parent("git");
+    let output = run_new(&parent, "demoapp", true)?;
+    assert!(
+        output.status.success(),
+        "zelo new --dep git failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dir = parent.join("demoapp");
+    let manifest = read(&dir.join("Cargo.toml"))?;
+    assert!(
+        manifest.contains("github.com/rohanps630/Zelo"),
+        "repository from workspace.package: {manifest}"
+    );
+    let rev_line = manifest
+        .lines()
+        .find(|line| line.contains("rev = "))
+        .unwrap_or_default();
+    let rev = rev_line.split('"').nth(1).unwrap_or_default();
+    assert_eq!(rev.len(), 40, "full HEAD sha in: {rev_line}");
+    assert!(rev.chars().all(|c| c.is_ascii_hexdigit()), "{rev}");
+
+    let workflow = read(&dir.join(".github/workflows/ci.yml"))?;
+    assert!(
+        workflow.contains("token"),
+        "private-repo token note: {workflow}"
+    );
+    assert!(
+        !workflow.contains("cannot build in CI"),
+        "git mode builds in CI: {workflow}"
+    );
+    Ok(())
+}
+
+#[test]
+fn refuses_a_non_empty_directory() -> Result<(), Box<dyn std::error::Error>> {
+    let parent = test_parent("refuse");
+    let dir = parent.join("demoapp");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("keep.txt"), "precious")?;
+
+    let output = run_new(&parent, "demoapp", false)?;
+    assert!(!output.status.success(), "must refuse, got success");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("refusing to overwrite"), "{stderr}");
+    assert_eq!(read(&dir.join("keep.txt"))?, "precious", "untouched");
+    Ok(())
+}
