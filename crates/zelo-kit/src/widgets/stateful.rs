@@ -186,7 +186,7 @@ pub fn accordion(
 }
 
 /// Per-section paint source for accordions (ADR 0011).
-pub(super) enum AccordionPaint<'a> {
+pub(crate) enum AccordionPaint<'a> {
     Baked(&'a dyn Fn(usize) -> InteractionState),
     Auto(bool),
 }
@@ -215,11 +215,6 @@ pub(crate) fn accordion_core(
         ));
     }
     column
-}
-
-#[track_caller]
-fn accordion_header(theme: &Theme, title: &str, open: bool, interaction: InteractionState) -> El {
-    accordion_header_core(theme, title, open, super::PaintMode::Baked(interaction))
 }
 
 /// Shared accordion/disclosure header body (ADR 0011).
@@ -498,15 +493,6 @@ fn stepper_button_core(theme: &Theme, kind: IconKind, mode: super::PaintMode) ->
             .fg(glyph)
             .icon(kind),
     )
-}
-
-/// Icon-only secondary stepper button (B8): a true `Minus`/`Plus` glyph
-/// at 16px inside the unchanged 34px hit target, instead of the ASCII
-/// `-`/`+` text glyphs. The accessible name rides `.label(..)` at the
-/// call site; the button itself carries no text.
-#[track_caller]
-fn stepper_button(theme: &Theme, kind: IconKind, state: InteractionState) -> El {
-    stepper_button_core(theme, kind, super::PaintMode::Baked(state))
 }
 
 /// Ranged slider state: a value clamped to `[min, max]` with pointer and

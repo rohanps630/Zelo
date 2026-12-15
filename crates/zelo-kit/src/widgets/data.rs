@@ -372,7 +372,7 @@ pub fn table(
 }
 
 /// Per-row paint source for tables (ADR 0011).
-pub(super) enum TablePaint<'a> {
+pub(crate) enum TablePaint<'a> {
     Baked(&'a dyn Fn(usize) -> InteractionState),
     Auto,
 }

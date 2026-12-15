@@ -4,13 +4,6 @@
 //! view. Palettes match the styled counterparts exactly (parity tests
 //! below mount both shapes and compare).
 
-use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole};
-
-use super::controls::{
-    BOX_RADIUS, BOX_SIZE, DOT_SIZE, KNOB_INSET, KNOB_SIZE, SWITCH_WIDTH, THUMB_SIZE,
-    TRACK_THICKNESS, knob,
-};
-use super::toggle::toggle_knob_el;
 use crate::{El, Theme};
 
 /// State-free pill toggle: hover/press/focus paint declaratively (see

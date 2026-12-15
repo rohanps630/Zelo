@@ -1,6 +1,6 @@
 use super::*;
 use crate::{TextEdit, menu_auto, select_auto, select_menu_auto, tabs_auto};
-use zelo_core::{Arena, NodeId, PhaseError};
+use zelo_core::{Arena, Color, NodeId, PhaseError};
 
 fn mount(el: El) -> Result<(Arena, NodeId), PhaseError> {
     let mut arena = Arena::new();

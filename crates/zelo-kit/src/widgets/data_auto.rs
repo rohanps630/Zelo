@@ -3,12 +3,11 @@
 //! resolved at emission. Palettes match the styled counterparts
 //! exactly (parity tests in `tests/auto_variants.rs`).
 
-use zelo_core::{AlignItems, Color, FlexDirection, FontWeight, IconKind, Overflow, SemanticRole};
+use zelo_core::SemanticRole;
 
-use super::containers::scroll_view_stateful_padded;
-use super::data::{HANDLE_HIT_THICKNESS, SplitOrientation, SplitState, TableColumn, TableState};
-use super::tree::{DISCLOSURE_SIZE, TREE_DISCLOSURE_COL, TREE_INDENT, TreeNode, TreeState};
-use crate::{El, ScrollState, Theme, divider};
+use super::data::{SplitOrientation, SplitState, TableColumn, TableState};
+use super::tree::{TreeNode, TreeState};
+use crate::{El, ScrollState, Theme};
 
 /// State-free resizable two-pane container: the handle paints
 /// hover/press/focus declaratively (dragging still reads app state, as

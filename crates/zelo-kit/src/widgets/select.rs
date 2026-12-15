@@ -130,7 +130,7 @@ pub fn select_menu(
 
 /// Per-row paint source for select menus (ADR 0011): a snapshot
 /// resolver (styled) or declarative styles (auto).
-enum MenuPaint<'a> {
+pub(crate) enum MenuPaint<'a> {
     Baked(&'a dyn Fn(&str) -> InteractionState),
     Auto,
 }

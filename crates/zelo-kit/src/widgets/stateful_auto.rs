@@ -4,24 +4,13 @@
 //! emission. Palettes match the styled counterparts exactly (parity
 //! tests in `tests/auto_variants.rs`).
 
-use zelo_core::{AlignItems, FontWeight, IconKind, SemanticRole, Size};
+use zelo_core::Size;
 
 use super::advanced::{ComboboxState, ContextMenuState};
 use super::color::ColorPickerState;
-use super::controls::{ButtonVariant, button_auto, button_styled};
-use super::controls_auto::slider_auto;
-use super::menus::{MenuItem, menu_auto};
-use super::select::{select_auto, select_menu_auto};
-use super::stateful::{
-    AccordionState, CollapsibleState, DISCLOSURE_SIZE, NumberInputState, RangeSliderState,
-    STEPPER_WIDTH, disclosure_container,
-};
-use crate::{El, InteractionState, TextEdit, Theme};
-
-#[track_caller]
-fn accordion_header_auto(theme: &Theme, title: &str, open: bool, enabled: bool) -> El {
-    super::stateful::accordion_header_core(theme, title, open, super::PaintMode::Auto(enabled))
-}
+use super::menus::MenuItem;
+use super::stateful::{AccordionState, CollapsibleState, NumberInputState, RangeSliderState};
+use crate::{El, TextEdit, Theme};
 
 /// State-free [`super::stateful::collapsible`]: the header paints
 /// hover/press/focus declaratively.

@@ -64,7 +64,7 @@ pub fn tabs(
 }
 
 /// Per-tab paint source for tab strips (ADR 0011).
-enum TabsPaint<'a> {
+pub(crate) enum TabsPaint<'a> {
     Baked(&'a dyn Fn(&str) -> InteractionState),
     Auto(bool),
 }
