@@ -21,6 +21,7 @@ pub trait ClipboardText {
 
 /// Outcome of one handled key/edit event.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[must_use = "apply this outcome; `changed` means the frame needs a rebuild"]
 pub struct EditOutcome {
     /// The key/event was consumed by the edit model.
     pub handled: bool,

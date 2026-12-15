@@ -80,6 +80,7 @@ impl TextEdit {
         });
         let mut el = El::new()
             .role(SemanticRole::TextInput)
+            .field_id(self.id)
             .focusable(state.is_enabled())
             .disabled(!state.is_enabled())
             .focused(focused)
@@ -123,6 +124,10 @@ impl TextEdit {
     /// caret (a collapsed selection at the cursor) is set unconditionally
     /// and gated on effective focus at emission, matching [`Self::view_state`]
     /// in every other respect.
+    ///
+    /// The node carries this edit's [`id`](Self::id), so the runtime's
+    /// `Cx::edit_field` routes editing to it while it holds focus — no
+    /// `.key(..)` path is needed.
     #[must_use]
     pub fn view_auto(&self, theme: &Theme, enabled: bool) -> El {
         let placeholder = self.is_placeholder();
@@ -149,6 +154,7 @@ impl TextEdit {
         let selection_or_caret = self.paint_selection().or(Some((caret_pos, caret_pos)));
         El::new()
             .role(SemanticRole::TextInput)
+            .field_id(self.id)
             .focusable(enabled)
             .disabled(!enabled)
             .focused(false)

@@ -20,6 +20,9 @@ mod tests_stress;
 mod undo_budget_tests;
 
 use std::borrow::Cow;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use zelo_core::FieldId;
 
 use crate::grapheme::{next_grapheme, previous_grapheme, snap_grapheme};
 
@@ -27,6 +30,15 @@ pub use events::{ClipboardText, EditOutcome};
 pub use limits::MAX_TEXT_BYTES;
 
 use self::limits::{MAX_HISTORY, MAX_HISTORY_BYTES, floored_len};
+
+/// Process-wide source of field instance ids (D3). `Relaxed` is enough: the
+/// counter only needs to hand out distinct values, not order them across
+/// threads. Starts at 1 so `0` stays a value no edit can own.
+static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_instance_id() -> FieldId {
+    FieldId::from_raw(NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed))
+}
 
 /// One undo step: text plus cursor and selection anchor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +51,9 @@ struct Snapshot {
 /// Grapheme-safe text edit state with selection, clipboard, undo/redo, and IME preedit.
 #[derive(Debug, Clone)]
 pub struct TextEdit {
+    /// Process-unique identity stamped on the painted node so editing routes
+    /// by instance, not by key path (D3). A clone keeps the same id.
+    id: FieldId,
     text: String,
     cursor: usize,
     anchor: usize,
@@ -70,6 +85,7 @@ impl TextEdit {
     #[must_use]
     pub fn single_line() -> Self {
         Self {
+            id: next_instance_id(),
             text: String::new(),
             cursor: 0,
             anchor: 0,
@@ -128,6 +144,17 @@ impl TextEdit {
     pub fn with_font_size(mut self, font_size: f32) -> Self {
         self.font_size = font_size.max(6.0);
         self
+    }
+
+    /// Process-unique identity of this edit instance (D3).
+    ///
+    /// `view_auto` stamps it on the painted node, and a clone keeps it, so
+    /// the runtime's `Cx::edit_field` routes typed text to the focused field
+    /// without a key path. Keep the `TextEdit` in app state: an edit built
+    /// inside `view()` gets a fresh id on every frame.
+    #[must_use]
+    pub fn id(&self) -> FieldId {
+        self.id
     }
 
     #[must_use]
