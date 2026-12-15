@@ -263,7 +263,7 @@ mod tests {
         ctors.sort_unstable();
         ctors.dedup();
         assert_eq!(ctors.len(), total, "constructors appear in one family");
-        assert_eq!(total, 79, "78 widget fns + VirtualList type");
+        assert_eq!(total, 53, "52 widget fns + VirtualList type");
     }
 
     #[test]
