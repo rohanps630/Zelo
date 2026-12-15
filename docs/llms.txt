@@ -14,6 +14,8 @@ Which file for what:
 - `docs/API_BRIEF.md` — every prelude export + `El`/`Cx`/`App`/`TextEdit`/`Theme` method, signatures + purposes. START HERE for any API question.
 - `docs/RECIPES.md` + `crates/zelo/examples/recipe_*.rs` — copyable tested patterns (forms, CRUD, async, dialogs, navigation, reorder, palette, settings).
 - `docs/ERRORS.md` — what went wrong: `ZELO-NNN` code -> guidance. Match codes from reports here.
+- `docs/MIGRATING.md` — 0.10.0 → next changes (D2 rebuild semantics, edit_field, cx.theme, on_press).
+- `docs/FROM_REACT.md` — React → Zelo mapping table + the same app both ways.
 - `docs/AGENT_APP_GUIDE.md` — building an app end to end (skeleton, habits, journeys).
 - `docs/COMPONENT_CONTRACTS.md` — per-widget contracts (focus, keys, semantics).
 - `docs/API_BRIEF.md` + `docs/component-manifest.json` — generated surfaces (brief = prose, manifest = machine JSON).

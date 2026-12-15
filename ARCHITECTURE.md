@@ -71,9 +71,11 @@ around three goals:
 2. A press focuses that control; a release clears the pressed target.
 3. `Tab`/`Shift+Tab` traverse focus inside the first visible `Dialog` (else the root),
    skipping invisible and disabled nodes.
-4. `Enter`/`Space` on the focused control, and an `AccessKit` `Click`, both dispatch
-   `AppEvent::Activate { node, key, label }`; a disabled, invisible, or unkeyed node is
-   never activated.
+4. Activation runs one reducer per activation of a visible, enabled node: an element
+   message (`.on_press(..)`) goes to `App::on_message` and rebuilds exactly once
+   (D2); otherwise a typed action (`.action(..)`) goes to `App::on_action`;
+   otherwise `Enter`/`Space` or an `AccessKit` `Click` raises
+   `AppEvent::Activate { node, key, label }`. A disabled or invisible node never activates.
 5. An app reduces all of it through one function per control, next to its pointer path.
 
 ## Non-Negotiable Invariants
@@ -86,7 +88,9 @@ around three goals:
 3. **App-owned state (no reactive store):** all application state lives in the `App`
    struct; the framework holds no entity/signal store. `view` is a pure function of
    app state plus the interaction snapshot (`Cx::state_of`, hover/press/focus), and
-   updates flow only through `App::on_event`/`on_action` replies.
+   updates flow only through `App::on_event`/`on_action`/`on_message` replies
+   (element-originated messages always rebuild once, D2; worker/timer messages
+   keep explicit `Update` semantics).
 4. **Keyed rebuilds:** a rebuild folds the new view into the live arena by `NodeKey`,
    keeping every surviving `NodeId` and dirtying only properties that changed.
 5. **Steady-state shape:** per-frame `PaintIR` lives in a `bumpalo` arena reset in O(1),
@@ -107,6 +111,19 @@ around three goals:
    Where two versions of one crate resolve (`skrifa` 0.42 for `parley`'s shaping and 0.49 for
    this rasterizer's outline API), the split is upstream and `deny.toml` records it.
 
+## Diagnostics and source locations
+
+The runtime keeps a per-frame diagnostics list (`Diagnostic`: code, message,
+severity, node key/role/label, construction site, fix), deduplicated and capped at
+64, cleared with `last_error`; `App::on_diagnostic` receives each new entry after
+the frame. In debug builds every planned node carries its element's construction
+site (`Node::source()`, `file:line:col`, stamped in `El::new()` and propagated by
+`#[track_caller]` widget constructors); release builds carry no field. The harness
+turns invariant findings into the same shape (`check_invariants_located` +
+`report_json`, codes `ZELO-017`…`022`), `verify_app` aggregates invariants, names,
+Tab reachability and runtime diagnostics per cell, and `zelo inspect` prints the
+ranked report. Error-code guidance lives in `docs/ERRORS.md`.
+
 ## Stabilization surface (Phase 10)
 
 The public surface is frozen for 1.0 and machine-checkable:
@@ -115,12 +132,12 @@ The public surface is frozen for 1.0 and machine-checkable:
   `PageId::ALL` + the curated family table in
   `zelo::catalog::manifest`, emitted by `zelo manifest`, and
   byte-pinned by the drift test (`docs/MANIFEST.md`).
-- **Error codes:** `ZELO-001`…`013` (`zelo::app::ErrorCode`,
+- **Error codes:** `ZELO-001`…`022` (`zelo::app::ErrorCode`,
   `docs/ERRORS.md`) classify the common mistakes without changing
   existing error types or messages.
 - **Doc ratchet:** `scripts/check_docs_ratchet.py` baselines the
   `missing_docs` counts for core/paint/kit/facade and fails CI on
-  growth; the prelude export list is pinned at 205 names.
+  growth; the prelude export list is pinned at 206 names.
 - **Decisions:** `docs/adr/` indexes the accepted ADRs (CPU-first,
   keyed identity, paint IR, LOC ratchet, catalog home) over the
   long-form phase docs.

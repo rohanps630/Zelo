@@ -58,10 +58,12 @@ Conventions used below:
   helper text is suppressed while an error shows.
 - **Input**: pointer places caret (measured hit-testing), wheel
   scrolls a multiline field by content, keyboard via
-  `Cx::edit_text` (arrows, Home/End, selection, undo/redo, clipboard,
-  IME preedit/commit, repeats). Routing is by `.key(..)` +
-  `cx.focused_key()`, never by label — two same-label fields stay
-  distinct.
+  `Cx::edit_field` (preferred: routes by the `TextEdit` instance id
+  stamped by `view_auto` — no `.key(..)` needed, never by label) or,
+  for explicitly keyed fields, `Cx::edit_text` after matching
+  `cx.focused_key()` (arrows, Home/End, selection, undo/redo,
+  clipboard, IME preedit/commit, repeats). Two same-label fields
+  stay distinct under both routings.
 - **Focus**: Tab stop; the runtime moves the ring by focus events
   and repaints old+new holders. Caret follows focus-following scroll
   when the app calls `Cx::scroll_focused_into_view`.
@@ -94,8 +96,13 @@ Conventions used below:
   with a hairline `border_strong` border so it reads as a control.
 - **Input**: pointer press+release on the same node activates;
   Enter/Space on the focused button activates; AT Click activates.
-  One reducer per button: `.action(ID)` → `on_action`, *or*
-  `.key(..)` + `AppEvent::Activate` — never both.
+  One reducer per button: `.on_press(msg)` → `App::on_message`
+  (preferred whenever the click carries data; element messages
+  rebuild exactly once, D2), *or* `.action(ID)` → `on_action`, *or*
+  `.key(..)` + `AppEvent::Activate` — never two on one control
+  (`ZELO-015` reports action+message, and the message wins).
+  `on_press` also makes the node focusable and Button-roled when it
+  has no role, so keyboard/AT activation needs no extra wiring.
 - **Focus**: Tab stop iff enabled. Activation never fires on key
   repeat.
 - **A11y**: Button role; name = label (a descendant text child with

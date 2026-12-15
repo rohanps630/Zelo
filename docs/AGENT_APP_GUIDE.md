@@ -126,11 +126,14 @@ Widget habits worth copying:
   state-free (`view_auto` underneath): focus rings and the caret paint
   declaratively when the field holds focus. And `button_auto`'s older
   3-arg form is gone, `enabled` is explicit.
-- **Activation has one reducer.** Give a control an `.action(ID)` and
-  handle it in `on_action` (pointer, keyboard, and assistive tech all
-  funnel there). The alternative — `.key(..)` plus matching
-  `AppEvent::Activate` in `on_event` — is for controls without actions.
-  Pick one per control, never both.
+- **Activation has one reducer.** A control that carries data (a row id,
+  a command) gets `.on_press(Msg::Delete(id))` and you handle it in
+  `on_message` — pointer, keyboard and assistive tech all deliver the
+  same typed payload, and element messages always rebuild once (D2).
+  Payload-less controls can use `.action(ID)` + `on_action` instead.
+  Never both on one control (`ZELO-015` reports it, the message wins);
+  `.key(..)` + `AppEvent::Activate` matching is the fallback for controls
+  with neither.
 - **`field_with(&theme, label, required, control, helper, error)`** renders
   label row + control + exactly one of error line (announced
   `"{label}: {message}"`) or helper text, and gives the control `label` as
@@ -139,6 +142,11 @@ Widget habits worth copying:
   `cx.edit_field(&mut self.field, &event).into()` — the `TextEdit`
   instance id decides, so two same-label fields never conflate and no key
   is needed.
+- **Ambient theme via `cx.theme()`.** Override `App::theme()` once
+  (default `Theme::dark()`); every handler context carries the copy, so
+  `let theme = *cx.theme();` replaces threading `&Theme` by hand.
+  Widgets still take `&Theme` explicitly — pass `cx.theme()` (or the
+  copy) to them. There is no automatic light/dark following yet.
 
 ### Keyboard patterns the runtime owns
 
@@ -147,7 +155,8 @@ WAI-ARIA-style arrow/Home/End movement, roving Tab stops (one stop per
 group), list typeahead, and Escape-as-`AppEvent::Dismiss` for the
 topmost dialog/menu scope — no per-widget key code. Held keys repeat as
 `AppEvent::KeyRepeat` (activation never fires on repeats; editing and
-traversal treat repeats like presses via `Cx::edit_text`).
+traversal treat repeats like presses via `Cx::edit_field` — and
+`Cx::edit_text` for explicitly key-routed fields).
 
 Combobox precision (Phase 10 build-off): opening the panel is not
 enough for arrow navigation — arrows act on the roving `MenuItem`

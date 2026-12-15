@@ -92,6 +92,8 @@ updated in the same change.
 - **Identity:** unkeyed children inherit positional identity (documented):
   inserting/removing unkeyed siblings shifts focus/state by slot. Key dynamic
   lists. Duplicate sibling keys are reported and deterministically re-keyed.
+  Debug builds report `ZELO-016` once when an unkeyed sibling count
+  changes around the focused (or motion/interaction-live) node.
   `table`/`table_auto` rows are positional by construction (rows carry no
   ids): for data-keyed identity at scale use the `VirtualList` composition
   (rows keyed by data id) shown by the reference app. Toast dismissal is
@@ -228,7 +230,10 @@ updated in the same change.
   after its first present (H9). OS appearance is followed live via
   `ThemeChanged` (catalog/reference start in the OS theme; an explicit
   toggle pins an override; explicit `with_theme` stays pinned for
-  tests/goldens). Accessibility display settings (Reduce Motion /
+  tests/goldens). There is no automatic light/dark following in
+  `App::theme` itself (fixed default `Theme::dark()`): an app that wants
+  OS following handles `ThemeChanged` and flips its own override.
+  Accessibility display settings (Reduce Motion /
   Increase Contrast / Reduce Transparency) are probed on macOS by
   reading `com.apple.universalaccess` through `defaults` (the objc2
   getters are `unsafe fn`s this workspace denies; the domain is

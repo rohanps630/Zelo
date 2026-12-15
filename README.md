@@ -47,6 +47,39 @@ CI workflow can build anywhere (private repositories need a token secret).
 
 Agents: start at `docs/llms.txt`; the full generated API surface is `docs/API_BRIEF.md`.
 
+The generated app is a counter plus a text field in about 20 lines —
+typed payloads, instance-id field binding, ambient theme, one-line window:
+
+```rust
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Msg { Add, Clear }
+
+struct CounterApp { count: u32, draft: TextEdit }
+
+impl App for CounterApp {
+    fn view(&mut self, cx: &mut Cx<'_>) -> El {
+        let theme = *cx.theme();
+        col().key("root").gap(theme.space_md).children([
+            text(format!("Count: {}", self.count)).fg(theme.text),
+            button("Add one").on_press(Msg::Add),
+            self.draft.view_auto(&theme, true).w(300.0),
+            button("Clear").on_press(Msg::Clear),
+        ])
+    }
+    fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
+        cx.edit_field(&mut self.draft, &event).into()
+    }
+    fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
+        match message.downcast_ref::<Msg>() {
+            Some(Msg::Add) => self.count = self.count.saturating_add(1),
+            Some(Msg::Clear) => { self.count = 0; self.draft.set_text(""); }
+            None => {}
+        }
+        Update::None // Element messages rebuild automatically.
+    }
+}
+```
+
 ## Quick verification
 
 From a fresh clone (these are exactly the CI gates):

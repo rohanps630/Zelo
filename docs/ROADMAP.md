@@ -107,3 +107,19 @@
 - [x] Headless offscreen readback parity test vs `CpuRenderer` within tolerance
 - [x] Opt-in `muda` native menu bar (`menu-bar` feature) via `MenuBarSpec` on `WindowOptions`, clicks routed to `App::on_action`
 - [x] `cargo deny check advisories bans licenses sources` green locally (cargo-deny 0.22.3); `deny.toml` allow-list updated for the GPU/menu stacks
+
+## Phase 14 — Explicit ergonomics (React-ease, ADR 0006)
+
+Delivered in code (full gate deferred to the follow-up build session):
+
+- [x] Typed element messages (`.on_press` → `on_message`, guaranteed single
+  rebuild, `ZELO-015`) and accessible-by-construction controls (D15)
+- [x] Field binding by instance id (`cx.edit_field`), ambient theme
+  (`App::theme`/`cx.theme()`), conditional builders, one-line windows
+- [x] Composition pattern example (plain structs, instance-id messages)
+- [x] Debug positional-identity warning (`ZELO-016`), source-located
+  elements (`Node::source()`), located diagnostics (`ZELO-017`…`022`,
+  `report_json`), one-call `verify_app`, user-app snapshots, any-app inspect
+- [x] `zelo new` generator, eight production recipes, generated API brief
+  (`zelo api`) + `docs/llms.txt` agent index
+- [x] Docs: `docs/FROM_REACT.md`, `docs/MIGRATING.md`, README quick start
