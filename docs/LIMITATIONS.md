@@ -142,13 +142,14 @@ updated in the same change.
   group layers are deliberately not built.
 - **GPU workload scope (measured, Phase 8a):** on an Apple M4 the
   headless GPU backend (full-frame render + per-frame readback)
-  beats the CPU rasterizer on full-repaint gradient (~6×), shadow
+  beats the CPU rasterizer on full-repaint gradient (~7×), shadow
   (~6×), and large-window scenes, and loses on text-heavy and
   dirty-rect incremental frames (hover/scroll/tick: GPU renders the
   whole frame, CPU repaints only dirty rects). Steady 10k-text
-  frames measure ~79 ms GPU vs ~1.2 ms CPU; roughly half is the
-  texture cache's O(n) recency scan per lookup (temporary-probe
-  attribution, reverted), the rest per-command draws and readback.
+  frames re-measure ~39 ms GPU vs ~1.2 ms CPU (2026-12-17, post
+  epoch-LRU; the cache's former O(n) recency scan accounted for
+  roughly half the original ~79 ms, probe attribution now landed),
+  the rest per-command draws and readback.
   Text shaping/masks, path masks, and image decode stay CPU-owned
   in both backends. Full table, method, and revisit conditions:
   [GPU.md](GPU.md). The reference app was not GPU-timed as a binary
