@@ -3,7 +3,7 @@
 //! bind groups, via the caller) instead of clearing everything at an
 //! entry-count cap — the cliff measured at 256 text runs in G6.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use zelo_core::ImageId;
 
@@ -31,14 +31,19 @@ impl TextureKey {
 struct Entry<V> {
     value: V,
     bytes: usize,
+    /// Recency epoch of the last `get`/`insert` touching this entry.
+    last_used: u64,
 }
 
-/// LRU cache with a byte budget. `get` and `insert` mark recency;
-/// inserting past the budget evicts least-recently-used entries (never
-/// the just-inserted one) and returns their keys for group cleanup.
+/// LRU cache with a byte budget. `get` and `insert` mark recency in
+/// O(1) via a monotonic epoch counter (no ordered-list scan per
+/// lookup — the Phase 8a profile showed the old `VecDeque` position
+/// scan cost ~half the 10k-text GPU frame time); inserting past the
+/// budget evicts the lowest-epoch entries (never the just-inserted
+/// one) and returns their keys for group cleanup.
 pub(super) struct TextureCache<V> {
     entries: HashMap<TextureKey, Entry<V>>,
-    order: VecDeque<TextureKey>,
+    tick: u64,
     bytes: usize,
     budget: usize,
     hits: usize,
@@ -49,7 +54,7 @@ impl<V> TextureCache<V> {
     pub(super) fn new(budget: usize) -> Self {
         Self {
             entries: HashMap::new(),
-            order: VecDeque::new(),
+            tick: 0,
             bytes: 0,
             budget,
             hits: 0,
@@ -76,10 +81,10 @@ impl<V> TextureCache<V> {
     }
 
     fn touch(&mut self, key: TextureKey) {
-        if let Some(pos) = self.order.iter().position(|k| *k == key) {
-            let _ = self.order.remove(pos);
+        self.tick = self.tick.wrapping_add(1);
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.last_used = self.tick;
         }
-        self.order.push_back(key);
     }
 
     /// Presence check only: no stats change, no recency touch.
@@ -102,23 +107,34 @@ impl<V> TextureCache<V> {
     /// Inserts (or replaces) `key` with `bytes` of GPU memory, evicting
     /// LRU entries until the budget holds. Returns evicted keys.
     pub(super) fn insert(&mut self, key: TextureKey, value: V, bytes: usize) -> Vec<TextureKey> {
-        if let Some(old) = self.entries.insert(key, Entry { value, bytes }) {
+        if let Some(old) = self.entries.insert(
+            key,
+            Entry {
+                value,
+                bytes,
+                last_used: 0,
+            },
+        ) {
             self.bytes = self.bytes.saturating_sub(old.bytes);
         }
         self.bytes = self.bytes.saturating_add(bytes);
         self.touch(key);
         let mut evicted = Vec::new();
-        while self.bytes > self.budget && self.order.len() > 1 {
-            let Some(front) = self.order.front().copied() else {
+        while self.bytes > self.budget && self.entries.len() > 1 {
+            // Eviction is the rare path: a linear min-epoch scan here
+            // keeps every lookup O(1).
+            let victim = self
+                .entries
+                .iter()
+                .filter(|(candidate, _)| **candidate != key)
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(candidate, _)| *candidate);
+            let Some(victim) = victim else {
                 break;
             };
-            if front == key {
-                break;
-            }
-            let _ = self.order.pop_front();
-            if let Some(entry) = self.entries.remove(&front) {
+            if let Some(entry) = self.entries.remove(&victim) {
                 self.bytes = self.bytes.saturating_sub(entry.bytes);
-                evicted.push(front);
+                evicted.push(victim);
             }
         }
         evicted
@@ -173,6 +189,27 @@ mod tests {
         assert_eq!(cache.bytes(), 25);
         assert_eq!(cache.len(), 1);
         assert_eq!(cache.get(mask(1)), Some(&2));
+    }
+
+    #[test]
+    fn recency_stays_exact_after_many_touches() {
+        let mut cache = TextureCache::new(120);
+        for key in 1..=4_u64 {
+            assert!(cache.insert(mask(key), key as u32, 30).is_empty());
+        }
+        assert_eq!(cache.get(mask(1)), Some(&1));
+        // 2 is now least-recently-used.
+        assert_eq!(cache.insert(mask(5), 5, 30), vec![mask(2)]);
+        assert_eq!(cache.get(mask(3)), Some(&3));
+        assert_eq!(cache.get(mask(4)), Some(&4));
+        // 1 is now least-recently-used.
+        assert_eq!(cache.insert(mask(6), 6, 30), vec![mask(1)]);
+        assert_eq!(cache.get(mask(1)), None);
+        assert_eq!(cache.get(mask(2)), None);
+        for key in [3_u64, 4, 5, 6] {
+            assert_eq!(cache.get(mask(key)), Some(&(key as u32)));
+        }
+        assert_eq!(cache.bytes(), 120);
     }
 
     #[test]
