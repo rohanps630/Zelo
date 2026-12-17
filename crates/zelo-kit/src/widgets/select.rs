@@ -225,7 +225,7 @@ pub(crate) fn select_menu_core(
                         .w(CHEVRON_SIZE)
                         .h(CHEVRON_SIZE)
                         .flex_shrink(0.0)
-                        .fg(theme.accent)
+                        .fg(theme.accent_on_subtle())
                         .icon(IconKind::Check),
                 );
             }

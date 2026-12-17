@@ -105,6 +105,32 @@ fn switch_off_track_and_knob_meet_non_text_contrast() {
 }
 
 #[test]
+fn accent_on_subtle_clears_text_contrast_on_the_composited_tint() {
+    // Glyphs/text on `accent_subtle` fills sit on the tint composited
+    // over the surface beneath (sRGB alpha blend, as the harness
+    // computes effective backgrounds): `accent` itself fell to
+    // ~3.5:1 on the dark tint after the visual polish widened the
+    // surface ladder, hence `accent_on_subtle`.
+    for theme in [Theme::dark(), Theme::light()] {
+        let tint = theme.accent_subtle;
+        let alpha = f32::from(tint.a) / 255.0;
+        for (name, surface) in theme.surfaces() {
+            let blended = Color::rgb(
+                (f32::from(tint.r) * alpha + f32::from(surface.r) * (1.0 - alpha)) as u8,
+                (f32::from(tint.g) * alpha + f32::from(surface.g) * (1.0 - alpha)) as u8,
+                (f32::from(tint.b) * alpha + f32::from(surface.b) * (1.0 - alpha)) as u8,
+            );
+            let ratio = theme.accent_on_subtle().contrast_ratio(blended);
+            assert!(
+                ratio >= 4.5,
+                "accent_on_subtle on subtle-over-{name} is only {ratio:.2}:1 (dark={})",
+                theme.dark
+            );
+        }
+    }
+}
+
+#[test]
 fn metric_scale_keeps_the_documented_relationships() {
     // H11/C5 (Phase 4): one scale, documented variants only.
     for theme in [Theme::dark(), Theme::light()] {

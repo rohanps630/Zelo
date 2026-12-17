@@ -66,7 +66,7 @@ pub fn progress_labeled(theme: &Theme, label: &str, value: f32, width: f32) -> E
 #[track_caller]
 pub fn badge(theme: &Theme, label: &str, accent: bool) -> El {
     let (bg, fg) = if accent {
-        (theme.accent_subtle, theme.accent)
+        (theme.accent_subtle, theme.accent_on_subtle())
     } else {
         (theme.surface_hover, theme.text_secondary)
     };

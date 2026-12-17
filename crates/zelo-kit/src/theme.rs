@@ -339,7 +339,7 @@ impl Theme {
             accent: Color::rgb(110, 168, 254),
             accent_hover: Color::rgb(125, 179, 255),
             accent_active: Color::rgb(92, 151, 236),
-            accent_subtle: Color::rgba(110, 168, 254, 56),
+            accent_subtle: Color::rgba(110, 168, 254, 40),
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(10, 16, 28),
@@ -413,7 +413,7 @@ impl Theme {
             accent: Color::rgb(22, 78, 196),
             accent_hover: Color::rgb(38, 102, 230),
             accent_active: Color::rgb(20, 72, 180),
-            accent_subtle: Color::rgba(22, 78, 196, 40),
+            accent_subtle: Color::rgba(22, 78, 196, 26),
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
@@ -480,6 +480,20 @@ impl Theme {
             ("text_secondary", self.text_secondary),
             ("text_muted", self.text_muted),
         ]
+    }
+
+    /// Foreground for text/glyphs painted on `accent_subtle` fills
+    /// (badges, selected-row checks): `accent` itself reaches only
+    /// ~3.5:1 on the composited tint, so each theme steps outward —
+    /// a pale blue in dark, a deep blue in light — clearing 4.5:1
+    /// on the tint over every surface (unit-tested).
+    #[must_use]
+    pub fn accent_on_subtle(&self) -> Color {
+        if self.dark {
+            Color::rgb(178, 216, 255)
+        } else {
+            Color::rgb(12, 52, 158)
+        }
     }
 }
 

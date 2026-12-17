@@ -243,7 +243,7 @@ fn menu_check_slot(theme: &Theme, selected: bool) -> El {
         .h(MENU_CHECK_SIZE)
         .flex_shrink(0.0);
     if selected {
-        slot.fg(theme.accent).icon(IconKind::Check)
+        slot.fg(theme.accent_on_subtle()).icon(IconKind::Check)
     } else {
         slot
     }
