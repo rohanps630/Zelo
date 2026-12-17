@@ -13,8 +13,11 @@ use zelo_core::{Point, Rect, Size};
 
 mod geometry;
 mod menu_action;
+mod pacing;
 mod present;
 mod settings;
+
+use pacing::animation_pacing;
 
 use present::theme_is_dark;
 
@@ -69,6 +72,7 @@ pub(crate) struct WinitRunner<A: PlatformApp> {
     pub(crate) access: Option<Adapter>,
     pub(crate) bridge: Arc<AccessBridge>,
     fatal_error: Option<PlatformError>,
+    next_animation_frame: Option<std::time::Instant>,
 }
 
 impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
@@ -443,16 +447,18 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         {
             active.request_redraw();
         }
-
         let mut wake: Option<std::time::Instant> = None;
         if self.app.wants_animation() {
-            // Relaxed on battery / in low-power mode when the opt-in
-            // power monitor is running; the normal tick otherwise.
-            let frame = crate::power::recommended_frame_interval(crate::power::power_snapshot());
-            wake = Some(now + frame.max(ANIMATION_FRAME));
-            if let Some(active) = self.active.as_mut() {
+            let frame = crate::power::recommended_frame_interval(crate::power::power_snapshot())
+                .max(ANIMATION_FRAME);
+            let (due, redraw) = animation_pacing(self.next_animation_frame, now, frame);
+            self.next_animation_frame = Some(due);
+            if redraw && let Some(active) = self.active.as_mut() {
                 active.request_redraw();
             }
+            wake = Some(wake.map_or(due, |current| current.min(due)));
+        } else {
+            self.next_animation_frame = None;
         }
         if let Some(deadline) = self.app.next_timer_deadline() {
             wake = Some(wake.map_or(deadline, |current| current.min(deadline)));
@@ -530,6 +536,7 @@ fn run_winit_app_inner<A: PlatformApp>(
         menu_spec,
         settings: None,
         presenter_factory,
+        next_animation_frame: None,
     };
 
     event_loop

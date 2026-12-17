@@ -269,7 +269,7 @@ pub fn build_tree_update(
 /// True when `child` is a `Text` node repeating its parent control's
 /// accessible name (the labelled checkbox/radio row shape: the row
 /// carries the label, a text child paints the same words).
-fn is_duplicate_name_child(arena: &Arena, child: NodeId, parent_name: Option<&str>) -> bool {
+pub fn is_duplicate_name_child(arena: &Arena, child: NodeId, parent_name: Option<&str>) -> bool {
     let Some(name) = parent_name else {
         return false;
     };
@@ -292,7 +292,7 @@ fn byte_to_character_index(text: &str, byte: usize) -> usize {
 
 /// Concatenates visible descendant `Text` nodes (depth-first, space-joined,
 /// capped) into a synthesised accessible name for an unlabeled control.
-fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
+pub fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
     const MAX_NAME_CHARS: usize = 256;
     let mut parts: Vec<String> = Vec::new();
     let mut total = 0_usize;

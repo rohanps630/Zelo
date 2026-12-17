@@ -106,15 +106,15 @@ impl<A: App> WebState<A> {
     /// the exact tokens the widgets paint with.
     pub(super) fn sync_theme_css(&mut self) {
         let theme = self.runtime.ambient_theme();
-        let css = crate::theme_css_vars(&theme);
-        if css == self.last_theme_css {
+        if self.last_theme == Some(theme) {
             return;
         }
         #[cfg(target_arch = "wasm32")]
         if let Err(error) = crate::theme_sync::sync_theme_css_vars(&theme) {
             log_error("zelo-web theme CSS sync failed", &error);
+            return; // keep the old value so the next frame retries
         }
-        self.last_theme_css = css;
+        self.last_theme = Some(theme);
     }
 
     pub(crate) fn frame(&mut self) {

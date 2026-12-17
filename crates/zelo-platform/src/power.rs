@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How often the background sampler re-probes platform power state.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -115,6 +115,33 @@ pub const fn recommended_frame_interval(snapshot: PowerSnapshot) -> Duration {
 
 /// Process-global state written by [`start_power_monitor`].
 static GLOBAL: PowerState = PowerState::new();
+/// Claimed by the first global monitor; later starts are inert handles.
+static GLOBAL_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Atomically claim (or decline) the single global sampler slot.
+fn claim_slot(flag: &AtomicBool) -> bool {
+    flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+/// Releases a previously claimed sampler slot.
+fn release_slot(flag: &AtomicBool) {
+    flag.store(false, Ordering::Release);
+}
+
+/// Longest of the monotonic and wall-clock gaps. A suspended machine
+/// freezes both, but some platforms pause the monotonic clock too, so the
+/// wall clock is the authoritative fallback for sleep detection.
+fn sampling_elapsed(
+    last_mono: Instant,
+    now_mono: Instant,
+    last_wall: SystemTime,
+    now_wall: SystemTime,
+) -> Duration {
+    now_mono
+        .duration_since(last_mono)
+        .max(now_wall.duration_since(last_wall).unwrap_or(Duration::ZERO))
+}
 
 /// Snapshot of the global state (defaults until a monitor is started).
 #[must_use]
@@ -128,6 +155,8 @@ pub fn power_snapshot() -> PowerSnapshot {
 pub struct PowerMonitor {
     stop: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
+    /// True only for the handle that owns the process-global sampler slot.
+    owns_global: bool,
 }
 
 impl PowerMonitor {
@@ -137,6 +166,10 @@ impl PowerMonitor {
         if let Some(handle) = self.handle.take() {
             // The sleeper wakes at least every 100 ms to re-check `stop`.
             let _ = handle.join();
+        }
+        if self.owns_global {
+            self.owns_global = false;
+            release_slot(&GLOBAL_RUNNING);
         }
     }
 }
@@ -153,7 +186,18 @@ impl Drop for PowerMonitor {
 /// the measured sleep gap, and publishes the flags atomically.
 #[must_use]
 pub fn start_power_monitor() -> PowerMonitor {
-    start_monitor_on(&GLOBAL)
+    if !claim_slot(&GLOBAL_RUNNING) {
+        // An inert handle: stopping it must not clear the owner's slot, and
+        // it spawns no second `pmset` sampler.
+        return PowerMonitor {
+            stop: Arc::new(AtomicBool::new(false)),
+            handle: None,
+            owns_global: false,
+        };
+    }
+    let mut monitor = start_monitor_on(&GLOBAL);
+    monitor.owns_global = true;
+    monitor
 }
 
 /// Starts a sampler thread feeding `state` instead of the global.
@@ -164,20 +208,28 @@ pub fn start_monitor_on(state: &'static PowerState) -> PowerMonitor {
     let handle = std::thread::Builder::new()
         .name("zelo-power-monitor".to_owned())
         .spawn(move || {
-            let mut last = Instant::now();
+            let mut last_mono = Instant::now();
+            let mut last_wall = SystemTime::now();
             while !thread_stop.load(Ordering::Relaxed) {
                 sleep_poll_once(&thread_stop);
                 if thread_stop.load(Ordering::Relaxed) {
                     break;
                 }
-                let now = Instant::now();
+                let now_mono = Instant::now();
+                let now_wall = SystemTime::now();
                 let (on_battery, low_power_mode) = probe_platform_power();
-                state.step(now.duration_since(last), on_battery, low_power_mode);
-                last = now;
+                let elapsed = sampling_elapsed(last_mono, now_mono, last_wall, now_wall);
+                state.step(elapsed, on_battery, low_power_mode);
+                last_mono = now_mono;
+                last_wall = now_wall;
             }
         })
         .ok();
-    PowerMonitor { stop, handle }
+    PowerMonitor {
+        stop,
+        handle,
+        owns_global: false,
+    }
 }
 
 /// Sleeps one poll interval in short slices so `stop` stays responsive.
@@ -333,5 +385,33 @@ mod tests {
         assert!(parse_pmset_low_power("Low power mode: On"));
         assert!(!parse_pmset_low_power("lowpowermode 0"));
         assert!(!parse_pmset_low_power("battery 80%"));
+    }
+
+    #[test]
+    fn sampling_elapsed_prefers_the_wall_clock_gap() {
+        let mono = Instant::now();
+        let later = mono + Duration::from_millis(10);
+        let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
+        let wall_later = wall + Duration::from_secs(30);
+        assert_eq!(
+            sampling_elapsed(mono, later, wall, wall_later),
+            Duration::from_secs(30),
+            "a paused monotonic clock is covered by the wall clock"
+        );
+        assert_eq!(
+            sampling_elapsed(mono, later, wall, wall),
+            Duration::from_millis(10),
+            "the monotonic gap still drives normal sampling"
+        );
+    }
+
+    #[test]
+    fn a_duplicate_start_cannot_reclaim_the_global_slot() {
+        let flag = AtomicBool::new(false);
+        assert!(claim_slot(&flag));
+        assert!(!claim_slot(&flag), "a second start is inert");
+        release_slot(&flag);
+        assert!(claim_slot(&flag), "stopping the owner frees the slot");
+        release_slot(&flag);
     }
 }

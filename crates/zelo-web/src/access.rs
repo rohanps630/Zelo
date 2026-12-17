@@ -129,7 +129,7 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
         }
         let name = match &node.label {
             Some(label) => Some(label.clone()),
-            None if node.role.is_control() => crate::state::descendant_text(arena, id),
+            None if node.role.is_control() => zelo::paint::access::descendant_text(arena, id),
             None => None,
         };
         let dup_name: Option<String> = if node.role.is_control() {
@@ -199,7 +199,7 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
             .copied()
             .filter(|child| arena.get(*child).is_some_and(|child| child.visible))
             .filter(|child| {
-                !crate::state::is_duplicate_name_child(arena, *child, dup_name.as_deref())
+                !zelo::paint::access::is_duplicate_name_child(arena, *child, dup_name.as_deref())
             })
             .collect();
         effective.reverse();
