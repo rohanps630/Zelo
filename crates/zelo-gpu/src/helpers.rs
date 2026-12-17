@@ -465,3 +465,14 @@ impl GpuRenderer {
         surface
     }
 }
+
+/// Mask colour and draw tint for a text run. Coloured spans are painted in
+/// the mask, so the base colour belongs there and the tint stays identity;
+/// uncolored runs keep the colour-agnostic mask + draw-time tint fast path.
+pub(crate) fn text_mask_and_tint(color: Color, has_colored_spans: bool) -> (Color, [f32; 4]) {
+    if has_colored_spans {
+        (color, [1.0, 1.0, 1.0, 1.0])
+    } else {
+        (Color::WHITE, crate::encode::rgba(color))
+    }
+}

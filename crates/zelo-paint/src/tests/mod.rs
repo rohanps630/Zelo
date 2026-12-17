@@ -477,4 +477,5 @@ fn descendants_inherit_interaction_but_nested_controls_do_not() -> Result<(), ze
 }
 
 mod dirty;
+mod dirty_ancestor;
 mod interaction;

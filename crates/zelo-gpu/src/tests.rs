@@ -3,6 +3,7 @@
 //! anti-aliased edges).
 
 use super::*;
+use crate::{encode::finalize_uniforms, helpers::text_mask_and_tint};
 use zelo_core::{
     Color, GradientStop, LinearGradient, PathData, PathSegment, PathStyle, Point, Rect,
 };
@@ -315,4 +316,33 @@ fn gpu_cpu_parity_direct_present_srgb_matches_headless() {
             && (i32::from(fill.b) - 240).abs() <= 3,
         "sRGB shaded fill matches CPU bytes: {fill:?}"
     );
+}
+
+#[test]
+fn colored_spans_are_not_multiplied_by_the_base_text_tint() {
+    let base = Color::rgb(255, 0, 0);
+    let (mask, tint) = text_mask_and_tint(base, true);
+    assert_eq!(mask, base, "the base colour belongs in the coloured mask");
+    assert_eq!(tint, [1.0, 1.0, 1.0, 1.0], "identity draw tint");
+
+    let (mask, tint) = text_mask_and_tint(base, false);
+    assert_eq!(mask, Color::WHITE, "uncolored runs share one white mask");
+    assert_eq!(tint, rgba(base), "uncolored runs tint at draw time");
+}
+
+#[test]
+fn a_transparent_tint_survives_uniform_finalization() {
+    let uniforms = finalize_uniforms(
+        DrawUniforms {
+            kind: 3.0,
+            fill: [0.0; 4],
+            ..DrawUniforms::default()
+        },
+        false,
+    );
+    assert_eq!(
+        uniforms.fill, [0.0; 4],
+        "Color::TRANSPARENT must never be rewritten to an opaque white tint"
+    );
+    assert_eq!(uniforms.uv, [0.0, 0.0, 1.0, 1.0]);
 }

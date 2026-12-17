@@ -2,7 +2,7 @@
 
 use super::masks::{path_bounds, shifted_path};
 use super::*;
-use crate::helpers::command_key;
+use crate::helpers::{command_key, text_mask_and_tint};
 
 impl GpuRenderer {
     pub(crate) fn render_inner(
@@ -235,15 +235,15 @@ impl GpuRenderer {
                     selection_color,
                     caret_color,
                 } => {
-                    // CPU parity (`text.rs`): the CPU snaps the run origin
-                    // to `round(origin_y_px)` before adding glyph rows, so
-                    // the mask depends on the origin's fractional row only
-                    // through that rounding: `phase_y` (0 or 1 rows below
-                    // `floor`). Keying on the phase, not the raw fraction,
-                    // lets every scroll offset in the same rounding bucket
-                    // share one mask; the quad sits on the whole row
-                    // `row_px` (nearest sampling of a fractionally placed
-                    // quad would round the run the wrong way at `.5`).
+                    let has_colored_spans = spans.iter().any(|span| span.color.is_some());
+                    let (mask_color, fill) = text_mask_and_tint(color, has_colored_spans);
+                    // No glyphs to draw and no span colour to inherit.
+                    if color.a == 0 && !has_colored_spans {
+                        continue;
+                    }
+                    // CPU parity (`text.rs`): key on the rounded row phase,
+                    // not the raw fraction, so scroll offsets in one bucket
+                    // share a mask; the quad sits on the whole row `row_px`.
                     let origin_y_px = (origin.y + offset.y) * scale;
                     let row_px = origin_y_px.floor();
                     let phase_y = origin_y_px.round() - row_px;
@@ -255,7 +255,10 @@ impl GpuRenderer {
                         weight.value().to_bits().hash(hasher);
                         family.hash(hasher);
                         font_style.hash(hasher);
-                        // Colour is a draw-time tint (T21), not mask-key material.
+                        // Coloured masks depend on the base colour (T21).
+                        if has_colored_spans {
+                            (color.r, color.g, color.b, color.a).hash(hasher);
+                        }
                         frame.width.to_bits().hash(hasher);
                         frame.height.to_bits().hash(hasher);
                         wrap.hash(hasher);
@@ -314,11 +317,12 @@ impl GpuRenderer {
                                 (mask_w * scale).ceil() as u32,
                                 (mask_h * scale).ceil() as u32 + u32::from(phase_y > 0.0),
                                 |list| {
+                                    // Coloured spans live in the mask itself.
                                     let mut spec = zelo_paint::TextRunSpec::new(
                                         Point::new(0.0, phase_y / scale),
                                         text,
                                         font_size,
-                                        Color::WHITE,
+                                        mask_color,
                                     )
                                     .weight(weight)
                                     .family(family)
@@ -394,7 +398,7 @@ impl GpuRenderer {
                             est_h * scale,
                         ];
                         base.kind = 3.0;
-                        base.fill = rgba(color);
+                        base.fill = fill;
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view,
@@ -404,6 +408,9 @@ impl GpuRenderer {
                     }
                 }
                 PaintCommand::Icon { rect, kind, color } => {
+                    if color.a == 0 {
+                        continue;
+                    }
                     // Colour tints at draw time (T21), never in the key.
                     let key = command_key(2, scale, |hasher| {
                         use std::hash::Hash;
@@ -479,6 +486,10 @@ impl GpuRenderer {
                     if let Some(view) = view {
                         base.rect = physical(rect);
                         base.kind = 3.0;
+                        // Masks are white alpha-only: tint must be identity.
+                        // Never rely on a zero-fill sentinel, which would
+                        // turn a real Color::TRANSPARENT draw white.
+                        base.fill = [1.0, 1.0, 1.0, 1.0];
                         draws.push(Draw::Textured {
                             uniforms: base,
                             view,
@@ -506,6 +517,7 @@ impl GpuRenderer {
                         let (dst, src) = zelo_core::fit_into(rect, size, fit);
                         base.rect = physical(dst);
                         base.kind = 3.0;
+                        base.fill = [1.0, 1.0, 1.0, 1.0];
                         base.radius = radius * scale;
                         base.uv = [src.x, src.y, src.width, src.height];
                         draws.push(Draw::Textured {

@@ -271,21 +271,27 @@ fn emit_tree(
             stack[top].transformed = transformed;
             let visual = node.dirty.contains(DirtyFlags::PAINT)
                 || node.dirty.contains(DirtyFlags::TRANSFORM);
-            if visual || node.prev_bounds != node.bounds || node.prev_offset != node.offset {
+            if visual
+                || node.prev_bounds != node.bounds
+                || node.prev_offset != node.offset
+                || stack[top].prev_accum != stack[top].accum
+            {
                 // Both the previous and the current screen positions
-                // repaint: a moved transform leaves its old pixels behind
-                // exactly like a layout move.
-                let region = node
+                // repaint: a moved transform (ours or an ancestor's)
+                // leaves its old pixels behind exactly like a layout move.
+                // Clipping differs per frame, so record each rect with its
+                // own clip and never union an empty (zero) rect in.
+                let reach = focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach);
+                let previous = node
                     .prev_bounds
-                    .translated(stack[top].accum + node.prev_offset)
-                    .union(node.bounds.translated(total));
-                dirty_bounds(
-                    region,
-                    node.shadow,
-                    focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
-                    stack[top].clip,
-                    dirty,
-                );
+                    .translated(stack[top].prev_accum + node.prev_offset);
+                let current = node.bounds.translated(total);
+                if !previous.is_empty() {
+                    dirty_bounds(previous, node.shadow, reach, stack[top].prev_clip, dirty);
+                }
+                if !current.is_empty() {
+                    dirty_bounds(current, node.shadow, reach, stack[top].clip, dirty);
+                }
             }
 
             // Transform-only motion: the subtree paints in local
