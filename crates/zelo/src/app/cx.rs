@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use zelo_core::{
-    Arena, DirtyFlags, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey, PathData,
-    PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, set_focus,
+    Arena, DirtyFlags, Edges, ImageId, ImageStore, Keymap, MotionRegistry, NodeId, NodeKey,
+    PathData, PathId, PathStore, Point, Rect, Size, TextHitRequest, TextHitTest, set_focus,
 };
 use zelo_kit::{ClipboardText, EditOutcome, ScrollState, TextEdit};
 use zelo_platform::Clipboard;
@@ -380,6 +380,24 @@ impl Cx<'_> {
         }
     }
 
+    /// Content origin, clamped hit point, and wrap width for a text hit.
+    ///
+    /// Padding taller than a fixed-height box puts the raw origin below the
+    /// bottom edge; `f32::clamp` panics when min > max, so fold the origin into
+    /// the box first (also keeps clicks in normal boxes unchanged).
+    fn text_hit_geometry(bounds: Rect, padding: Edges, point: Point) -> (Point, Point, f32) {
+        let origin = Point::new(
+            bounds.x + padding.left,
+            (bounds.y + padding.top).min(bounds.bottom()),
+        );
+        let max_width = (bounds.width - padding.horizontal()).max(1.0);
+        let clamped = Point::new(
+            point.x.clamp(origin.x, origin.x + max_width),
+            point.y.clamp(origin.y, bounds.bottom()),
+        );
+        (origin, clamped, max_width)
+    }
+
     /// Maps `point` onto the character index inside `node`'s shaped text.
     ///
     /// Clicking anywhere in a single-line input or a multi-line textarea places
@@ -395,12 +413,7 @@ impl Cx<'_> {
         let font_size = target.font_size;
         let weight = target.font_weight;
         let padding = target.layout.padding;
-        let origin = Point::new(bounds.x + padding.left, bounds.y + padding.top);
-        let max_width = (bounds.width - padding.horizontal()).max(1.0);
-        let clamped = Point::new(
-            point.x.clamp(origin.x, origin.x + max_width),
-            point.y.clamp(origin.y, bounds.bottom()),
-        );
+        let (origin, clamped, max_width) = Self::text_hit_geometry(bounds, padding, point);
         let request = TextHitRequest::new(text, font_size, origin, clamped)
             .weight(weight)
             .family(target.font_family)
@@ -411,3 +424,7 @@ impl Cx<'_> {
         Some(hit.min(text.len()))
     }
 }
+
+#[cfg(test)]
+#[path = "cx/tests.rs"]
+mod tests;

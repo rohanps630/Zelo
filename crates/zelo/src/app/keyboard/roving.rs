@@ -123,6 +123,15 @@ fn flat_parent(
     None
 }
 
+/// A node the tab-stop collector can actually emit. The roving picker must
+/// use the same predicate, or it can choose a member the collector skips and
+/// orphan the whole group.
+fn eligible_tab_stop(arena: &Arena, id: NodeId) -> bool {
+    arena
+        .get(id)
+        .is_some_and(|node| node.focusable && !node.bounds.is_empty())
+}
+
 /// Tab stops inside `scope` in document order, with roving groups
 /// collapsed to their active member (checked member, else the focused
 /// member, else the first).
@@ -138,7 +147,7 @@ pub(super) fn collect_tab_stops(arena: &Arena, scope: NodeId) -> Vec<NodeId> {
         if !node.visible || node.disabled {
             continue;
         }
-        if node.focusable && !node.bounds.is_empty() {
+        if eligible_tab_stop(arena, id) {
             if is_roving_role(node.role) {
                 let group = (node.parent, node.role);
                 let chosen = active.iter().find(|(g, _)| *g == group).map(|(_, id)| *id);
@@ -149,14 +158,21 @@ pub(super) fn collect_tab_stops(arena: &Arena, scope: NodeId) -> Vec<NodeId> {
                         let pick = members
                             .iter()
                             .copied()
-                            .find(|m| arena.get(*m).is_some_and(|n| n.checked == Some(true)))
+                            .find(|m| {
+                                eligible_tab_stop(arena, *m)
+                                    && arena.get(*m).is_some_and(|n| n.checked == Some(true))
+                            })
+                            .or_else(|| {
+                                members.iter().copied().find(|m| {
+                                    eligible_tab_stop(arena, *m) && Some(*m) == arena.focused()
+                                })
+                            })
                             .or_else(|| {
                                 members
                                     .iter()
                                     .copied()
-                                    .find(|m| Some(*m) == arena.focused())
+                                    .find(|m| eligible_tab_stop(arena, *m))
                             })
-                            .or_else(|| members.first().copied())
                             .unwrap_or(id);
                         active.push((group, pick));
                         pick
@@ -480,10 +496,10 @@ pub(super) fn focus_scope(arena: &Arena) -> Option<NodeId> {
         let Some(node) = arena.get(id) else {
             continue;
         };
-        // An invisible subtree owns no scope: do not descend into it, so a
-        // dialog under a hidden wrapper cannot trap Tab (matching
-        // `collect_tab_stops` and the AccessKit tree).
-        if !node.visible {
+        // An invisible or disabled subtree owns no scope: do not descend,
+        // so an inert dialog cannot trap Tab (matching `collect_tab_stops`
+        // and `can_hold_focus`).
+        if !node.visible || node.disabled {
             continue;
         }
         if node.role == SemanticRole::Dialog {
@@ -509,10 +525,10 @@ pub(super) fn dismiss_scope(arena: &Arena) -> Option<(NodeId, Option<NodeKey>)> 
         let Some(node) = arena.get(id) else {
             continue;
         };
-        // As in `focus_scope`: never descend into an invisible subtree, so
-        // a hidden dialog/menu cannot swallow Escape meant for a visible
-        // scope.
-        if !node.visible {
+        // As in `focus_scope`: never descend into an invisible or disabled
+        // subtree, so an inert dialog/menu cannot swallow Escape meant for
+        // a visible scope.
+        if !node.visible || node.disabled {
             continue;
         }
         if matches!(

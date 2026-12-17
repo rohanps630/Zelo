@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use zelo_core::{
     Arena, NodeId, NodeKey, Point, PointerButton, SemanticRole, hit_interactive_key, hit_test,
-    set_focus,
+    is_effectively_visible, set_focus,
 };
 use zelo_platform::CursorIcon;
 
@@ -63,8 +63,9 @@ pub(super) struct Interaction {
     /// Button that set `pressed`; only Primary ever does (T7).
     pressed_button: Option<PointerButton>,
     clicks: u32,
-    /// Last primary press on the runtime's deterministic clock (T8).
-    last_press: Option<(Point, Duration, u32)>,
+    /// Last primary press: target key, point, deterministic clock, count (T8).
+    /// The key stops empty-space and cross-control presses inflating clicks.
+    last_press: Option<(NodeKey, Point, Duration, u32)>,
 }
 
 impl Interaction {
@@ -112,15 +113,28 @@ impl Interaction {
             }
             AppEvent::PointerDown { position, button } => {
                 let hovered = Target::at(arena, *position);
-                let changed = !same_control(hovered.as_ref(), self.hovered.as_ref())
-                    || self.pressed != hovered;
+                // A non-primary press updates hover, but never presses a
+                // control, so it must not report a press change (T7).
+                let mut changed = !same_control(hovered.as_ref(), self.hovered.as_ref());
                 self.hovered = hovered.clone();
                 // Only the primary button presses and counts clicks;
                 // secondary/middle presses never activate controls (T7).
                 if *button == PointerButton::Primary {
-                    self.clicks = click_count(self.last_press, *position, now);
-                    self.last_press = Some((*position, now, self.clicks));
-                    self.pressed = hovered;
+                    changed |= self.pressed != hovered;
+                    let same_target = self.last_press.is_some_and(|(key, _, _, _)| {
+                        hovered.as_ref().is_some_and(|t| t.key == key)
+                    });
+                    let previous = if same_target {
+                        self.last_press
+                            .map(|(_, point, at, count)| (point, at, count))
+                    } else {
+                        None
+                    };
+                    self.clicks = click_count(previous, *position, now);
+                    self.pressed = hovered.clone();
+                    // Empty-space presses never start a click sequence.
+                    self.last_press =
+                        hovered.map(|target| (target.key, *position, now, self.clicks));
                     self.pressed_button = Some(PointerButton::Primary);
                 }
                 changed
@@ -147,17 +161,34 @@ impl Interaction {
         }
     }
 
-    /// Drops stale hover or press targets that became disabled or unmounted.
+    /// Drops stale hover or press targets that became inert (by key) and
+    /// refreshes the surviving node handle and label from the live arena.
     pub(super) fn prune(&mut self, arena: &Arena) {
-        let is_live = |target: &Target| {
-            arena
-                .iter()
-                .any(|(_, node)| node.visible && !node.disabled && node.key == Some(target.key))
+        let resolve = |target: &Target| {
+            arena.iter().find_map(|(id, node)| {
+                if node.key != Some(target.key) {
+                    return None;
+                }
+                let interactive =
+                    node.focusable || node.role.is_control() || node.role == SemanticRole::Dialog;
+                // Ancestor-aware: a hidden/disabled wrapper makes the whole
+                // subtree inert, just as hit-testing and focus do.
+                (interactive && is_effectively_visible(arena, id)).then(|| (id, node.label.clone()))
+            })
         };
-        if self.hovered.as_ref().is_some_and(|target| !is_live(target)) {
+        let refresh = |target: &mut Target| {
+            if let Some((id, label)) = resolve(target) {
+                target.node = id;
+                target.label = label;
+                true
+            } else {
+                false
+            }
+        };
+        if self.hovered.as_mut().is_some_and(|target| !refresh(target)) {
             self.hovered = None;
         }
-        if self.pressed.as_ref().is_some_and(|target| !is_live(target)) {
+        if self.pressed.as_mut().is_some_and(|target| !refresh(target)) {
             self.pressed = None;
             self.pressed_button = None;
         }
