@@ -104,3 +104,18 @@ winit = "0.30"
 # in pure Rust, so stroked icon masks are bit-identical on every OS (Apple
 # libm returns acosf(-1.0) one ulp under pi; see zelo-cpu shapes tests).
 zeno = { version = "0.3", default-features = false, features = ["eval", "libm"] }
+
+# Faster iteration profiles (pure config; release defaults unchanged):
+# dev keeps line tables for backtraces without full debuginfo, tests drop it,
+# and `fast` is a tuned release for local benchmarking.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = 0
+
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
