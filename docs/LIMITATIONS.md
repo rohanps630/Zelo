@@ -85,11 +85,13 @@ updated in the same change.
   ADR in [TYPOGRAPHY.md](TYPOGRAPHY.md), pinned by
   `fractional_dpr_paints_integer_phases_only`. Line *breaking* at
   fractional scales gets 0.05 physical px of slack (exact-boundary
-  text, Phase 5 review fix), but a pre-existing core-layout defect
-  remains open: nested flex columns whose text wraps at a boundary
-  may expose a stale parent height at fractional DPR (found via the
-  catalog "Full name" field at 1.5x — that field is fixed by the
-  slack, general flex columns are not). See
+  text, Phase 5 review fix). A scale-only change also regrows
+  nested auto-height flex columns around a leaf that re-wraps at
+  the new scale (pinned by
+  `scale_change_regrows_nested_flex_columns` in
+  `crates/zelo-core/tests/layout_measure.rs`); the earlier
+  stale-parent-height symptom traced to the boundary wrap the
+  slack now absorbs. See
   [TYPOGRAPHY.md](TYPOGRAPHY.md#review-addendum-fractional-dpr-line-break-slack-2026-12-11).
 - **Layout:** margin, percent sizes, aspect ratio, row/column gaps, and
   `align_content` are supported (T32). Borders are paint-only by decision:
