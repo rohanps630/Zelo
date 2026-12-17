@@ -128,6 +128,20 @@ impl El {
                     None => NodeKey::child(Some(parent_key), index),
                 };
                 child.node.key = Some(key);
+                // A leaf has no descendants to truncate or de-duplicate.
+                // Its parent still validates the sibling key on completion.
+                if child.children.is_empty() {
+                    let leaf = PlannedNode {
+                        node: std::mem::take(&mut child.node),
+                        key,
+                        children: Vec::new(),
+                        truncated: false,
+                        duplicate_keys: 0,
+                        duplicate_example: None,
+                    };
+                    stack[top].built.push(leaf);
+                    continue;
+                }
                 let depth = stack[top].depth + 1;
                 stack.push(Frame {
                     el: child,
@@ -158,7 +172,7 @@ impl El {
             let mut dup_count = 0usize;
             let mut dup_example: Option<NodeKey> = None;
             for (index, child) in frame.built.iter_mut().enumerate() {
-                if seen.contains(&child.key) {
+                if !seen.insert(child.key) {
                     dup_count += 1;
                     if dup_example.is_none() {
                         dup_example = Some(child.key);
@@ -166,8 +180,8 @@ impl El {
                     let fallback = NodeKey::child(Some(frame.key), index);
                     child.key = fallback;
                     child.node.key = Some(fallback);
+                    seen.insert(fallback);
                 }
-                seen.insert(child.key);
             }
             let truncated = frame.truncated || frame.built.iter().any(|child| child.truncated);
             let duplicate_keys = dup_count

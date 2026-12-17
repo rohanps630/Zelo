@@ -14,6 +14,7 @@ pub use crate::geometry::IconKind;
 pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
 mod detached;
+mod dirty;
 mod extras;
 mod phase_error;
 mod remove;
@@ -145,6 +146,11 @@ pub struct Node {
     pub text_size: Size,
     /// Selected byte range of [`Node::text`], highlighted behind the glyphs.
     pub selection: Option<(usize, usize)>,
+    /// Direction of [`Node::selection`] (P2-10): `true` when the active
+    /// caret is the range's *start* (a backward selection). The paint
+    /// range stays normalized; accessibility and IME anchoring read the
+    /// active end from this.
+    pub selection_backward: bool,
     /// Selection highlight override; `None` = backend default (T34b).
     pub selection_color: Option<Color>,
     /// Caret colour override; `None` = backend default (T34b).
@@ -171,6 +177,12 @@ pub struct Node {
     /// Per-side border widths. When set, thin filled edge rects replace the
     /// uniform `border_width`/`border_color` stroke identically on every backend.
     pub border_sides: Option<Edges>,
+    /// The outer shadow layers the last successful frame painted (P1-02),
+    /// committed by `commit_paint`: a removed, shrunk, or re-offset
+    /// shadow repaints its old pixels from these.
+    pub prev_shadow: Option<BoxShadow>,
+    /// Previously painted `shadow_secondary` (P1-02), committed alike.
+    pub prev_shadow_secondary: Option<BoxShadow>,
 }
 
 mod node_default;
@@ -193,10 +205,20 @@ pub enum PhaseError {
 pub struct Arena {
     nodes: SlotMap<NodeId, Node>,
     dirty_queue: Vec<NodeId>,
+    /// IDs dirtied since the last clear, retained even when `drain_dirty`
+    /// hands the runtime's work queue away.
+    dirty_commit_queue: Vec<NodeId>,
     detached_dirty: Vec<Rect>,
     phase: FramePhase,
     structure_epoch: u64,
     layout_epoch: u64,
+    /// Nodes carrying at least one dirty flag, maintained incrementally
+    /// so an idle frame never scans the arena (P2-01).
+    dirty_nodes: usize,
+    /// Public `get_mut` exposes `Node::dirty` and geometry fields directly.
+    /// Once borrowed, their changes cannot be observed, so the next commit
+    /// must reconcile the arena once.
+    unknown_dirty: bool,
 }
 
 impl Default for Arena {
@@ -211,10 +233,13 @@ impl Arena {
         Self {
             nodes: SlotMap::with_key(),
             dirty_queue: Vec::new(),
+            dirty_commit_queue: Vec::new(),
             detached_dirty: Vec::new(),
             phase: FramePhase::InputMutation,
             structure_epoch: 0,
             layout_epoch: 0,
+            dirty_nodes: 0,
+            unknown_dirty: false,
         }
     }
 
@@ -256,7 +281,12 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
+        let dirty = !node.dirty.is_empty();
         let id = self.nodes.insert(node);
+        if dirty {
+            self.dirty_nodes = self.dirty_nodes.saturating_add(1);
+            self.dirty_commit_queue.push(id);
+        }
         self.dirty_queue.push(id);
         self.structure_epoch = self.structure_epoch.wrapping_add(1);
         Ok(id)
@@ -289,22 +319,23 @@ impl Arena {
         let old_parent = self.nodes.get(child).and_then(|node| node.parent);
         if let Some(old) = old_parent
             && old != parent
-            && let Some(old_node) = self.nodes.get_mut(old)
         {
-            old_node.children.retain(|id| *id != child);
-            old_node.dirty.insert(DirtyFlags::LAYOUT);
-            self.dirty_queue.push(old);
+            if let Some(old_node) = self.nodes.get_mut(old) {
+                old_node.children.retain(|id| *id != child);
+            }
+            let _ = self.mark_dirty_local(old, DirtyFlags::LAYOUT);
         }
         if let Some(child_node) = self.nodes.get_mut(child) {
             child_node.parent = Some(parent);
         }
-        if let Some(parent_node) = self.nodes.get_mut(parent) {
-            if !parent_node.children.contains(&child) {
-                parent_node.children.push(child);
-            }
-            parent_node.dirty.insert(DirtyFlags::LAYOUT);
-            self.dirty_queue.push(parent);
+        let dup = self
+            .nodes
+            .get(parent)
+            .is_some_and(|node| node.children.contains(&child));
+        if !dup && let Some(parent_node) = self.nodes.get_mut(parent) {
+            parent_node.children.push(child);
         }
+        let _ = self.mark_dirty_local(parent, DirtyFlags::LAYOUT);
         self.structure_epoch = self.structure_epoch.wrapping_add(1);
         self.layout_epoch = self.layout_epoch.wrapping_add(1);
         Ok(())
@@ -379,6 +410,9 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
+        if flags.is_empty() {
+            return Ok(());
+        }
         if flags.contains(DirtyFlags::LAYOUT) {
             self.layout_epoch = self.layout_epoch.wrapping_add(1);
         }
@@ -393,8 +427,13 @@ impl Arena {
                 break;
             }
             if let Some(node) = self.nodes.get_mut(node_id) {
+                let was_clean = node.dirty.is_empty();
                 node.dirty.insert(current_flags);
-                self.dirty_queue.push(node_id);
+                if was_clean {
+                    self.dirty_nodes = self.dirty_nodes.saturating_add(1);
+                    self.dirty_queue.push(node_id);
+                    self.dirty_commit_queue.push(node_id);
+                }
                 // Only LAYOUT bubbles up to ancestors; PAINT/TRANSFORM stay local.
                 if current_flags.contains(DirtyFlags::LAYOUT) {
                     cursor = node.parent;
@@ -418,6 +457,9 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
+        if self.nodes.contains_key(id) {
+            self.unknown_dirty = true;
+        }
         Ok(self.nodes.get_mut(id))
     }
 
@@ -429,9 +471,29 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        for (_, node) in self.nodes.iter_mut() {
-            node.prev_bounds = node.bounds;
-            node.prev_offset = node.offset;
+        if self.unknown_dirty {
+            self.dirty_nodes = 0;
+            self.dirty_commit_queue.clear();
+            for (id, node) in self.nodes.iter_mut() {
+                if !node.dirty.is_empty() {
+                    self.dirty_commit_queue.push(id);
+                    self.dirty_nodes = self.dirty_nodes.saturating_add(1);
+                }
+                node.prev_bounds = node.bounds;
+                node.prev_offset = node.offset;
+                node.prev_shadow = node.shadow;
+                node.prev_shadow_secondary = node.shadow_secondary;
+            }
+            self.unknown_dirty = false;
+        } else {
+            for id in self.dirty_commit_queue.iter().copied() {
+                if let Some(node) = self.nodes.get_mut(id) {
+                    node.prev_bounds = node.bounds;
+                    node.prev_offset = node.offset;
+                    node.prev_shadow = node.shadow;
+                    node.prev_shadow_secondary = node.shadow_secondary;
+                }
+            }
         }
         Ok(())
     }
@@ -473,23 +535,4 @@ impl Arena {
 mod tests;
 
 #[cfg(test)]
-mod drain_dirty_tests {
-    use super::*;
-
-    #[test]
-    fn drain_dirty_hands_over_the_queue_without_allocating_a_replacement() -> Result<(), PhaseError>
-    {
-        let mut arena = Arena::new();
-        let root = arena.insert(Node::default())?;
-        let child = arena.insert(Node::default())?;
-        arena.append_child(root, child)?;
-        arena.clear_all_dirty()?;
-        assert!(arena.drain_dirty().is_empty(), "queue clean after commit");
-        arena.mark_dirty(child, DirtyFlags::PAINT)?;
-        let drained = arena.drain_dirty();
-        assert!(!drained.is_empty(), "re-dirtied node is queued");
-        assert!(drained.contains(&child));
-        assert!(arena.drain_dirty().is_empty(), "second drain is empty");
-        Ok(())
-    }
-}
+mod dirty_tracking_tests;

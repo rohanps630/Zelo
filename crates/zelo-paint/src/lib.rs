@@ -111,6 +111,39 @@ pub enum PaintCommand<'a> {
     },
 }
 
+/// Outward-rounded physical-pixel damage for a logical region at `scale`:
+/// `(x, y, width, height)` in physical pixels.
+///
+/// The origin floors and the far edge ceils — exactly the CPU
+/// rasterizer's dirty-rect clip — so a fractional origin never drops its
+/// final column or row from a partial upload (P1-07). One conversion
+/// shared by every frontend that uploads per-region. Returns `None` for
+/// an empty or non-finite rect; the origin clamps to zero and the extent
+/// is at least one pixel.
+#[must_use]
+pub fn physical_damage_dims(bounds: Rect, scale: f32) -> Option<(i32, i32, u32, u32)> {
+    let scale = if scale.is_finite() {
+        scale.max(1.0)
+    } else {
+        1.0
+    };
+    if bounds.is_empty()
+        || !bounds.x.is_finite()
+        || !bounds.y.is_finite()
+        || !bounds.width.is_finite()
+        || !bounds.height.is_finite()
+    {
+        return None;
+    }
+    let x0 = (bounds.x * scale).floor() as i32;
+    let y0 = (bounds.y * scale).floor() as i32;
+    let x1 = (bounds.right() * scale).ceil() as i32;
+    let y1 = (bounds.bottom() * scale).ceil() as i32;
+    let w = (x1.saturating_sub(x0)).max(1) as u32;
+    let h = (y1.saturating_sub(y0)).max(1) as u32;
+    Some((x0.max(0), y0.max(0), w, h))
+}
+
 /// Snaps a logical rect's two edges to the physical pixel grid without mutating layout.
 ///
 /// Non-finite inputs sanitise instead of propagating: a non-finite scale

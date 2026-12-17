@@ -145,6 +145,24 @@ fn a_seeded_defect_app_fails_with_one_code_per_check() {
 
 #[test]
 fn one_run_writes_report_and_png_artifacts() -> Result<(), Box<dyn std::error::Error>> {
+    // A clean run directory: an earlier run's PNGs (old stem format)
+    // must not be counted as this run's artifacts.
+    let probe = verify_app(
+        |cell| {
+            Agent::new(
+                Runtime::new(CleanApp::new(), cell.spec.size),
+                cell.spec.scale_factor,
+            )
+        },
+        &VerifyOptions::new("verify-png")
+            .write_pngs(false)
+            .cells(vec![cell("w360", 360.0, 1.0, false)]),
+    );
+    for entry in std::fs::read_dir(&probe.output_dir)?.flatten() {
+        if entry.path().extension().is_some_and(|ext| ext == "png") {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
     let report = verify_app(
         |cell| {
             Agent::new(

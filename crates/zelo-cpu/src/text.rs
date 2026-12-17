@@ -232,8 +232,10 @@ impl TextEngine {
             _ => Self::line_height(font_size),
         };
         // T35a: identical shaping inputs reuse the layout (measure,
-        // paint, caret, selection and hit-test all funnel here).
-        let key = cache::LayoutKey::new(cache::LayoutInputs {
+        // paint, caret, selection and hit-test all funnel here). The
+        // lookup is borrowed (P2-04): the key text is copied only on a
+        // miss, into the key that enters the cache.
+        let inputs = cache::LayoutInputs {
             text,
             font_size,
             weight,
@@ -245,10 +247,12 @@ impl TextEngine {
             spans,
             spacing,
             height_multiple,
-        });
-        if let Some(cached) = self.layout_cache.get(&key) {
+        };
+        let lookup = cache::LayoutLookup::new(inputs);
+        if let Some(cached) = self.layout_cache.get_borrowed(&lookup) {
             return cached;
         }
+        let key = cache::LayoutKey::new(inputs);
         let generic = match family {
             TextFamily::Sans => GenericFamily::SystemUi,
             TextFamily::Monospace => GenericFamily::Monospace,

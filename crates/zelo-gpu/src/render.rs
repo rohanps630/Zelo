@@ -58,6 +58,12 @@ impl GpuRenderer {
             self.mirror
                 .pixels_mut()
                 .copy_from_slice(fallback.surface().pixels());
+            if let Some(shared) = &self.shared {
+                // A CPU-fallback frame: the presenter stages these CPU
+                // bytes and never replays the retained GPU target
+                // (P0-01).
+                shared.mark_cpu_fallback();
+            }
             return Ok(());
         }
         let scale = paint.scale_factor();

@@ -23,16 +23,29 @@ if [ -f "$icon" ]; then
   cp "$icon" "$dest/Contents/Resources/Zelo.icns"
 fi
 
+# P2-15: Info.plist values are XML text — escape the five XML entities so
+# a display name like `A & B` or a quote in the executable name still
+# round-trips through an XML parser. Matches `bundle.rs`'s `xml_escape`.
+xml_escape() {
+  local value="$1"
+  value="${value//&/&amp;}"
+  value="${value//</&lt;}"
+  value="${value//>/&gt;}"
+  value="${value//\"/&quot;}"
+  value="${value//\'/&apos;}"
+  printf '%s' "$value"
+}
+
 cat > "$dest/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDisplayName</key><string>${app_name}</string>
-	<key>CFBundleName</key><string>${app_name}</string>
-	<key>CFBundleExecutable</key><string>${exe}</string>
+	<key>CFBundleDisplayName</key><string>$(xml_escape "$app_name")</string>
+	<key>CFBundleName</key><string>$(xml_escape "$app_name")</string>
+	<key>CFBundleExecutable</key><string>$(xml_escape "$exe")</string>
 	<key>CFBundleIconFile</key><string>Zelo</string>
-	<key>CFBundleIdentifier</key><string>${bundle_id}</string>
+	<key>CFBundleIdentifier</key><string>$(xml_escape "$bundle_id")</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>0.10.0</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>

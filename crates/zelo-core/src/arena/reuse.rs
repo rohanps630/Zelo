@@ -86,6 +86,9 @@ impl Node {
         // re-parents and reorders it, never the plan, which has no parent yet.
         let parent = self.parent;
         let (bounds, prev_bounds, prev_offset) = (self.bounds, self.prev_bounds, self.prev_offset);
+        // The committed shadow layers are the last frame's, not the plan's
+        // (P1-02): a rebuild between frames must not erase them.
+        let (prev_shadow, prev_shadow_secondary) = (self.prev_shadow, self.prev_shadow_secondary);
         let text_size = self.text_size;
         let key = self.key;
         let focused = self.focused;
@@ -95,6 +98,8 @@ impl Node {
         *self = next;
         self.parent = parent;
         (self.bounds, self.prev_bounds, self.prev_offset) = (bounds, prev_bounds, prev_offset);
+        self.prev_shadow = prev_shadow;
+        self.prev_shadow_secondary = prev_shadow_secondary;
         self.opacity = self.opacity.clamp(0.0, 1.0);
         self.text_size = text_size;
         self.key = key;
@@ -120,8 +125,9 @@ impl Node {
         // Every input of the text-measure function (text, size, weight,
         // family, spans, wrap) plus the box style must appear here, or a
         // change is misclassified PAINT-only and keeps stale geometry.
+        // `LayoutStyle` derives `PartialEq` and carries `text_direction`
+        // (B04), so the extra field-wise comparison was redundant.
         self.layout != next.layout
-            || self.layout.text_direction != next.layout.text_direction
             || self.text != next.text
             || self.visible != next.visible
             || self.font_size != next.font_size
@@ -132,6 +138,12 @@ impl Node {
             || self.wrap != next.wrap
             || self.line_height != next.line_height
             || self.letter_spacing != next.letter_spacing
+            // Tabular figures change the measured advance of every digit
+            // (P1-01): a `PAINT`-only classification kept stale geometry.
+            || self.tabular_nums != next.tabular_nums
+            // An anchor declaration change reflows beside the anchor and
+            // must refresh the retained anchor index (P2-07).
+            || self.anchor() != next.anchor()
             || self.text_overflow != next.text_overflow
     }
 
@@ -143,6 +155,10 @@ impl Node {
             || self.border_color != next.border_color
             || self.radius != next.radius
             || self.shadow != next.shadow
+            // Second shadow layer and per-side borders both paint
+            // (P1-01): neither reached the change detection before.
+            || self.shadow_secondary != next.shadow_secondary
+            || self.border_sides != next.border_sides
             || self.icon != next.icon
             || self.gradient != next.gradient
             || self.path != next.path

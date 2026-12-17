@@ -4,7 +4,7 @@
 //! surface here: the objc2 generated methods are `unsafe fn`s and this
 //! workspace denies `unsafe_code`. The same cfprefsd-backed values are
 //! readable through the `defaults` tool, so the probe stats the
-//! `com.apple.universalaccess` plist on a 500 ms cadence (a `stat`, not a
+//! `com.apple.universalaccess` plist at 500 ms while active, backing off to 4 s while idle (a `stat`, not a
 //! spawn) and re-reads through `defaults read` only when its mtime moves.
 //! Off macOS the probe is inert and reports the all-false default.
 
@@ -22,6 +22,7 @@ struct Inner {
     path: std::path::PathBuf,
     seen_mtime: Option<std::time::SystemTime>,
     last_check: Instant,
+    interval: Duration,
 }
 
 pub(crate) struct SettingsProbe {
@@ -40,6 +41,7 @@ impl SettingsProbe {
                 path,
                 seen_mtime,
                 last_check: Instant::now(),
+                interval: POLL,
             }
         });
         Self {
@@ -53,21 +55,57 @@ impl SettingsProbe {
         self.current
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn observe(&mut self, event: &winit::event::WindowEvent) {
+        use winit::event::WindowEvent;
+        if matches!(
+            event,
+            WindowEvent::Focused(true)
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::Touch(_)
+                | WindowEvent::MouseWheel { .. }
+        ) {
+            self.input();
+        }
+    }
+
+    /// Keep interactive latency low without moving an existing deadline forward.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn input(&mut self) {
+        if let Some(inner) = &mut self.inner {
+            inner.interval = POLL;
+        }
+    }
+
+    pub(crate) fn deadline(&self) -> Option<std::time::Instant> {
+        #[cfg(target_os = "macos")]
+        {
+            let inner = self.inner.as_ref()?;
+            inner.last_check.checked_add(inner.interval)
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
     /// Polls for a change; returns the new snapshot exactly once per change.
     pub(crate) fn tick(&mut self) -> Option<DisplaySettings> {
         #[cfg(target_os = "macos")]
         {
             let inner = self.inner.as_mut()?;
-            if inner.last_check.elapsed() < POLL {
+            if inner.last_check.elapsed() < inner.interval {
                 return None;
             }
             inner.last_check = Instant::now();
+            inner.interval = (inner.interval * 2).min(Duration::from_secs(4));
             let mtime = std::fs::metadata(&inner.path)
                 .and_then(|m| m.modified())
                 .ok()?;
             if Some(mtime) == inner.seen_mtime {
                 return None;
             }
+            inner.interval = POLL;
             inner.seen_mtime = Some(mtime);
         }
         #[cfg(not(target_os = "macos"))]
@@ -159,3 +197,6 @@ mod tests {
         assert!(parse_defaults_output("reduceTransparency = true;").reduce_transparency);
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod idle_tests;

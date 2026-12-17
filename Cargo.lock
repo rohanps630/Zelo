@@ -4650,6 +4650,7 @@ dependencies = [
  "png 0.17.16",
  "wasm-bindgen-futures",
  "web-time",
+ "winit",
  "zelo",
  "zelo-core",
  "zelo-cpu",

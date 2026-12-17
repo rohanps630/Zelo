@@ -34,6 +34,33 @@ pub(crate) fn install_device_handlers(device: &wgpu::Device, sink: DeviceErrorSi
     });
 }
 
+/// What the presenter should show this tick (P0-01).
+#[derive(Debug)]
+pub(crate) enum PresentHandoff {
+    /// A GPU target rendered on this tick: blit it to the swapchain.
+    Fresh(wgpu::Texture),
+    /// The frame did not repaint: the retained target from the last
+    /// rendered frame is still the picture, so present it again.
+    Retained(wgpu::Texture),
+    /// The last frame was rendered by the CPU fallback: the presenter
+    /// stages the CPU bytes.
+    Cpu,
+    /// Nothing has rendered on this device generation yet (a presenter
+    /// rebuild invalidated the retained target): skip the tick.
+    Skip,
+}
+
+/// The renderer → presenter hand-off slot (P0-01).
+#[derive(Debug, Default)]
+struct SourceSlot {
+    /// The last GPU frame rendered on this device generation.
+    retained: Option<wgpu::Texture>,
+    /// True while `retained` is this tick's render, not yet presented.
+    fresh: bool,
+    /// True when the last rendered frame was a CPU-fallback frame.
+    cpu_fallback: bool,
+}
+
 /// Device/format state shared between `GpuRenderer` (direct-present mode)
 /// and its `WgpuPresenter`: created empty by `zelo::run_gpu`, populated by
 /// the presenter at window creation with a surface-compatible device, and
@@ -41,7 +68,7 @@ pub(crate) fn install_device_handlers(device: &wgpu::Device, sink: DeviceErrorSi
 pub struct SharedGpu {
     instance: wgpu::Instance,
     inner: std::sync::Mutex<Option<SharedInner>>,
-    source: std::sync::Mutex<Option<wgpu::Texture>>,
+    source: std::sync::Mutex<SourceSlot>,
     device_error: DeviceErrorSink,
     /// Bumped on every `install` (initial populate and each rebuild):
     /// the renderer compares the generation its device was built from
@@ -79,7 +106,7 @@ impl SharedGpu {
         Self {
             instance: wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()),
             inner: std::sync::Mutex::new(None),
-            source: std::sync::Mutex::new(None),
+            source: std::sync::Mutex::new(SourceSlot::default()),
             device_error: std::sync::Arc::new(std::sync::Mutex::new(None)),
             generation: std::sync::atomic::AtomicU64::new(0),
             loss_pending_rebuild: std::sync::Mutex::new(false),
@@ -94,17 +121,26 @@ impl SharedGpu {
         queue: wgpu::Queue,
         format: wgpu::TextureFormat,
     ) {
-        let mut slot = self
-            .inner
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        *slot = Some(SharedInner {
-            device,
-            queue,
-            format,
-        });
+        {
+            let mut slot = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            *slot = Some(SharedInner {
+                device,
+                queue,
+                format,
+            });
+        }
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // A new device generation invalidates the retained source: every
+        // texture the old device produced is gone (P0-01, V6-14).
+        let mut source = self
+            .source
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *source = SourceSlot::default();
     }
 
     /// Current device generation (see the `generation` field).
@@ -171,7 +207,38 @@ impl SharedGpu {
             .source
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        *slot = Some(texture);
+        *slot = SourceSlot {
+            retained: Some(texture),
+            fresh: true,
+            cpu_fallback: false,
+        };
+    }
+
+    /// Marks this tick as unchanged (P0-01): nothing repainted, so the
+    /// retained target of the last rendered frame is still the picture
+    /// and the presenter re-presents it. A CPU-fallback frame stays CPU
+    /// until the GPU renders again.
+    pub(crate) fn mark_unchanged(&self) {
+        let mut slot = self
+            .source
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        slot.fresh = false;
+    }
+
+    /// Marks this tick as a CPU-fallback frame (P0-01): the presenter
+    /// stages the CPU bytes, and the retained GPU target is dropped so it
+    /// can never replay a frame the CPU replaced.
+    pub(crate) fn mark_cpu_fallback(&self) {
+        let mut slot = self
+            .source
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *slot = SourceSlot {
+            retained: None,
+            fresh: false,
+            cpu_fallback: true,
+        };
     }
 
     /// Shared sink the device handlers record into.
@@ -180,12 +247,58 @@ impl SharedGpu {
         self.device_error.clone()
     }
 
-    /// Takes (drains) the pending frame texture, if any this frame.
+    /// Takes the freshly rendered frame texture, drained exactly once.
+    ///
+    /// The retained copy stays for unchanged frames (P0-01), so a clean
+    /// redraw re-presents the last target instead of reading the
+    /// unallocated CPU mirror. Test-only: the presenter consumes
+    /// [`Self::take_present`] (R04).
+    #[cfg(test)]
     pub(crate) fn take_source(&self) -> Option<wgpu::Texture> {
-        self.source
+        let mut slot = self
+            .source
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .take()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if !slot.fresh {
+            return None;
+        }
+        slot.fresh = false;
+        slot.retained.clone()
+    }
+
+    /// Takes the direct-present source the parity checks require: a
+    /// missing target is a failure, never a silent pass (P1-13).
+    #[cfg(test)]
+    pub(crate) fn require_source(&self) -> Result<wgpu::Texture, String> {
+        self.take_source()
+            .ok_or_else(|| "direct mode handed over no target".to_owned())
+    }
+
+    /// What the presenter shows this tick (P0-01): a freshly rendered
+    /// target, the retained target for an unchanged frame, `Cpu` for a
+    /// CPU-fallback frame, or `Skip` when this device generation has
+    /// not rendered yet.
+    pub(crate) fn take_present(&self) -> PresentHandoff {
+        if self.format().is_none() {
+            // No negotiated swapchain format: direct present is not
+            // live and the CPU mirror is the frame (headless readback).
+            return PresentHandoff::Cpu;
+        }
+        let mut slot = self
+            .source
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if slot.cpu_fallback {
+            return PresentHandoff::Cpu;
+        }
+        match slot.retained.clone() {
+            None => PresentHandoff::Skip,
+            Some(texture) if slot.fresh => {
+                slot.fresh = false;
+                PresentHandoff::Fresh(texture)
+            }
+            Some(texture) => PresentHandoff::Retained(texture),
+        }
     }
 
     /// Creates the surface + surface-compatible device for `window`,

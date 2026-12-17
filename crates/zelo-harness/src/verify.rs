@@ -59,6 +59,10 @@ pub struct VerifyOptions {
     pub settle_frames: u32,
     /// The cell matrix (default [`default_cells`]).
     pub cells: Vec<VerifyCell>,
+    /// Report a failed artifact write (a PNG or `report.json`) as a
+    /// `verify.artifact_failed` diagnostic (default `false`: best-effort,
+    /// the returned report carries every issue regardless of disk state).
+    pub strict_artifacts: bool,
 }
 
 impl VerifyOptions {
@@ -71,7 +75,15 @@ impl VerifyOptions {
             cap: 0,
             settle_frames: 4,
             cells: default_cells(),
+            strict_artifacts: false,
         }
+    }
+
+    /// Sets whether artifact write failures become diagnostics.
+    #[must_use]
+    pub fn strict_artifacts(mut self, yes: bool) -> Self {
+        self.strict_artifacts = yes;
+        self
     }
 
     /// Sets whether per-cell PNGs are written.
@@ -236,8 +248,13 @@ fn sanitize(value: &str) -> String {
 /// Checks per cell: located invariants, an accessible name on every
 /// focusable/interactive node, Tab reachability without a trap (skipped
 /// while a dialog is open, where trapping is correct), and a clean runtime
-/// diagnostic list. Artifact writes are best-effort; the returned report
-/// carries every issue regardless of disk state.
+/// diagnostic list. Runtime diagnostics are kept across every frame the
+/// run drives (the resize's settle frames and Tab travel included, P1-12).
+/// An empty cell matrix is a `verify.no_cells` failure, never a clean run
+/// (P2-12). Artifact writes are best-effort unless
+/// [`VerifyOptions::strict_artifacts`] is set, in which case a failed
+/// write is a `verify.artifact_failed` diagnostic (P2-13); the returned
+/// report carries every issue regardless of disk state.
 #[must_use]
 pub fn verify_app<T, F>(factory: F, options: &VerifyOptions) -> VerifyReport
 where
@@ -245,8 +262,6 @@ where
     F: Fn(&VerifyCell) -> Agent<T>,
 {
     let output_dir = output_dir_for(&options.name);
-    // Create up front: per-cell PNGs are written during the loop below.
-    let _ = std::fs::create_dir_all(&output_dir);
     let mut report = VerifyReport {
         name: options.name.clone(),
         output_dir: output_dir.clone(),
@@ -255,9 +270,31 @@ where
         diagnostics: Vec::new(),
         cap: options.effective_cap(),
     };
+    if options.cells.is_empty() {
+        // An empty matrix is not a pass: no cell ever ran, so a run that
+        // checked nothing must not report clean (P2-12).
+        report.diagnostics.push(
+            Diagnostic::new(
+                "verify.no_cells",
+                format!(
+                    "verify {} ran no cells: the cell matrix is empty",
+                    options.name
+                ),
+            )
+            .with_fix("pass at least one VerifyCell, or keep VerifyOptions::new's default matrix"),
+        );
+    }
+    // Create up front: per-cell PNGs are written during the loop below.
+    if let Err(error) = std::fs::create_dir_all(&output_dir) {
+        artifact_failure(&mut report, options, format!("output directory: {error}"));
+    }
 
-    for cell in &options.cells {
+    for (index, cell) in options.cells.iter().enumerate() {
         let mut agent = factory(cell);
+        // Diagnostics clear every frame, so keep them across every frame
+        // the run drives — the resize's own settle frames and Tab travel
+        // included (P1-12); the collector is read back below.
+        agent.begin_diagnostic_capture();
         if let Err(error) = agent.resize(cell.spec.size, cell.spec.scale_factor) {
             // Checking at the factory's viewport instead would silently
             // validate a matrix cell the run never actually visited.
@@ -274,35 +311,26 @@ where
             );
             continue;
         }
-        // Diagnostics clear every frame, so capture them during settling:
-        // a report from the mount frame must still fail verification.
-        let mut runtime_seen: Vec<Diagnostic> = Vec::new();
+        // Settle the cell. Diagnostics are kept by the agent's capture
+        // across every frame (including `resize`'s own settles above).
         for _ in 0..options.settle_frames {
             agent.frame();
-            for diagnostic in agent.target().diagnostics().iter().cloned() {
-                if !runtime_seen.iter().any(|seen| seen.same_as(&diagnostic)) {
-                    runtime_seen.push(diagnostic);
-                }
-            }
-            if let Some(error) = agent.target().last_error()
-                && !runtime_seen.iter().any(|seen| seen.message == error)
-            {
-                runtime_seen.push(
-                    Diagnostic::new("runtime.error", error.to_owned())
-                        .with_severity(Severity::Error),
-                );
-            }
         }
         report.cells += 1;
 
         if options.write_pngs {
+            // The index keeps stems unique: sanitizing maps every
+            // punctuation character to '-', so `a/b` and `a-b` share one
+            // name, and two close DPRs print alike (P2-13).
             let stem = format!(
-                "{}-{}-{:.1}x",
+                "{index:02}-{}-{}-{:.2}x",
                 sanitize(cell.spec.name),
                 if cell.dark { "dark" } else { "light" },
                 cell.spec.scale_factor
             );
-            let _ = agent.write_png(&output_dir.join(format!("{stem}.png")));
+            if let Err(error) = agent.write_png(&output_dir.join(format!("{stem}.png"))) {
+                artifact_failure(&mut report, options, format!("{stem}.png: {error}"));
+            }
         }
 
         let viewport = Rect::new(0.0, 0.0, cell.spec.size.width, cell.spec.size.height);
@@ -310,13 +338,42 @@ where
         report.located.extend(located);
 
         check_names(agent.arena(), &mut report.diagnostics);
-        report.diagnostics.extend(runtime_seen);
         tab_travel::check_tab_travel(&mut agent, &mut report.diagnostics);
+        merge_captured(&mut report.diagnostics, agent.captured_diagnostics());
     }
 
-    let _ = std::fs::create_dir_all(&output_dir);
-    let _ = std::fs::write(output_dir.join("report.json"), report.to_json());
+    if let Err(error) = std::fs::write(output_dir.join("report.json"), report.to_json()) {
+        artifact_failure(&mut report, options, format!("report.json: {error}"));
+    }
     report
+}
+
+/// Keeps every captured diagnostic once, after any entry already reported
+/// for the same problem.
+fn merge_captured(out: &mut Vec<Diagnostic>, captured: &[Diagnostic]) {
+    for diagnostic in captured {
+        // Same code and message is the same problem even when the frame
+        // attached a different node handle to it.
+        let same = |seen: &Diagnostic| {
+            seen.same_as(diagnostic)
+                || (seen.code == diagnostic.code && seen.message == diagnostic.message)
+        };
+        if !out.iter().any(same) {
+            out.push(diagnostic.clone());
+        }
+    }
+}
+
+/// Records a failed artifact write when the run asks for strict artifacts
+/// (P2-13); a best-effort run keeps its old silent behaviour.
+fn artifact_failure(report: &mut VerifyReport, options: &VerifyOptions, what: String) {
+    if !options.strict_artifacts {
+        return;
+    }
+    report.diagnostics.push(
+        Diagnostic::new("verify.artifact_failed", format!("could not write {what}"))
+            .with_fix("make the output directory writable, or drop strict_artifacts"),
+    );
 }
 
 pub(super) fn issue(

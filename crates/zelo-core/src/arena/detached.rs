@@ -64,22 +64,29 @@ impl Arena {
                 .translated(total)
                 .union(node.bounds.translated(total));
             if !region.is_empty() {
-                let region = match node.shadow {
-                    Some(shadow) => {
-                        let base = shadow.blur.max(0.0) + shadow.spread;
-                        let left = (base - shadow.offset_x).max(0.0);
-                        let top = (base - shadow.offset_y).max(0.0);
-                        let right = (base + shadow.offset_x).max(0.0);
-                        let bottom = (base + shadow.offset_y).max(0.0);
-                        Rect::new(
-                            region.x - left,
-                            region.y - top,
-                            region.width + left + right,
-                            region.height + top + bottom,
-                        )
-                    }
-                    None => region,
-                };
+                // Every outer layer — the current primary and secondary
+                // shadows and the ones the last frame committed — reaches
+                // past the node's bounds (P1-02). Inset layers stay
+                // inside the surface and add no reach.
+                let mut region = region;
+                for shadow in [
+                    node.shadow,
+                    node.shadow_secondary,
+                    node.prev_shadow,
+                    node.prev_shadow_secondary,
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|layer| !layer.inset)
+                {
+                    let (left, top, right, bottom) = shadow.reach();
+                    region = Rect::new(
+                        region.x - left,
+                        region.y - top,
+                        region.width + left + right,
+                        region.height + top + bottom,
+                    );
+                }
                 let region = match clip {
                     Some(clip) => region.intersect(clip),
                     None => region,
@@ -117,10 +124,22 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        for (_, node) in self.nodes.iter_mut() {
-            node.dirty.clear();
+        if self.unknown_dirty {
+            // Direct mutable access can bypass the queues before commit.
+            for (_, node) in self.nodes.iter_mut() {
+                node.dirty.clear();
+            }
+        } else {
+            for id in self.dirty_commit_queue.iter().copied() {
+                if let Some(node) = self.nodes.get_mut(id) {
+                    node.dirty.clear();
+                }
+            }
         }
         self.dirty_queue.clear();
+        self.dirty_commit_queue.clear();
+        self.dirty_nodes = 0;
+        self.unknown_dirty = false;
         Ok(())
     }
 }

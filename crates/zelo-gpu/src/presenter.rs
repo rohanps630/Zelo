@@ -351,23 +351,30 @@ impl Presenter for WgpuPresenter {
         } else if let Some(message) = self.take_device_error() {
             rebuilt = self.recover_presenter_loss(message)?;
         }
-        // Direct-present mode: the renderer hands over its finished GPU
-        // texture; the CPU bytes are ignored entirely (zero readback and
-        // zero staging on this path). With no GPU frame this tick (CPU
-        // fallback frame), fall through to the staging upload below.
-        if let Some(shared) = &self.shared
-            && let Some(source) = shared.take_source()
-        {
-            if rebuilt {
-                // `source` belongs to the dead device and cannot blit
-                // onto the rebuilt surface: skip this frame (the previous
-                // frame stays up); the renderer re-adopts next frame.
-                return Ok(());
+        // Direct-present mode: the renderer hands over each frame's state
+        // explicitly (P0-01). A fresh target or the retained one (an
+        // unchanged frame re-presents the last picture) blits GPU-side;
+        // a CPU-fallback frame stages the bytes; a tick with nothing on
+        // this device generation skips — the CPU mirror is never read
+        // from this path (it is unallocated in direct mode).
+        if let Some(shared) = &self.shared {
+            use crate::shared_gpu::PresentHandoff;
+            match shared.take_present() {
+                PresentHandoff::Fresh(source) | PresentHandoff::Retained(source) => {
+                    if rebuilt {
+                        // `source` belongs to the dead device and cannot
+                        // blit onto the rebuilt surface: skip this frame
+                        // (the previous frame stays up).
+                        return Ok(());
+                    }
+                    if self.present_gpu_source(&source)? {
+                        self.loss.on_success();
+                    }
+                    return Ok(());
+                }
+                PresentHandoff::Skip => return Ok(()),
+                PresentHandoff::Cpu => {}
             }
-            if self.present_gpu_source(&source)? {
-                self.loss.on_success();
-            }
-            return Ok(());
         }
         let (width, height) = self.extent;
         let padded_row = validate_frame(rgba.len(), width, height)?;

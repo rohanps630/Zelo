@@ -42,9 +42,13 @@ mod tests;
 #[cfg(test)]
 mod tests_clip;
 #[cfg(test)]
+mod tests_direct_source;
+#[cfg(test)]
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_multiframe;
+#[cfg(test)]
+mod tests_present_handoff;
 #[cfg(test)]
 mod tests_regression;
 #[cfg(test)]
@@ -444,6 +448,31 @@ impl RenderBackend for GpuRenderer {
         self.fallback
             .as_ref()
             .map_or((0, 0), CpuRenderer::scratch_capacity)
+    }
+
+    /// P0-01: nothing repainted this tick, so the retained GPU target of
+    /// the last rendered frame is still the picture the presenter shows.
+    fn frame_unchanged(&mut self) {
+        if let Some(shared) = &self.shared {
+            shared.mark_unchanged();
+        }
+    }
+
+    /// P0-01: a presenter rebuild bumps the shared generation, which
+    /// makes the adopted device (or the retained target) stale — the
+    /// runtime then renders in full instead of taking the idle fast path.
+    fn surface_stale(&self) -> bool {
+        let Some(shared) = &self.shared else {
+            return false;
+        };
+        if shared.format().is_none() {
+            // Headless-shared (no negotiated swapchain format) never
+            // adopts: the mirror readback is the frame either way.
+            return false;
+        }
+        self.device
+            .as_ref()
+            .is_none_or(|gpu| gpu.shared_generation != shared.generation())
     }
 }
 

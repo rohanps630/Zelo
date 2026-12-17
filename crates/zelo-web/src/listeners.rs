@@ -313,8 +313,9 @@ pub(crate) fn register_pointer_bridge<A: App>(
             state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );
-    // A cancelled touch/pen gesture (browser takeover) still ends the
-    // press: route it through PointerUp so drags never stick.
+    // A cancelled touch/pen gesture (browser takeover) releases the press
+    // without activating the control under the pointer (P0-02): route it
+    // as `PointerCancel`, never as a `PointerUp` release.
     let cancelled = Rc::clone(state);
     listen(
         canvas.unchecked_ref::<web_sys::EventTarget>(),
@@ -325,15 +326,18 @@ pub(crate) fn register_pointer_bridge<A: App>(
             };
             let mut state = cancelled.borrow_mut();
             let canvas = state.presenter.canvas().clone();
+            let element = canvas.unchecked_ref::<web_sys::Element>();
+            if element.has_pointer_capture(event.pointer_id()) {
+                let _ = element.release_pointer_capture(event.pointer_id());
+            }
             let point = element_point(
                 &canvas,
                 f64::from(event.client_x()),
                 f64::from(event.client_y()),
             );
-            state.runtime.handle_app_event(AppEvent::PointerUp {
-                button: pointer_button(event.button()),
-                position: point,
-            });
+            state
+                .runtime
+                .handle_app_event(AppEvent::PointerCancel { position: point });
             state.frame_if_wanted();
         }) as Box<dyn FnMut(Event)>),
     );

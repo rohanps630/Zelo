@@ -1,19 +1,30 @@
 #!/usr/bin/env python3
 """Enforce the Zelo crate DAG from the resolved dependency graph.
 
-Reads `docs/REPO_MAP.json` and `cargo metadata` (with the resolve graph), and
-for every workspace crate checks:
+Reads `docs/REPO_MAP.json` and `cargo metadata` (with the resolve graph), and:
 
-- `allowed_internal`: the only workspace crates it may depend on directly
+- Workspace membership (P2-14): every `cargo metadata` workspace member must
+  be mapped in `REPO_MAP.json`, and every mapped crate must be a workspace
+  member. Identity is the package id, never the package name, so an external
+  package that happens to share a workspace crate's name is never treated
+  as that crate.
+- `allowed_internal`: the only workspace members a crate may depend on directly
   (normal and build edges; dev-dependencies are exempt). Because every crate's
   direct edges are whitelisted, the whole internal graph is pinned.
+- Optional dependency edges (`optional = true`) on workspace members must also
+  be in `allowed_internal`, and every `dep:<crate>` feature a crate declares
+  in `REPO_MAP.json` must exist in its manifest under exactly that feature.
 - `forbidden_deps`: crates that must not appear anywhere in its transitive
   normal/build dependency closure. A crate with a `target` triple is checked
   against the graph resolved for that target only (e.g. `zelo-web` on wasm32,
   where the desktop stacks are target-gated off).
 
-Also enforces the zero-fork policy. Used by CI (and the untracked local `./run` wrapper when present).
-Set ZELO_OFFLINE=1 to pass `--offline` to cargo (needs a warm registry cache).
+Also enforces the zero-fork policy. Used by CI (and the untracked local `./run`
+wrapper when present). Set ZELO_OFFLINE=1 to pass `--offline` to cargo (needs a
+warm registry cache).
+
+The decision logic is pure (`check`) so `scripts/check_boundaries_tests.py`
+can drive it with synthetic metadata.
 """
 
 import json
@@ -25,13 +36,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def metadata(target=None):
+def metadata(target=None, features=None):
     command = ["cargo", "metadata", "--format-version", "1", "--locked"]
+    if features:
+        command.append("--features")
+        command.append(features)
     if os.environ.get("ZELO_OFFLINE") == "1":
         command.append("--offline")
     if target:
         command += ["--filter-platform", target]
-    return json.loads(subprocess.check_output(command, cwd=ROOT, text=True))
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    return json.loads(result.stdout)
+
+
+def members_of(meta):
+    """Workspace member package ids (the authoritative membership set)."""
+    return set(meta.get("workspace_members", ()))
 
 
 def graph(meta):
@@ -59,6 +81,96 @@ def closure(start, edges):
     return seen
 
 
+def check(meta, specs):
+    """All boundary violations for one resolved graph.
+
+    Pure: takes `cargo metadata` JSON and the `REPO_MAP.json` crate table,
+    returns a sorted list of human-readable violations (empty when clean).
+    """
+    violations = []
+    names, edges = graph(meta)
+    members = members_of(meta)
+    member_names = {names[pid] for pid in members if pid in names}
+
+    # P2-14: workspace membership in both directions, by package id.
+    for pid in sorted(members):
+        if names.get(pid) not in specs:
+            violations.append(f"{names.get(pid, pid)} is a workspace member but not in REPO_MAP")
+    for name in sorted(specs):
+        if name not in member_names:
+            violations.append(f"{name} is in REPO_MAP but not a workspace member")
+
+    allowed_names = set(specs)
+    optional_workspace = set()
+    for package in meta["packages"]:
+        if package["id"] not in members:
+            continue
+        for dep in package.get("dependencies", ()):
+            if dep.get("kind") == "dev" or not dep.get("optional"):
+                continue
+            if dep.get("name") in allowed_names:
+                optional_workspace.add((package["name"], dep["name"], dep.get("rename")))
+        for feature, enabled in package.get("features", {}).items():
+            for entry in enabled:
+                if isinstance(entry, str) and entry.startswith("dep:"):
+                    dep_name = entry[len("dep:"):]
+                    if dep_name in allowed_names:
+                        optional_workspace.add((package["name"], dep_name, feature))
+
+    for name, spec in specs.items():
+        allowed = set(spec.get("allowed_internal", []))
+        forbidden = set(spec.get("forbidden_deps", []))
+        ids = [pid for pid in members if names.get(pid) == name]
+        if not ids:
+            violations.append(f"{name} is in REPO_MAP but not a workspace member")
+            continue
+        for pid in ids:
+            for dep in edges.get(pid, ()):
+                if dep not in members:
+                    # An external package sharing a workspace crate's name
+                    # is never mistaken for that crate (P2-14).
+                    continue
+                dep_name = names[dep]
+                if dep_name not in allowed:
+                    violations.append(
+                        f"{name} -> {dep_name} (internal edge not in allowed_internal)"
+                    )
+            for dep in closure(pid, edges):
+                if dep in members and names[dep] in forbidden:
+                    violations.append(
+                        f"{name} ->* {names[dep]} (forbidden transitively)"
+                    )
+
+        # Optional dependency edges on workspace members (P2-14).
+        package = next((p for p in meta["packages"] if p["id"] == ids[0]), None)
+        if package is not None:
+            for dep in package.get("dependencies", ()):
+                if dep.get("kind") == "dev" or not dep.get("optional"):
+                    continue
+                dep_name = dep.get("rename") or dep.get("name")
+                if dep_name in specs and dep_name not in allowed:
+                    violations.append(
+                        f"{name} -> {dep_name} (optional edge not in allowed_internal)"
+                    )
+            for feature, enabled in spec.get("features", {}).items():
+                actual = package.get("features", {}).get(feature)
+                if actual is None:
+                    violations.append(
+                        f"{name} declares feature {feature!r} in REPO_MAP, missing from its manifest"
+                    )
+                    continue
+                for entry in enabled:
+                    if not isinstance(entry, str):
+                        continue
+                    if entry.startswith("dep:") or "/" in entry:
+                        if entry not in actual:
+                            violations.append(
+                                f"{name} feature {feature!r} must enable {entry} "
+                                "(manifest differs from REPO_MAP)"
+                            )
+    return sorted(set(violations))
+
+
 def main() -> int:
     # Zero upstream forks.
     for manifest in [ROOT / "Cargo.toml", *ROOT.glob("crates/*/Cargo.toml")]:
@@ -68,38 +180,30 @@ def main() -> int:
             return 1
 
     specs = json.loads((ROOT / "docs" / "REPO_MAP.json").read_text())["crates"]
-    workspace = set(specs)
-    graphs = {}
+    targets = sorted({spec.get("target") for spec in specs.values() if spec.get("target")})
     violations = []
-    for name, spec in specs.items():
-        target = spec.get("target")
-        if target not in graphs:
-            graphs[target] = graph(metadata(target))
-        names, edges = graphs[target]
-        ids = [pid for pid, pname in names.items() if pname == name and pid in edges]
-        if not ids:
-            violations.append(f"{name} is in REPO_MAP but not in the workspace graph")
+
+    # One whole-workspace membership pass: every member mapped, every
+    # mapped crate a member, and every crate's edges checked.
+    default = metadata(None)
+    if default is None:
+        print("::error::`cargo metadata` failed for the workspace", file=sys.stderr)
+        return 1
+    violations.extend(check(default, specs))
+    # Target-gated graphs (e.g. zelo-web on wasm32) resolve different
+    # dependency sets; membership is the workspace's, edges are the target's.
+    for target in targets:
+        meta = metadata(target)
+        if meta is None:
+            violations.append(f"`cargo metadata --filter-platform {target}` failed")
             continue
-        allowed = set(spec.get("allowed_internal", []))
-        forbidden = set(spec.get("forbidden_deps", []))
-        for pid in ids:
-            for dep in edges[pid]:
-                dep_name = names[dep]
-                if dep_name in workspace and dep_name not in allowed:
-                    violations.append(
-                        f"{name} -> {dep_name} (internal edge not in allowed_internal)"
-                    )
-            for dep in closure(pid, edges):
-                if names[dep] in forbidden:
-                    violations.append(
-                        f"{name} ->* {names[dep]} (forbidden transitively"
-                        f"{' on ' + target if target else ''})"
-                    )
+        violations.extend(check(meta, specs))
+
     if violations:
         for violation in sorted(set(violations)):
             print(f"::error::{violation}", file=sys.stderr)
         return 1
-    print("Boundaries OK (transitive dependency DAG + zero-fork policy).")
+    print("Boundaries OK (membership + transitive dependency DAG + zero-fork policy).")
     return 0
 
 

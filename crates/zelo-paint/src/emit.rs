@@ -10,7 +10,7 @@ mod resolve;
 mod surface;
 
 use crate::TransitionCache;
-use helpers::{dirty_bounds, focus_ring_of, focus_ring_radius};
+use helpers::{dirty_bounds, focus_ring_of, focus_ring_radius, outer_shadows, prev_outer_shadows};
 use hidden::dirty_hidden_subtree;
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
@@ -242,10 +242,22 @@ fn emit_tree(
                     .translated(stack[top].prev_accum + node.prev_offset);
                 let current = node.bounds.translated(total);
                 if !previous.is_empty() {
-                    dirty_bounds(previous, node.shadow, reach, stack[top].prev_clip, dirty);
+                    dirty_bounds(
+                        previous,
+                        prev_outer_shadows(node),
+                        reach,
+                        stack[top].prev_clip,
+                        dirty,
+                    );
                 }
                 if !current.is_empty() {
-                    dirty_bounds(current, node.shadow, reach, stack[top].clip, dirty);
+                    dirty_bounds(
+                        current,
+                        outer_shadows(node.shadow, node.shadow_secondary),
+                        reach,
+                        stack[top].clip,
+                        dirty,
+                    );
                 }
             }
 

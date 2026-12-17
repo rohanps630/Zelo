@@ -241,7 +241,7 @@ fn gpu_cpu_parity_covers_gradients_beyond_eight_stops() {
 /// Builds a direct-present renderer on a pre-installed shared device at
 /// `format`, or `None` when this environment has no adapter (or the strict
 /// test gate demands one — see `try_gpu_or_report`).
-fn shared_renderer(
+pub(super) fn shared_renderer(
     format: wgpu::TextureFormat,
 ) -> Option<(GpuRenderer, std::sync::Arc<SharedGpu>)> {
     try_gpu_or_report()?;
@@ -264,11 +264,14 @@ fn gpu_cpu_parity_direct_present_bgra_matches_headless() {
             Ok(())
         );
     }
-    let Some(source) = shared.take_source() else {
-        assert!(
-            shared.take_source().is_none(),
-            "direct mode hands over its target"
-        );
+    // P1-13: a missing target is a parity failure, never a silent pass
+    // (the old branch accepted `None` and returned green).
+    let source = shared.require_source();
+    assert!(
+        source.is_ok(),
+        "direct mode must hand over its target: {source:?}"
+    );
+    let Some(source) = source.ok() else {
         return;
     };
     assert_eq!(source.format(), wgpu::TextureFormat::Bgra8Unorm);

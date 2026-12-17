@@ -51,6 +51,7 @@ impl Default for Node {
             text_overflow: None,
             text_size: Size::ZERO,
             selection: None,
+            selection_backward: false,
             selection_color: None,
             caret_color: None,
             icon: None,
@@ -66,6 +67,8 @@ impl Default for Node {
             radius: 0.0,
             shadow: None,
             shadow_secondary: None,
+            prev_shadow: None,
+            prev_shadow_secondary: None,
             border_sides: None,
         }
     }

@@ -10,7 +10,10 @@ impl<A: PlatformApp> WinitRunner<A> {
         };
         let phys = active.window.inner_size();
         let scale = active.scale_factor();
-        let rgba = self.app.render(phys.width, phys.height, scale);
+        let (presentable, rgba) = self.app.render_with_status(phys.width, phys.height, scale);
+        if !presentable {
+            return;
+        }
         if let Err(err) = active.present_rgba(phys.width, phys.height, rgba) {
             self.fatal_error = Some(err);
             return;

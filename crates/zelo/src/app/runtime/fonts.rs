@@ -23,6 +23,17 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             .text_engine_mut()
             .register_fallback_font_data(data);
         if registered {
+            // A font registration changes how text shapes: the layout
+            // backend's cached text measurements are stale, so drop them
+            // and the mirrored tree (P1-05) — `needs_rebuild` alone
+            // still took the "layout is fresh" early return, leaving
+            // old geometry in place.
+            self.layout.invalidate_text_layout();
+            self.last_layout = None;
+            if let Some(root) = self.root {
+                let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::LAYOUT);
+                let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::PAINT);
+            }
             self.needs_rebuild = true;
             self.needs_redraw = true;
         }
@@ -40,3 +51,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             .take_pending_fallback_scripts()
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -17,6 +17,9 @@ use crate::presenter::CanvasPresenter;
 
 mod focus;
 mod frame_loop;
+#[cfg(test)]
+mod tests_damage;
+mod upload;
 pub(crate) use focus::FocusTracker;
 
 /// Hard cap on canvas backing-store dimensions (hostile CSS/DPR guard).
@@ -70,7 +73,15 @@ pub(crate) struct WebState<A: App> {
     /// root successfully. Compared per frame so an unchanged theme never
     /// churns the DOM; a failed sync is not cached and is retried.
     pub(super) last_theme: Option<zelo::prelude::Theme>,
+    /// Whole-surface upload bookkeeping (P1-08): a canvas backing-store
+    /// resize clears the canvas, so the next present uploads everything.
+    pub(super) upload: CanvasUpload,
+    /// Failed-upload retry bookkeeping (R09): a failed present schedules
+    /// one bounded retry frame instead of staying pending forever.
+    pub(super) present_retry: PresentRetry,
 }
+
+pub(super) use upload::{CanvasUpload, PresentRetry, UploadPlan, upload_plan};
 
 /// One focus-edge listener into the mount's [`FocusTracker`].
 fn focus_listener<A: App>(
@@ -251,14 +262,37 @@ impl<A: App> WebState<A> {
     }
 
     fn present_dirty(&mut self) -> Result<(), String> {
-        let dirty = self.runtime.last_dirty();
-        if dirty.is_empty() {
-            // Nothing repainted this frame: presenting again would only copy
-            // the whole surface into JS for a no-op blit.
+        // R06: the runtime states what the frame needs presented — a
+        // whole-surface repaint reports `Full` even when no region is
+        // dirty (a background-only change, recovery after a failure), so
+        // the canvas never infers partial from `last_dirty` alone.
+        // R14: the plan never stages an invalid frame — a failed render
+        // (no valid surface) defers a pending upload until recovery —
+        // and never infers partial from dirt alone.
+        let plan = upload_plan(
+            self.runtime.last_present(),
+            self.runtime.surface_valid(),
+            self.upload.wants_full(),
+            self.runtime.last_dirty().is_empty(),
+        );
+        if plan == UploadPlan::None {
+            // Nothing to show this frame: presenting again would only
+            // copy the whole surface into JS for a no-op blit.
             return Ok(());
         }
         let scale = self.runtime.scale_factor().max(1.0);
         let surface = self.runtime.renderer().surface();
+        let dirty = self.runtime.last_dirty();
+        if plan == UploadPlan::Full {
+            // A whole-surface upload (a backing-store resize cleared the
+            // canvas, a background change, or recovery): upload
+            // everything once instead of a few regions, which would leave
+            // the canvas incomplete. The flag clears only after a
+            // successful upload.
+            self.presenter.present(surface, None)?;
+            self.upload.uploaded_full();
+            return Ok(());
+        }
         // One cropped upload per coalesced region (the runtime coalesces
         // after every emit), so distant changes never upload the clean
         // span between them. Regions are disjoint, so no pixel uploads twice.
@@ -304,23 +338,20 @@ pub(super) fn apply_canvas_size<A: App>(state: &mut WebState<A>) -> bool {
     if let Some((w, h)) = dims {
         canvas.set_width(w);
         canvas.set_height(h);
+        // Assigning the canvas size clears the backing store: the next
+        // present must upload the whole surface (P1-08).
+        state.upload.canvas_resized();
     }
     state.runtime.set_viewport(size, dpr);
     true
 }
 
-/// Physical-pixel dirty rect for a logical region at `scale` (floor origin,
-/// ceil extent), clamped to non-negative origin and at least 1px extent.
+/// Physical-pixel dirty rect for a logical region at `scale`: the shared
+/// outward-rounded conversion (floor origin, ceil far edge) every
+/// frontend uses, so a partial upload covers exactly the pixels the CPU
+/// rasterizer repainted (P1-07).
 pub(super) fn dirty_region(bounds: Rect, scale: f32) -> Option<(i32, i32, u32, u32)> {
-    let scale = scale.max(1.0);
-    if bounds.is_empty() || !bounds.x.is_finite() || !bounds.y.is_finite() {
-        return None;
-    }
-    let x = (bounds.x * scale).floor() as i32;
-    let y = (bounds.y * scale).floor() as i32;
-    let w = (bounds.width * scale).ceil() as u32;
-    let h = (bounds.height * scale).ceil() as u32;
-    Some((x.max(0), y.max(0), w.max(1), h.max(1)))
+    zelo::paint::physical_damage_dims(bounds, scale)
 }
 
 #[cfg(test)]

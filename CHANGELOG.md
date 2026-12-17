@@ -7,6 +7,43 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Native windows now skip failed frames through the default-compatible
+  `PlatformApp::render_with_status` hook. A new layout epoch or viewport
+  re-arms a stalled layout. Late worker messages cannot refill a closed
+  queue. The macOS display settings probe backs off from 500 ms to 4 s
+  while idle and returns to 500 ms on input.
+- Reconciliation uses `Arena::reuse_node` to keep dirty accounting exact,
+  skips leaf traversal frames and reuses validated stable sibling order.
+- Clean frames skip arena commit and clear walks. Anchored overlays index
+  only the keys they reference. The web catalog uses size optimization
+  and the browser check reads only the host result element.
+
+- Audit remediation (2026-12-12): pointer cancellation (`PlatformEvent`/
+  `AppEvent::PointerCancel`, native touch cancel, web `pointercancel`,
+  catalog drags end without activating); explicit frame presentation
+  (`Runtime::last_present() -> PresentScope`, `Runtime::surface_valid()`,
+  bounded layout retry `MAX_LAYOUT_RETRIES`, failed layout frames never
+  paint, commit or present); committed visual state for shadows
+  (`Node::prev_shadow`/`prev_shadow_secondary`, multi-layer damage),
+  background-change invalidation, font-registration layout invalidation
+  (`LayoutEngine::invalidate_text_layout`); timer clocks split
+  (wall `fire_due_timers` vs virtual `advance_timers`, no double
+  counting), bounded timer deadlines, closed worker channel on shutdown;
+  shared outward-rounded web damage (`zelo_paint::physical_damage_dims`,
+  corrected final row); whole-surface canvas upload after a backing-store
+  resize with bounded retry; root identity replacement on a changed
+  scoped root key; inherited disabled state in the accessibility tree
+  and in `SetTextSelection`; directional selection (`Node::selection_backward`,
+  `El::selection_backward`, AccessKit anchor/focus, IME active caret);
+  overlay positioning in the offset-carrying coordinate space; slider
+  stepping anchored to `min`; verification diagnostic capture across
+  frames, `verify.no_cells`, unique artifact names, `strict_artifacts`;
+  borrowed text-layout cache lookup and shared FIFO key storage with
+  oversized-entry bypass; incremental dirty-node counting; anchor index
+  caching; boundary script workspace membership + fixture tests; web
+  host-check gate (non-zero exits, required markers); XML-escaped
+  plist values.
+
 - Explicit ergonomics (ADR 0006, React-ease): typed element messages
   (`.on_press(msg)` → `App::on_message`, always exactly one rebuild for
   element-originated messages; `ZELO-015` on action+message conflicts),

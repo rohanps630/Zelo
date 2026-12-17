@@ -6,7 +6,13 @@ mod diagnostics;
 mod focus_restore;
 mod fonts;
 mod frame;
+mod interaction_reads;
+mod layout_retry;
+#[cfg(test)]
+mod layout_retry_tests;
 mod messages;
+mod present_scope;
+mod root;
 
 #[cfg(not(target_arch = "wasm32"))]
 type ClockInstant = std::time::Instant;
@@ -24,71 +30,20 @@ use super::timers::TimerQueue;
 use super::wakeup::WakeupQueue;
 use super::{App, WakeupSender};
 
+pub use present_scope::PresentScope;
+
+/// Consecutive failed layout passes that still request another frame
+/// (R07): a persistent failure stops demanding retries (the diagnostic
+/// stays reported and the next input or resize still tries), so it can
+/// never spin the loop.
+pub(super) const MAX_LAYOUT_RETRIES: u32 = 2;
+
 /// Longest step the frame loop simulates, so a stall never teleports an animation.
 const MAX_DT: f32 = 1.0 / 30.0;
 /// Step used by the first frame after a dormant window, instead of the wall-clock gap.
 pub const RESUME_DT: f32 = 1.0 / 120.0;
 
-/// Interaction reads registered while a view ran, per control.
-///
-/// Aggregate snapshot reads (`hovered_label()`, …) mark the whole view
-/// global; `state_of(label)` / `state_of_key(key)` register only that
-/// control. The hover/press/focus fast path then skips the rebuild when
-/// the *changed* control was never read — a view may freely mix
-/// state-reading controls with declarative ones.
-#[derive(Debug, Clone, Default)]
-pub(super) struct InteractionReads {
-    /// An aggregate pointer-channel read (`hovered_label()`, `clicks()`, …):
-    /// its result depends on the pointer target, so hover/press changes
-    /// must rebuild — focus changes on unread controls stay free.
-    point: bool,
-    /// A focus-following read (`scroll_focused_into_view`): its result
-    /// depends on *which* control holds focus, so any focus change must
-    /// rebuild — but hover/press changes on unread controls stay free.
-    focus: bool,
-    labels: Vec<String>,
-    keys: Vec<NodeKey>,
-}
-
-impl InteractionReads {
-    pub(super) fn mark_point(&mut self) {
-        self.point = true;
-    }
-
-    pub(super) fn mark_focus(&mut self) {
-        self.focus = true;
-    }
-
-    pub(super) fn mark_label(&mut self, label: &str) {
-        if !self.labels.iter().any(|existing| existing == label) {
-            self.labels.push(label.to_owned());
-        }
-    }
-
-    pub(super) fn mark_key(&mut self, key: NodeKey) {
-        if !self.keys.contains(&key) {
-            self.keys.push(key);
-        }
-    }
-
-    /// True when a control identified by key/label was read (or the view
-    /// read interaction state wholesale).
-    pub(super) fn covers(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
-        self.point || self.reads_control(key, label)
-    }
-
-    /// Like [`Self::covers`], plus focus-following reads: a focus change
-    /// anywhere must rebuild so the follower can scroll the new holder
-    /// into view.
-    pub(super) fn covers_focus(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
-        self.focus || self.reads_control(key, label)
-    }
-
-    fn reads_control(&self, key: Option<&NodeKey>, label: Option<&str>) -> bool {
-        key.is_some_and(|key| self.keys.contains(key))
-            || label.is_some_and(|label| self.labels.iter().any(|read| read == label))
-    }
-}
+pub(super) use interaction_reads::InteractionReads;
 
 /// Owns the arena, keymap, springs, layout, paint arena, and CPU renderer.
 ///
@@ -146,6 +101,14 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_surface_size: (u32, u32),
     pub(super) applied_title: Option<String>,
     last_dirty: DirtyRegions,
+    /// What the last frame needs presented (R06): `Full` when the
+    /// whole surface was repainted, `Partial` when only `last_dirty`
+    /// regions were, `None` when nothing new was painted or the frame
+    /// failed (R10: the declaration R06's initializer needed).
+    pub(super) last_present: PresentScope,
+    /// The background the last successful render cleared to (P1-04): a
+    /// changed background forces a full repaint even with no dirty node.
+    pub(super) last_background: Option<zelo_core::Color>,
     pub(super) last_error: Option<String>,
     /// Every diagnostic recorded for the current frame (D14), oldest first.
     /// Deduplicated and capped; cleared per frame like `last_error`.
@@ -173,6 +136,17 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     /// `(viewport, scale, layout_epoch)` of the last completed layout, for
     /// skipping Phase 2 when nothing that could change geometry did.
     last_layout: Option<(Size, f32, u64)>,
+    /// Retained anchor registrations and key resolution (P2-07).
+    anchor_index: anchors::AnchorIndex,
+    /// Consecutive failed layout passes (R07): the retry is bounded.
+    pub(super) layout_failures: u32,
+    /// True while a failed layout still wants another frame (R07).
+    pub(super) layout_retry: bool,
+    /// True once the layout retry cap is reached (R11): retained dirt
+    /// no longer demands frames, so it can never defeat the bound.
+    pub(super) layout_stalled: bool,
+    /// Layout epoch associated with the most recent failed transaction.
+    pub(super) failed_layout_epoch: Option<u64>,
 }
 
 impl<A: App> Runtime<A, CpuRenderer> {
@@ -234,6 +208,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             last_surface_size: (0, 0),
             applied_title: None,
             last_dirty: DirtyRegions::new(),
+            last_present: PresentScope::None,
+            last_background: None,
             last_error: None,
             diagnostics: Vec::new(),
             diagnostics_dropped: 0,
@@ -245,6 +221,11 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             view_reads: InteractionReads::default(),
             sensitive_scratch: Vec::new(),
             last_layout: None,
+            anchor_index: anchors::AnchorIndex::default(),
+            layout_failures: 0,
+            layout_retry: false,
+            layout_stalled: false,
+            failed_layout_epoch: None,
         };
         // The bundled-font feature makes this backend register Inter (a
         // no-op otherwise), so a frontend that enables the feature gets
@@ -382,21 +363,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.display
     }
 
-    /// Updates the viewport without dispatching an event (headless resizing).
-    ///
-    /// The viewport is an input to `view()` (`cx.viewport`), so a changed size
-    /// or scale must rebuild the tree, not merely repaint it: otherwise a
-    /// resize leaves the old-width layout clipped into the new surface.
-    pub fn set_viewport(&mut self, size: Size, scale_factor: f32) {
-        let scale_factor = scale_factor.max(1.0);
-        if size != self.viewport || scale_factor != self.scale_factor {
-            self.needs_rebuild = true;
-        }
-        self.viewport = size;
-        self.scale_factor = scale_factor;
-        self.needs_redraw = true;
-    }
-
     /// Clears every dirty flag so the next frame is a true idle frame.
     pub fn clear_dirty(&mut self) {
         let cleared = self.arena.clear_all_dirty();
@@ -417,6 +383,25 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     #[must_use]
     pub fn last_dirty(&self) -> &DirtyRegions {
         &self.last_dirty
+    }
+
+    /// What the last frame needs presented (R06): `Full` when the whole
+    /// surface was repainted (an invalid surface, a background or size
+    /// change, recovery after a failed frame), `Partial` when only
+    /// `last_dirty` regions were, `None` when nothing new was painted
+    /// or the frame failed.
+    #[must_use]
+    pub fn last_present(&self) -> PresentScope {
+        self.last_present
+    }
+
+    /// True while the surface holds a valid picture of the tree (R14):
+    /// `false` after a failed frame or size change until a successful
+    /// render restores it, so a frontend can tell an unchanged frame
+    /// from a failed one — both publish `PresentScope::None`.
+    #[must_use]
+    pub fn surface_valid(&self) -> bool {
+        self.surface_valid && self.layout_failures == 0
     }
 
     /// First pipeline error of the last frame, if any.
@@ -471,6 +456,16 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         let plan_duplicates = (plan.duplicate_keys, plan.duplicate_example);
         self.root_key = Some(plan.key);
+        // P1-09: a root whose scoped key changed is a new identity —
+        // tear the old one down and mount the planned root instead of
+        // reusing the old node under the new key (which left the
+        // planned key and the arena root's key disagreeing).
+        if let Some(root) = self.root
+            && self.root_identity_changed(root, plan.key)
+        {
+            self.teardown_root(root);
+            self.root = None;
+        }
 
         match self.root {
             Some(root) => {

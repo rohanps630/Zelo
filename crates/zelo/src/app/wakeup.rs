@@ -21,6 +21,9 @@ struct SharedWakeup {
     queue: Mutex<VecDeque<WorkerMessage>>,
     waker: Mutex<Option<WakeCallback>>,
     dropped: std::sync::atomic::AtomicUsize,
+    /// Set by shutdown (P2-08): the queue is closed, the waker detached,
+    /// and a late sender neither queues (no growth) nor wakes.
+    closed: std::sync::atomic::AtomicBool,
 }
 
 /// Cloneable, `Send + Sync` handle for pushing messages from background threads
@@ -47,6 +50,11 @@ impl WakeupSender {
     /// [`App::on_message`]: crate::app::App::on_message
     pub fn send<T: Send + 'static>(&self, message: T) {
         if let Ok(mut queue) = self.shared.queue.lock() {
+            // Check under the same lock close() uses to drain. A sender
+            // paused before lock acquisition must not outlive the drain.
+            if self.shared.closed.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
             if queue.len() >= MAX_PENDING_MESSAGES {
                 self.shared
                     .dropped
@@ -84,6 +92,9 @@ impl WakeupSender {
 
     /// Wakes the sleeping platform event loop without queuing a message.
     pub fn wake(&self) {
+        if self.shared.closed.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let callback = self
             .shared
             .waker
@@ -136,14 +147,18 @@ impl WakeupQueue {
 
     /// Installs the platform's event-loop waker (`EventLoopProxy::send_event`).
     pub(super) fn set_waker(&self, waker: WakeCallback) {
+        if let Ok(mut slot) = self.shared.waker.lock() {
+            if self.shared.closed.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            *slot = Some(Arc::clone(&waker));
+        }
+        // Install first so a concurrent send cannot miss both paths.
         let has_pending = self
             .shared
             .queue
             .lock()
             .is_ok_and(|queue| !queue.is_empty());
-        if let Ok(mut slot) = self.shared.waker.lock() {
-            *slot = Some(Arc::clone(&waker));
-        }
         // If a worker already queued messages before the window loop started,
         // wake immediately so nothing sits unread.
         if has_pending {
@@ -151,9 +166,22 @@ impl WakeupQueue {
         }
     }
 
-    /// Drops every queued worker message without delivery (shutdown).
+    /// Drops every queued worker message without delivery.
     pub(super) fn clear(&self) {
         let _ = self.drain();
+    }
+
+    /// Closes the channel (shutdown, P2-08): the queue is emptied, the
+    /// runner's waker is detached, and a sender holding its handle after
+    /// shutdown neither queues (no retained growth) nor wakes the loop.
+    pub(super) fn close(&self) {
+        self.shared
+            .closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = self.drain();
+        if let Ok(mut slot) = self.shared.waker.lock() {
+            *slot = None;
+        }
     }
 
     /// Drains all queued worker messages in FIFO order.
@@ -181,3 +209,6 @@ mod tests {
         assert_eq!(sender.dropped(), 5, "draining does not reset the counter");
     }
 }
+
+#[cfg(test)]
+mod shutdown_tests;

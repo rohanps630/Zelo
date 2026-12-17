@@ -32,7 +32,16 @@ pub struct LayoutEngine {
     computed_scale: Option<f32>,
     /// First backend (taffy) error of the last pass, if any (T25a).
     first_error: Option<String>,
+    /// Errors recorded so far, so a pass can tell whether it failed
+    /// (P1-11): the cache state is published only after a clean pass.
+    error_count: u64,
     inject_failure: bool,
+    /// Test seam (P1-11): record a backend error right after the
+    /// backend computation, as a taffy compute failure would.
+    inject_backend_failure: bool,
+    /// Test seam (P1-11): record a backend error during write-back,
+    /// after the geometry was computed.
+    inject_writeback_failure: bool,
     /// Full layout passes run (diagnostics/tests; B8 anchor counting).
     passes: u64,
 }
@@ -59,7 +68,10 @@ impl LayoutEngine {
             measure_scale: 1.0,
             computed_scale: None,
             first_error: None,
+            error_count: 0,
             inject_failure: false,
+            inject_backend_failure: false,
+            inject_writeback_failure: false,
             passes: 0,
         }
     }
@@ -72,15 +84,44 @@ impl LayoutEngine {
         }
     }
 
+    /// Invalidates every cached text measurement and the mirrored
+    /// backend tree (P1-05): a font registration changes how text
+    /// shapes, so the next compute pass rebuilds and re-measures the
+    /// whole tree even when the tree, viewport and epochs are
+    /// unchanged. An unchanged tree alone never triggered a re-layout.
+    pub fn invalidate_text_layout(&mut self) {
+        self.measured.clear();
+        // Dropping the cache identity forces the rebuild branch: every
+        // leaf carries a measure context, so text re-measures.
+        self.root = None;
+        self.structure_epoch = None;
+    }
+
     /// Takes the first backend error recorded by the last compute pass.
     pub fn take_layout_error(&mut self) -> Option<String> {
         self.first_error.take()
     }
 
     fn record_error(&mut self, error: String) {
+        self.error_count = self.error_count.saturating_add(1);
         if self.first_error.is_none() {
             self.first_error = Some(error);
         }
+    }
+
+    /// Test seam (hidden, P1-11): records a backend error right after
+    /// the backend computation begins, so the "publish only after a
+    /// clean pass" policy is testable without a real taffy failure.
+    #[doc(hidden)]
+    pub fn inject_backend_failure_for_test(&mut self, on: bool) {
+        self.inject_backend_failure = on;
+    }
+
+    /// Test seam (hidden, P1-11): records a backend error during the
+    /// write-back that follows a successful computation.
+    #[doc(hidden)]
+    pub fn inject_writeback_failure_for_test(&mut self, on: bool) {
+        self.inject_writeback_failure = on;
     }
 
     /// Test seam (hidden): makes every compute pass fail without touching
@@ -143,6 +184,7 @@ impl LayoutEngine {
             self.record_error("injected layout failure".to_owned());
             return Ok(());
         }
+        let errors_before = self.error_count;
 
         // Deep trees: taffy's recursive compute would overflow small
         // debug stacks, so the whole pass runs on a large-stack worker
@@ -239,9 +281,22 @@ impl LayoutEngine {
             }
             self.measured = measured;
         }
+        if self.inject_backend_failure {
+            self.record_error("taffy compute_layout: injected backend error".to_owned());
+        }
 
         self.write_back(arena, root)?;
+        if self.inject_writeback_failure {
+            self.record_error("taffy layout: injected write-back error".to_owned());
+        }
 
+        if self.error_count != errors_before {
+            // A backend error was recorded this pass (P1-11): the cache
+            // state is not published — root, epochs, viewport and scale
+            // stay as they were — so the next call recomputes the same
+            // inputs instead of trusting a layout that failed.
+            return Ok(());
+        }
         self.root = Some(root);
         self.structure_epoch = Some(structure_epoch);
         self.layout_epoch = Some(arena.layout_epoch());
@@ -391,10 +446,13 @@ impl LayoutEngine {
             if let Some(size) = measured {
                 node.text_size = size;
             }
-            let children = node.children.clone();
-            for &child in &children {
-                stack.push((child, bounds.x, bounds.y));
-            }
+            // P2-06: traverse the children borrowed — cloning the
+            // `SmallVec` allocated once per node per write-back pass.
+            stack.extend(
+                node.children
+                    .iter()
+                    .map(|&child| (child, bounds.x, bounds.y)),
+            );
         }
         Ok(())
     }

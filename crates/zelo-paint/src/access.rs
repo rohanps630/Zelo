@@ -91,12 +91,15 @@ pub fn build_tree_update(
         root_parent_offset = root_parent_offset + parent.offset;
         cursor = parent.parent;
     }
-    // Each stack entry carries the parent's accumulated paint offset;
-    // a node's own offset is added when it is popped, keeping the
-    // whole build O(n) instead of walking ancestors per node.
-    let mut stack = vec![(root, root_parent_offset)];
+    // Each stack entry carries the parent's accumulated paint offset and
+    // whether an ancestor was disabled — a disabled ancestor suppresses
+    // every descendant action exactly like the disabled node itself
+    // (P1-10). A node's own offset is added when it is popped, keeping
+    // the whole build O(n) instead of walking ancestors per node.
+    let root_inherited_disabled = false;
+    let mut stack = vec![(root, root_parent_offset, root_inherited_disabled)];
 
-    while let Some((id, parent_offset)) = stack.pop() {
+    while let Some((id, parent_offset, inherited_disabled)) = stack.pop() {
         let Some(node) = arena.get(id) else {
             continue;
         };
@@ -104,6 +107,9 @@ pub fn build_tree_update(
             continue;
         }
         let total_offset = parent_offset + node.offset;
+        // Inherited enabled state: a disabled ancestor disables the whole
+        // subtree, so descendant actions must not be advertised.
+        let disabled = inherited_disabled || node.disabled;
 
         let mut access = AccessNode::new(access_role(node.role));
         // Name: the node's own label, or (for unlabeled controls wrapping
@@ -133,14 +139,23 @@ pub fn build_tree_update(
         if matches!(node.role, SemanticRole::TextInput | SemanticRole::Text)
             && let (Some(text), Some((start, end))) = (&node.text, node.selection)
         {
+            // P2-10: a backward selection publishes anchor at the range's
+            // end and focus at its start, so AT sees — and round-trips
+            // through `SetTextSelection` — the direction the normalized
+            // paint range drops.
+            let (anchor, focus) = if node.selection_backward && start != end {
+                (end, start)
+            } else {
+                (start, end)
+            };
             access.set_text_selection(TextSelection {
                 anchor: TextPosition {
                     node: access_node_id(id),
-                    character_index: byte_to_character_index(text, start),
+                    character_index: byte_to_character_index(text, anchor),
                 },
                 focus: TextPosition {
                     node: access_node_id(id),
-                    character_index: byte_to_character_index(text, end),
+                    character_index: byte_to_character_index(text, focus),
                 },
             });
         }
@@ -177,25 +192,23 @@ pub fn build_tree_update(
 
         // Advertised actions follow the role (T24d): every handler below
         // has a matching request path in the runtime — no dead actions.
-        if node.focusable && !node.disabled {
+        if node.focusable && !disabled {
             access.add_action(Action::Focus);
         }
-        if node.role.is_control() && node.role != SemanticRole::TextInput && !node.disabled {
+        if node.role.is_control() && node.role != SemanticRole::TextInput && !disabled {
             access.add_action(Action::Click);
         }
         if node.role == SemanticRole::Dialog {
             access.set_modal();
         }
-        if node.role == SemanticRole::Slider && !node.disabled {
+        if node.role == SemanticRole::Slider && !disabled {
             access.add_action(Action::Increment);
             access.add_action(Action::Decrement);
         }
-        if node.role == SemanticRole::TextInput && !node.disabled && node.text.is_some() {
+        if node.role == SemanticRole::TextInput && !disabled && node.text.is_some() {
             access.add_action(Action::SetTextSelection);
         }
-        if !node.disabled
-            && let Some(expanded) = node.expanded
-        {
+        if !disabled && let Some(expanded) = node.expanded {
             if expanded {
                 access.add_action(Action::Collapse);
             } else {
@@ -244,13 +257,13 @@ pub fn build_tree_update(
                 Live::Assertive => accesskit::Live::Assertive,
             });
         }
-        if node.disabled {
+        if disabled {
             access.set_disabled();
         }
 
         nodes.push((access_node_id(id), access));
         for &child in effective.iter().rev() {
-            stack.push((child, total_offset));
+            stack.push((child, total_offset, disabled));
         }
     }
 

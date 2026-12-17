@@ -280,7 +280,10 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         self.shut_down = true;
         self.timers.shutdown();
-        self.wakeups.clear();
+        // Close (not merely drain) the worker channel (P2-08): the queue
+        // is released and the waker detached, so a late sender cannot
+        // regrow the queue or wake the loop.
+        self.wakeups.close();
     }
 
     /// True after [`shutdown`](Runtime::shutdown) (directly or via the

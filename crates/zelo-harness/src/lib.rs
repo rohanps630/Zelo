@@ -3,6 +3,7 @@
 pub mod audit;
 pub mod bench;
 pub mod contrast;
+mod diagnostic_log;
 pub mod driver;
 pub mod geometry;
 pub mod inspect;

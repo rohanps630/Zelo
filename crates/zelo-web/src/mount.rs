@@ -104,6 +104,8 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         self_state: None,
         last_cursor: None,
         last_theme: None,
+        upload: crate::state::CanvasUpload::default(),
+        present_retry: crate::state::PresentRetry::default(),
     }));
     // Self-handle for async font-fetch completions (P2).
     state.borrow_mut().self_state = Some(Rc::clone(&state));
@@ -418,7 +420,9 @@ mod tests {
     #[test]
     fn dirty_region_floors_origin_and_ceils_extent() {
         let region = dirty_region(Rect::new(10.3, 20.7, 30.2, 40.9), 2.0);
-        assert_eq!(region, Some((20, 41, 61, 82)));
+        // P1-07: the far edge is ceil(right * dpr), not origin + ceil(width
+        // * dpr) — the latter dropped the last physical row (82 → 83).
+        assert_eq!(region, Some((20, 41, 61, 83)));
         assert_eq!(
             dirty_region(Rect::new(-5.0, -5.0, 10.0, 10.0), 1.0),
             Some((0, 0, 10, 10))

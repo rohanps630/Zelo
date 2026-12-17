@@ -100,9 +100,9 @@ impl TransitionCache {
         let settled = &mut self.settled;
         self.active.retain(|(id, channel), active| {
             active.elapsed = (active.elapsed + step).min(TRANSITION_SECS);
-            if let Ok(Some(node)) = arena.get_mut(*id) {
-                node.dirty.insert(DirtyFlags::PAINT);
-            }
+            // P2-01: mark through the arena so the incremental dirty
+            // count and queue stay exact (PAINT never bubbles).
+            let _ = arena.mark_dirty(*id, DirtyFlags::PAINT);
             if active.elapsed >= TRANSITION_SECS {
                 let _ = settled.insert((*id, *channel), active.to);
                 return false;

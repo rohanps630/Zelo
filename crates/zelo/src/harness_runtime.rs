@@ -5,7 +5,7 @@ use zelo_cpu::{RenderBackend, SurfaceBuffer};
 use zelo_harness::HarnessTarget;
 use zelo_platform::PointerButton;
 
-use crate::app::{App, AppEvent, RESUME_DT, Runtime};
+use crate::app::{App, AppEvent, PresentScope, RESUME_DT, Runtime};
 
 impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
     fn pointer_move(&mut self, position: Point) {
@@ -48,6 +48,10 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
 
     fn pointer_up_button(&mut self, button: PointerButton, position: Point) {
         let _ = self.send(AppEvent::PointerUp { button, position });
+    }
+
+    fn pointer_cancel(&mut self, position: Point) {
+        let _ = self.send(AppEvent::PointerCancel { position });
     }
 
     fn scroll(&mut self, delta_x: f32, delta_y: f32) {
@@ -175,7 +179,12 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         // Headless frames run on a fixed virtual clock, so a scripted run is
         // byte-for-byte reproducible instead of depending on wall time.
         Runtime::frame_with_dt(self, width, height, RESUME_DT);
-        !self.last_dirty().is_empty()
+        // R12: the frame painted when the runtime says something must be
+        // presented — a background-only full repaint leaves the dirty
+        // list empty — or while a failed layout still requests its
+        // bounded retry, so the harness never settles mid-retry. A
+        // layout-stalled, unchanged frame still reports clean.
+        self.last_present() != PresentScope::None || self.layout_retry_pending()
     }
 
     fn arena(&self) -> &Arena {

@@ -46,3 +46,8 @@ wasm-bindgen-futures.workspace = true
 [dev-dependencies]
 png.workspace = true
 zelo = { version = "0.10.0", path = ".", features = ["catalog", "harness"] }
+winit.workspace = true
+
+[[example]]
+name = "gpu_window_check"
+required-features = ["gpu"]

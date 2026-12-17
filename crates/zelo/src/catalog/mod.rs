@@ -242,6 +242,14 @@ impl Catalog {
         Self::with_page(PageId::Overview, dark)
     }
 
+    /// The slider page's range value (`0.0..=1.0`): test seam for the
+    /// drag-cancellation regressions (R05).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn slider_value_for_test(&self) -> f32 {
+        self.slider
+    }
+
     /// Catalog opened straight onto `page`, which `zelo check` uses to sweep
     /// every page without scripting a click for each one.
     #[must_use]

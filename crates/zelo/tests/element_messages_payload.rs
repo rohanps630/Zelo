@@ -1,46 +1,14 @@
 //! D1 payload identity: reconcile replaces the message on the live node, so a
 //! rebuilt control delivers the newest payload instead of a stale one.
 
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::{App, Cx, Runtime, Update};
 use zelo::prelude::*;
 
-fn frame<A: App>(rt: &mut Runtime<A>) {
-    let size = rt.viewport();
-    let scale = rt.scale_factor();
-    rt.frame_with_dt(
-        (size.width * scale).round() as u32,
-        (size.height * scale).round() as u32,
-        1.0 / 60.0,
-    );
-}
+#[allow(dead_code)]
+#[path = "message_common/mod.rs"]
+mod common;
 
-fn center<A: App>(rt: &Runtime<A>, label: &str) -> Point {
-    rt.arena()
-        .iter()
-        .find(|(_, node)| node.visible && node.label.as_deref() == Some(label))
-        .map(|(_, node)| {
-            Point::new(
-                node.bounds.x + node.bounds.width / 2.0,
-                node.bounds.y + node.bounds.height / 2.0,
-            )
-        })
-        .unwrap_or_default()
-}
-
-fn click<A: App>(rt: &mut Runtime<A>, label: &str) {
-    let position = center(rt, label);
-    let _ = rt.handle_app_event(AppEvent::PointerMoved(position));
-    frame(rt);
-    let _ = rt.handle_app_event(AppEvent::PointerDown {
-        button: PointerButton::Primary,
-        position,
-    });
-    let _ = rt.handle_app_event(AppEvent::PointerUp {
-        button: PointerButton::Primary,
-        position,
-    });
-    frame(rt);
-}
+use common::{click, frame};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Msg {

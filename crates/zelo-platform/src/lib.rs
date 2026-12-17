@@ -228,6 +228,13 @@ pub enum PlatformEvent {
         button: PointerButton,
         position: Point,
     },
+    /// The in-flight gesture was cancelled by the OS or browser (a touch
+    /// cancelled, capture lost): the press releases without activating
+    /// anything under the pointer (P0-02). Never delivered as
+    /// `PointerUp`.
+    PointerCancel {
+        position: Point,
+    },
     Scroll {
         delta_x: f32,
         delta_y: f32,
@@ -294,6 +301,21 @@ pub trait PlatformApp {
 
     /// Renders the current frame and returns an RGBA8 buffer of `width * height * 4` bytes.
     fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8];
+
+    /// Renders and reports whether the resulting pixels should be presented.
+    /// Existing implementations inherit the historical always-present behavior.
+    /// Runtime adapters can suppress failed frames while allowing clean replays.
+    fn render_with_status(
+        &mut self,
+        physical_width: u32,
+        physical_height: u32,
+        scale_factor: f32,
+    ) -> (bool, &[u8]) {
+        (
+            true,
+            self.render(physical_width, physical_height, scale_factor),
+        )
+    }
 
     /// Optional updated window title to apply after handling an event.
     fn take_title_update(&mut self) -> Option<String> {

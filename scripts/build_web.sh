@@ -26,6 +26,8 @@ fi
 # semantics and optimisation level — H7's multiline caret-follow
 # retention fits without raising the budget above. Compile time grows.
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-1}"
+# Optimize the catalog for transfer size without changing native builds.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-s}"
 
 wasm-pack build crates/zelo-web \
   --target web \

@@ -18,6 +18,8 @@ use zelo_cpu::RenderBackend;
 
 use super::{App, AppEvent, Cx, Runtime, Update};
 
+mod pointer;
+
 /// Presses inside this distance of the previous one count as repeated clicks.
 pub(super) const CLICK_SLOP: f32 = 4.0;
 /// Maximum time between consecutive presses to count as a double/triple click.
@@ -149,6 +151,7 @@ impl Interaction {
                     false
                 }
             }
+            AppEvent::PointerCancel { position } => self.cancel(arena, *position),
             AppEvent::PointerLeft | AppEvent::FocusChanged(false) => {
                 let pressed = self.pressed.take().is_some();
                 self.pressed_button = None;

@@ -351,20 +351,52 @@ impl RangeSliderState {
         changed
     }
 
-    /// Sets from a pointer position inside `track` (snapped to `step`).
+    /// Sets from a pointer position inside `track`, snapped to the same
+    /// `step` lattice the keyboard uses (P2-09): quantized from `min`,
+    /// so pointer and keyboard steps produce identical values (the old
+    /// absolute zero anchor put a nonzero `min` off the keyboard's grid).
     pub fn set_from_pointer(&mut self, track: Rect, point: Point) -> bool {
         if track.width <= 0.0 || !point.x.is_finite() {
             return false;
         }
         let fraction = ((point.x - track.x) / track.width).clamp(0.0, 1.0);
         let raw = self.min + fraction * (self.max - self.min);
-        let snapped = (raw / self.step).round() * self.step;
+        let snapped = if self.step > 0.0 {
+            let steps = ((raw - self.min) / self.step).round();
+            self.min + steps * self.step
+        } else {
+            raw
+        };
+        // The endpoints stay reachable: a pointer at either end lands on
+        // `min`/`max` exactly, the same value keyboard stepping clamps
+        // to (P2-09).
+        let snapped = if raw <= self.min {
+            self.min
+        } else if raw >= self.max {
+            self.max
+        } else {
+            snapped
+        };
         self.set(snapped)
     }
 
     /// Keyboard stepping by `direction` steps, clamped to range.
+    ///
+    /// Steps onto the same `min`-anchored lattice the pointer snaps to
+    /// (P2-09): an off-lattice value (including a clamped endpoint)
+    /// moves to the next lattice point in the requested direction
+    /// instead of drifting beside the grid.
     pub fn step_by(&mut self, direction: i32) -> bool {
-        self.set(self.value + direction.signum() as f32 * self.step)
+        if self.step <= 0.0 || direction == 0 {
+            return false;
+        }
+        let current = (self.value - self.min) / self.step;
+        let steps = if direction > 0 {
+            current.floor() + 1.0
+        } else {
+            current.ceil() - 1.0
+        };
+        self.set(self.min + steps * self.step)
     }
 }
 
@@ -415,3 +447,6 @@ pub(crate) fn range_slider_core(
 #[cfg(test)]
 #[path = "stateful/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod slider_tests;

@@ -124,16 +124,28 @@ impl<A: App> WebState<A> {
         let now = Instant::now();
         let dt = now.duration_since(self.last_tick);
         self.last_tick = now;
-        if self.runtime.next_timer_in().is_some() {
-            let _ = self.runtime.advance_timers(dt);
-        }
+        // P1-06: one clock. The queue advances from the wall clock
+        // (`fire_due_timers` syncs elapsed time once per frame), never
+        // from the `last_tick` delta — which double-counted any elapsed
+        // time a schedule (`after`) had already synced since the last
+        // frame, firing a freshly scheduled timer immediately.
+        let _ = self.runtime.fire_due_timers();
         let (width, height) = self.physical_size();
         let dt_secs = dt.as_secs_f32();
         self.runtime.frame_with_dt(width, height, dt_secs);
         self.sync_theme_css();
         self.sync_mirror();
-        if let Err(error) = self.present_dirty() {
-            log_error("zelo-web present failed", &error);
+        match self.present_dirty() {
+            Ok(()) => self.present_retry.succeeded(),
+            Err(error) => {
+                log_error("zelo-web present failed", &error);
+                // R09: a failed upload promotes the next present to a
+                // whole-surface upload and schedules a bounded retry
+                // frame, instead of leaving the canvas stale with
+                // nothing armed to fix it.
+                self.upload.failed();
+                self.present_retry.failed();
+            }
         }
         // P2: start lazy fallback fetches for any script this frame
         // shaped to .notdef; completions register + re-frame.
@@ -150,7 +162,10 @@ impl<A: App> WebState<A> {
             return;
         }
         match next_wake(
-            self.runtime.wants_paint_frame(),
+            // A failed upload wants one retry frame (R09): without it an
+            // idle runtime would never run the frame that repairs the
+            // canvas.
+            self.runtime.wants_paint_frame() || self.present_retry.wants_frame(),
             self.runtime.next_timer_in(),
             self.pending_raf.is_some(),
         ) {

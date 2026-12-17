@@ -54,13 +54,33 @@ fn shadow_reach(shadow: BoxShadow) -> (f32, f32, f32, f32) {
     )
 }
 
-/// Records the pixels `bounds` used to occupy, including elevation, the
-/// outer focus ring's reach, and clip. The ring reach is included whether
-/// or not the ring paints this frame, so the frame that *loses* focus
-/// still repaints (and erases) the ring's previous pixels.
+/// The outer shadow layers a node paints this frame (primary and second;
+/// inset layers stay inside the surface's own bounds and add no reach).
+pub(super) fn outer_shadows(
+    shadow: Option<BoxShadow>,
+    shadow_secondary: Option<BoxShadow>,
+) -> [Option<BoxShadow>; 2] {
+    [
+        shadow.filter(|layer| !layer.inset),
+        shadow_secondary.filter(|layer| !layer.inset),
+    ]
+}
+
+/// The outer shadow layers the last successful frame committed (P1-02):
+/// the bounds of a removed, shrunk, or re-offset shadow are what painted,
+/// not the current declaration.
+pub(super) fn prev_outer_shadows(node: &Node) -> [Option<BoxShadow>; 2] {
+    outer_shadows(node.prev_shadow, node.prev_shadow_secondary)
+}
+
+/// Records the pixels `bounds` used to occupy, including every outer
+/// shadow layer, the outer focus ring's reach, and clip. The ring reach
+/// and each shadow layer are included whether or not they paint this
+/// frame, so the frame that *loses* focus, a shadow, or a secondary
+/// layer still repaints (and erases) the pixels it used to cover.
 pub(super) fn dirty_bounds(
     bounds: Rect,
-    shadow: Option<BoxShadow>,
+    shadows: [Option<BoxShadow>; 2],
     ring_reach: f32,
     clip: Option<Rect>,
     dirty: &mut DirtyRegions,
@@ -77,8 +97,9 @@ pub(super) fn dirty_bounds(
             region.height + ring_reach * 2.0,
         );
     }
-    // Elevation paints outside the surface, so its reach repaints too.
-    if let Some(shadow) = shadow {
+    // Elevation paints outside the surface, so its reach repaints too —
+    // every outer layer (primary and secondary), never only the first.
+    for shadow in shadows.into_iter().flatten() {
         let (left, top, right, bottom) = shadow_reach(shadow);
         region = Rect::new(
             region.x - left,

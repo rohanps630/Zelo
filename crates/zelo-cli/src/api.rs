@@ -163,7 +163,7 @@ Constructors (all `#[track_caller]`; the call site is stamped in debug):
 - `.mount(arena)` / `.into_plan() -> PlannedNode` / `PlannedNode::node_count()` — plan and mount (advanced/reconciler use).
 
 Layout builders (chainable, return `Self`): `style(Style)` `p` `px` `padding` `gap` `gap_x` `gap_y` `m` `mx` `my` `margin` `w` `h` `min_w` `max_w` `min_h` `max_h` `w_pct` `h_pct` `flex_grow` `flex_basis` `flex_shrink` `aspect_ratio` `direction` `text_direction(Direction)` `display` `align` `align_self` `align_content` `center` `justify` `wrap` `absolute` `inset(top,left,bottom,right)` `at(top,left)` `scroll_offset(x,y)` `overlay` `anchor(key, OverlaySide)` (self-sizing overlays, ADR 0010).
-Visual/text builders: `bg` `radius` `border(width, color)` `border_top(w, color)` `border_bottom(w, color)` `border_left(w, color)` `border_right(w, color)` `fg` `shadow` `shadow_secondary` `tabular_nums(bool)` `gradient` `path` `span` `icon` `image` `image_fit`; `font_size` `font_weight` `font_family` `font_style` `monospace` `line_height` `letter_spacing` `text_role` `text_overflow` `text_align` `center_vertical` `text_wrap` `text_display` `selection` `selection_color` `caret_color` `offset` `opacity`.
+Visual/text builders: `bg` `radius` `border(width, color)` `border_top(w, color)` `border_bottom(w, color)` `border_left(w, color)` `border_right(w, color)` `fg` `shadow` `shadow_secondary` `tabular_nums(bool)` `gradient` `path` `span` `icon` `image` `image_fit`; `font_size` `font_weight` `font_family` `font_style` `monospace` `line_height` `letter_spacing` `text_role` `text_overflow` `text_align` `center_vertical` `text_wrap` `text_display` `selection` `selection_backward` `selection_color` `caret_color` `offset` `opacity`.
 State/a11y builders: `role` `focusable` `focused` `paint_focus_ring` `disabled` `visible` `pointer_events` `checked` `numeric` `expanded` `level` `invalid` `required` `description` `live`.
 Interaction paint: `hover_bg` `hover_fg` `hover_border_width` `hover_border_color` `active_bg` `active_fg` `active_border_width` `active_border_color` `focus_bg` `focus_fg` `focus_border_width` `focus_border_color` `focus_ring_width` `focus_ring_color` `focus_ring_gap` — declarative hover/press/focus overrides resolved at emission.
 
@@ -219,11 +219,11 @@ Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `su
 
 const HARNESS_SECTION: &str = r##"## Harness checks (`zelo::harness`, dev-dependency feature `harness`)
 
-- `verify_app(factory, &VerifyOptions) -> VerifyReport` / `VerifyOptions::new(name)`, `.write_pngs(bool)`, `.cap(n)`, `.cells(vec![VerifyCell { spec, dark }])`; `report.assert_clean() -> Result<(), String>`, `report.is_clean()`, `report.to_json()`. Default matrix: 360/800/1280 × DPR 1/2 × light/dark.
+- `verify_app(factory, &VerifyOptions) -> VerifyReport` / `VerifyOptions::new(name)`, `.write_pngs(bool)`, `.cap(n)`, `.strict_artifacts(bool)`, `.cells(vec![VerifyCell { spec, dark }])`; `report.assert_clean() -> Result<(), String>`, `report.is_clean()`, `report.to_json()`. Default matrix: 360/800/1280 × DPR 1/2 × light/dark.
 - `assert_snapshot(agent, name, dir) -> Result<(), String>` (+ `assert_snapshot_with(.., update)`; `ZELO_UPDATE_GOLDEN=1` rewrites) — surface-hash snapshots for user apps.
 - `inspect(agent, topic) -> Value` for `InspectTopic::{Tree, Layout, Focus, A11y, Diagnostics}`.
 - `check_invariants(arena, viewport) -> Vec<InvariantViolation>`, `check_invariants_located(..) -> Vec<Located>`, `report_json(&located, cap) -> String`, `kind_name(violation)`.
-- `Agent::new(target, scale)`, `frame()`, `click_label`/`click_at`, `type_text`, `press_key[_with]`, `target()`/`target_mut()`, `check_invariants()`, `write_png(path)`, `sweep(factory, specs, settle)` helpers.
+- `Agent::new(target, scale)`, `frame()`, `click_label`/`click_at`, `cancel_pointer(point)`, `type_text`, `press_key[_with]`, `begin_diagnostic_capture()`/`captured_diagnostics()`, `target()`/`target_mut()`, `check_invariants()`, `write_png(path)`, `sweep(factory, specs, settle)` helpers.
 - `bench_app(factory, &BenchOptions) -> BenchReport` (`.to_json()`) — cold/hover/scroll/idle frame timings for any app (B2).
 
 "##;

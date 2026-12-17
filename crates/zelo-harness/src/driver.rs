@@ -1,11 +1,14 @@
 //! Scripted, deterministic agent driver over a live Zelo application.
 
+mod pointer;
+
 use std::path::Path;
 
-use zelo_core::{Arena, Key, Modifiers, Point, PointerButton, Rect, Size};
+use zelo_core::{Arena, Diagnostic, Key, Modifiers, Point, PointerButton, Rect, Size};
 use zelo_cpu::SurfaceBuffer;
 
 use crate::HarnessError;
+use crate::diagnostic_log::DiagnosticLog;
 
 /// AccessKit-style actions an [`Agent`] can request by label (T31a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +38,12 @@ pub trait HarnessTarget {
     fn pointer_down(&mut self, position: Point);
     /// Releases the primary pointer at `position`.
     fn pointer_up(&mut self, position: Point);
+    /// Cancels the pointer gesture at `position`: the press releases
+    /// without activating anything (P0-02). Provided: targets that cannot
+    /// cancel route to [`Self::pointer_up`]; the runtime overrides it.
+    fn pointer_cancel(&mut self, position: Point) {
+        self.pointer_up(position);
+    }
     /// Presses `button` at `position`. Provided: routes to [`Self::pointer_down`]
     /// (primary semantics) unless overridden, so existing targets keep compiling.
     fn pointer_down_button(&mut self, _button: PointerButton, position: Point) {
@@ -124,6 +133,9 @@ pub struct Agent<T: HarnessTarget> {
     quiescent_frames: u32,
     paused: bool,
     window_size: Option<Size>,
+    /// Diagnostics kept across every frame since
+    /// [`Agent::begin_diagnostic_capture`] (P1-12).
+    diagnostics: DiagnosticLog,
 }
 
 impl<T: HarnessTarget> Agent<T> {
@@ -170,7 +182,27 @@ impl<T: HarnessTarget> Agent<T> {
             quiescent_frames: 0,
             paused: false,
             window_size: None,
+            diagnostics: DiagnosticLog::default(),
         }
+    }
+
+    /// Starts keeping every diagnostic the target raises on any frame this
+    /// agent runs, until the next call (P1-12).
+    ///
+    /// Diagnostics clear every frame, so a report raised inside
+    /// `resize`'s settle frames or a Tab-travel press is gone by the time
+    /// that helper returns; the log survives all of them.
+    pub fn begin_diagnostic_capture(&mut self) {
+        self.diagnostics.begin();
+        self.diagnostics
+            .record(self.target.diagnostics(), self.target.last_error());
+    }
+
+    /// Diagnostics kept since [`Agent::begin_diagnostic_capture`], oldest
+    /// first and deduplicated across frames.
+    #[must_use]
+    pub fn captured_diagnostics(&self) -> &[Diagnostic] {
+        self.diagnostics.entries()
     }
 
     #[must_use]
@@ -227,6 +259,8 @@ impl<T: HarnessTarget> Agent<T> {
             return false;
         }
         self.last_dirty = self.target.frame();
+        self.diagnostics
+            .record(self.target.diagnostics(), self.target.last_error());
         self.frames = self.frames.saturating_add(1);
         if self.last_dirty {
             self.quiescent_frames = 0;
@@ -260,28 +294,6 @@ impl<T: HarnessTarget> Agent<T> {
             // Nominal virtual time at the harness's fixed 120 Hz step.
             virtual_ms: u64::from(rendered) * 25 / 3,
         })
-    }
-
-    /// Points at `position`, presses, releases, and settles the frames.
-    pub fn click_at(&mut self, position: Point) -> Result<(), HarnessError> {
-        self.target.pointer_move(position);
-        self.target.pointer_down(position);
-        self.target.pointer_up(position);
-        self.wait_until_quiescent(8)?;
-        Ok(())
-    }
-
-    /// Clicks `position` with an explicit pointer `button` (down + up).
-    pub fn click_at_with(
-        &mut self,
-        button: PointerButton,
-        position: Point,
-    ) -> Result<(), HarnessError> {
-        self.target.pointer_move(position);
-        self.target.pointer_down_button(button, position);
-        self.target.pointer_up_button(button, position);
-        self.wait_until_quiescent(8)?;
-        Ok(())
     }
 
     /// Clicks the center of the first visible node carrying `label` with

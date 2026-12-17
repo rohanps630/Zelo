@@ -23,10 +23,13 @@ pub fn map_touch(touch: &Touch, scale: f32) -> (PlatformEvent, Point) {
             position: point,
         },
         TouchPhase::Moved => PlatformEvent::PointerMoved(point),
-        TouchPhase::Ended | TouchPhase::Cancelled => PlatformEvent::PointerUp {
+        TouchPhase::Ended => PlatformEvent::PointerUp {
             button: PointerButton::Primary,
             position: point,
         },
+        // A cancelled touch is not a release: it must never activate the
+        // control under the finger (P0-02).
+        TouchPhase::Cancelled => PlatformEvent::PointerCancel { position: point },
     };
     (event, point)
 }
@@ -282,6 +285,20 @@ mod tests {
             map_key(&WinitKey::Character("1".into())),
             Some(Key::Character('1'))
         );
+    }
+
+    #[test]
+    fn secondary_touch_cancel_preserves_primary_owner() {
+        // P0-02: a second touch cancelled never releases the owning
+        // touch's pointer slot — only the owner's own cancel ends it.
+        let mut tracker = TouchTracker::default();
+        assert!(tracker.accept_id(1, TouchPhase::Started));
+        assert!(tracker.accept_id(1, TouchPhase::Moved));
+        assert!(!tracker.accept_id(2, TouchPhase::Started));
+        assert!(!tracker.accept_id(2, TouchPhase::Cancelled));
+        assert_eq!(tracker.active_id(), Some(1));
+        assert!(tracker.accept_id(1, TouchPhase::Cancelled));
+        assert_eq!(tracker.active_id(), None);
     }
 
     #[test]

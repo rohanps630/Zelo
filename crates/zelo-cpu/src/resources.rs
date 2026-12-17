@@ -146,6 +146,22 @@ pub trait RenderBackend: zelo_paint::Renderer<Error: std::fmt::Display> {
     /// Registers the bundled deterministic font, where the backend has one
     /// (CPU backend with the `bundled-font` feature). Default: no-op.
     fn use_bundled_font(&mut self) {}
+
+    /// Called on a frame that painted nothing (the idle fast path or an
+    /// emission with no dirty nodes): the renderer keeps its last frame as
+    /// the frame to present (P0-01). The GPU direct-present backend
+    /// re-presents its retained target; the CPU surface already holds the
+    /// last frame. Default: no-op.
+    fn frame_unchanged(&mut self) {}
+
+    /// True when the backend's presented surface was invalidated behind
+    /// the runtime's back — a GPU device/presenter rebuild dropped the
+    /// retained target — so the next frame must render in full instead of
+    /// taking the idle fast path (P0-01). Default: `false` (the CPU
+    /// surface is always current).
+    fn surface_stale(&self) -> bool {
+        false
+    }
 }
 
 impl RenderBackend for crate::CpuRenderer {

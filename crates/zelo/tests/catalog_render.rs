@@ -83,20 +83,24 @@ fn render_every_page() -> Result<(), Box<dyn std::error::Error>> {
                 click_nav(&mut agent, page)?;
             }
             if std::env::var("ZELO_RENDER_PALETTE").is_ok() {
-                agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
-                agent.type_text("tab")?;
-                agent.wait_until_quiescent(8)?;
-                let state = format!("palette-{theme}");
-                let reports = agent.audit_viewports(&state, &out, &ViewportSpec::STANDARD)?;
-                for report in &reports {
-                    assert!(
-                        report.is_clean(),
-                        "{}: {:?}",
-                        report.state_name,
-                        report.violations
-                    );
+                // Resizing closes transient layers. Open the palette after
+                // each resize so the screenshot really exercises the overlay.
+                std::fs::create_dir_all(&out)?;
+                for spec in [
+                    ViewportSpec::new("desktop-1x", SWEEP_DESKTOP, 1.0),
+                    ViewportSpec::new("desktop-1_5x", SWEEP_DESKTOP, 1.5),
+                    ViewportSpec::DESKTOP,
+                    ViewportSpec::COMPACT,
+                ] {
+                    agent.resize(spec.size, spec.scale_factor)?;
+                    agent.wait_until_quiescent(8)?;
+                    agent.press_key_with(Key::Character('k'), Modifiers::primary())?;
+                    agent.type_text("tab")?;
+                    agent.wait_until_quiescent(8)?;
+                    assert!(agent.target().app().palette_is_open());
+                    capture_state(&mut agent, &out, &format!("palette-{theme}-{}", spec.name))?;
+                    agent.press_key(Key::Escape)?;
                 }
-                agent.press_key(Key::Escape)?;
             }
             let state = format!("{}-{theme}", slug(page.title()));
             let reports = agent.audit_viewports(&state, &out, &ViewportSpec::STANDARD)?;

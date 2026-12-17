@@ -52,6 +52,12 @@ jobs:
         # dependency graph vs REPO_MAP forbidden lists for every crate.
         run: python3 scripts/check_boundaries.py
 
+      - name: Boundary fixture tests (P2-14)
+        shell: bash
+        # Synthetic-metadata fixtures: membership, optional edges, package
+        # identity by id (never by name) and dev-only exemptions.
+        run: python3 scripts/check_boundaries_tests.py
+
       - name: Per-file LOC ratchet
         shell: bash
         run: |

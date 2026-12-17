@@ -4,7 +4,7 @@
 
 use zelo_core::{Arena, NodeId, Overflow, Point, Rect};
 
-use super::helpers::{dirty_bounds, focus_ring_of};
+use super::helpers::{dirty_bounds, focus_ring_of, prev_outer_shadows};
 use crate::DirtyRegions;
 
 /// Records the previous-frame pixels of the invisible subtree at
@@ -31,7 +31,7 @@ pub(super) fn dirty_hidden_subtree(
         let total = accum + node.prev_offset;
         dirty_bounds(
             node.prev_bounds.translated(total),
-            node.shadow,
+            prev_outer_shadows(node),
             focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
             clip,
             dirty,

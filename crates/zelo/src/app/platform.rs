@@ -54,6 +54,12 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 let update = self.dispatch(AppEvent::PointerUp { button, position });
                 self.apply(update)
             }
+            PlatformEvent::PointerCancel { position } => {
+                // P0-02: a cancelled gesture releases its press without
+                // activating the control under the pointer.
+                let update = self.dispatch(AppEvent::PointerCancel { position });
+                self.apply(update)
+            }
             PlatformEvent::Scroll { delta_x, delta_y } => {
                 let update = self.dispatch(AppEvent::Scroll { delta_x, delta_y });
                 self.apply(update)
@@ -145,6 +151,16 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn render(&mut self, physical_width: u32, physical_height: u32, scale_factor: f32) -> &[u8] {
+        self.render_with_status(physical_width, physical_height, scale_factor)
+            .1
+    }
+
+    fn render_with_status(
+        &mut self,
+        physical_width: u32,
+        physical_height: u32,
+        scale_factor: f32,
+    ) -> (bool, &[u8]) {
         let scale = scale_factor.max(1.0);
         let size = zelo_core::Size::new(
             physical_width as f32 / scale,
@@ -152,7 +168,8 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
         );
         self.set_viewport(size, scale);
         self.frame(physical_width, physical_height);
-        self.renderer().surface().pixels()
+        let presentable = self.surface_valid();
+        (presentable, self.renderer().surface().pixels())
     }
 
     fn take_title_update(&mut self) -> Option<String> {
@@ -181,9 +198,12 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
                 bounds: node.bounds,
                 padding: node.layout.padding,
                 text: node.text.clone().unwrap_or_default(),
+                // P2-10: the IME anchor sits on the active caret — the
+                // range's start for a backward selection, its end
+                // otherwise — never always the normalized start.
                 caret: node.selection.map_or_else(
                     || node.text.as_ref().map_or(0, String::len),
-                    |(start, _)| start,
+                    |(start, end)| if node.selection_backward { start } else { end },
                 ),
                 font_size: node.font_size,
                 weight: node.font_weight,
@@ -301,8 +321,12 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if selection.anchor.node != target || selection.focus.node != target {
             return false;
         }
+        // P1-10: the ancestor chain decides too — a field under a
+        // disabled or hidden ancestor refuses the request exactly as
+        // dispatch does.
         let Some((key, label, text)) = self.arena.get(node).and_then(|target| {
-            (target.visible && !target.disabled && target.role == SemanticRole::TextInput)
+            (zelo_core::is_effectively_visible(&self.arena, node)
+                && target.role == SemanticRole::TextInput)
                 .then(|| (target.key, target.label.clone(), target.text.clone()))
         }) else {
             return false;

@@ -118,6 +118,7 @@ impl TextEdit {
             })
             .h(height)
             .selection(selection_or_caret)
+            .selection_backward(self.cursor < self.anchor)
             .selection_color(theme.selection)
             .caret_color(theme.caret)
             .text_display(&self.display_text());
@@ -230,6 +231,7 @@ impl TextEdit {
             })
             .h(height)
             .selection(selection_or_caret)
+            .selection_backward(self.cursor < self.anchor)
             .selection_color(theme.selection)
             .caret_color(theme.caret)
             .text_display(&self.display_text());

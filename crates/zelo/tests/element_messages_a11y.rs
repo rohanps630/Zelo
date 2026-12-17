@@ -3,25 +3,14 @@
 //! advertises Click through the normal role table. Also covers the AccessKit
 //! activation path (message first, then action, then `AppEvent::Activate`).
 
-use zelo::app::{App, AppEvent, Cx, Runtime, Update};
+use zelo::app::{App, Cx, Runtime, Update};
 use zelo::prelude::*;
 
-fn frame<A: App>(rt: &mut Runtime<A>) {
-    let size = rt.viewport();
-    let scale = rt.scale_factor();
-    rt.frame_with_dt(
-        (size.width * scale).round() as u32,
-        (size.height * scale).round() as u32,
-        1.0 / 60.0,
-    );
-}
+#[allow(dead_code)]
+#[path = "message_common/mod.rs"]
+mod common;
 
-fn key(rt: &mut Runtime<impl App>, key: Key) {
-    let _ = rt.handle_app_event(AppEvent::KeyDown {
-        key: KeyChord::with_modifiers(key, Modifiers::NONE),
-    });
-    frame(rt);
-}
+use common::{frame, key};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Msg {

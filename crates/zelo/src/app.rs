@@ -1,6 +1,8 @@
 //! Ergonomic application runtime owning the whole Zelo stack and frame loop.
 
 mod caret;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod caret_parity_tests;
 mod cx;
 pub mod errors;
 mod interaction;
@@ -15,14 +17,18 @@ mod wakeup;
 #[cfg(test)]
 mod diagnostics_tests;
 #[cfg(test)]
+mod platform_present_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_transitions;
+#[cfg(test)]
+mod timer_clock_tests;
 
 pub use cx::Cx;
 pub use errors::ErrorCode;
 pub use reconcile::ReconcileStats;
-pub use runtime::{RESUME_DT, Runtime};
+pub use runtime::{PresentScope, RESUME_DT, Runtime};
 pub use tasks::{SpawnPanic, TaskSlot, TaskToken};
 pub use timers::TimerId;
 pub use wakeup::{WakeupSender, WorkerMessage};
@@ -76,6 +82,14 @@ pub enum AppEvent {
     },
     PointerUp {
         button: PointerButton,
+        position: Point,
+    },
+    /// The in-flight press was cancelled (a touch cancelled by the OS, a
+    /// browser `pointercancel`, lost capture): the press and its capture
+    /// clear without activating the control, and no activation is
+    /// implied. Hover stays on the control under `position` (P0-02).
+    PointerCancel {
+        /// Where the pointer was when the gesture was cancelled.
         position: Point,
     },
     Scroll {

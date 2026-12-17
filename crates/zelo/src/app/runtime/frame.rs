@@ -1,10 +1,12 @@
 //! The frame transaction: one full three-phase frame (input, layout, paint).
 
-use zelo_core::{FramePhase, Point};
+use zelo_core::FramePhase;
+#[cfg(debug_assertions)]
+use zelo_core::Point;
 use zelo_cpu::{EngineMeasure, RenderBackend};
 use zelo_paint::{DirtyRegions, emit_arena_with_transitions};
 
-use super::{MAX_DT, RESUME_DT, Runtime};
+use super::{MAX_DT, PresentScope, RESUME_DT, Runtime};
 use crate::app::{App, Update};
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {
@@ -45,10 +47,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             );
         } else if let Some(example) = self.duplicate_example {
             let node = self.node_by_key(example);
+            // The same text the rebuild records, so the sticky re-assertion
+            // is deduplicated across frames instead of adding a second
+            // variant of the same problem.
             self.note_once_at(
                 "duplicate sibling key",
                 format!(
-                    "duplicate sibling key {example:?}: later occurrences re-keyed positionally (identity stable)"
+                    "duplicate sibling key {shown:?}: later occurrences re-keyed positionally (identity stable)",
+                    shown = Some(example),
                 ),
                 node,
             );
@@ -84,6 +90,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // nothing that could move a node did (font registration happens
         // before the first frame in every supported frontend).
         self.enter_phase(FramePhase::LayoutFlush);
+        self.rearm_layout_retry_for_new_work();
+        let mut layout_failed = false;
         if let Some(root) = self.root {
             let epoch = self.arena.layout_epoch();
             let fresh = self.last_layout == Some((self.viewport, self.scale_factor, epoch));
@@ -113,6 +121,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                             // layout failure is still recorded in the list.
                             self.push_diagnostic(zelo_core::Diagnostic::new("ZELO-010", message));
                         }
+                        // R07/R11: a failed layout is a failed frame
+                        // transaction — it requests one bounded retry
+                        // frame (no new input needed: the engine did
+                        // not publish the pass), paints nothing, and
+                        // commits nothing, so the previous valid image
+                        // stays on screen and the retry reflows the
+                        // same inputs.
+                        layout_failed = true;
                     }
                     None => {
                         self.last_layout = Some((self.viewport, self.scale_factor, epoch));
@@ -121,8 +137,19 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             }
         }
 
-        // Anchored overlays resolve against this frame's layout (ADR 0010).
-        self.resolve_anchors();
+        // Anchored overlays resolve against this frame's layout (ADR
+        // 0010). R11: an anchor relayout failure is the same failed
+        // transaction as a main-pass failure — nothing paints.
+        if !layout_failed && self.resolve_anchors() {
+            layout_failed = true;
+        }
+        if layout_failed {
+            // A transaction can contain a main pass and several anchor
+            // relayouts; account for its failure exactly once.
+            self.note_layout_failure();
+        } else if self.root.is_some() {
+            self.note_layout_success();
+        }
 
         // Phase 3 — strictly read-only paint emission.
         self.enter_phase(FramePhase::PaintReadOnly);
@@ -131,6 +158,19 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             self.surface_valid = false;
             self.last_surface_size = (physical_width, physical_height);
         }
+        if self.renderer.surface_stale() {
+            // The backend's presented surface was invalidated behind the
+            // runtime's back (a GPU device/presenter rebuild, P0-01): the
+            // cached surface is no longer a picture of the tree, so this
+            // frame renders in full.
+            self.surface_valid = false;
+        }
+        // P1-04: the clear colour is part of the picture. A background
+        // that differs from the one the last successful render cleared to
+        // forces a full repaint even when no node is dirty (a transparent
+        // root over a changed background used to keep the old pixels).
+        let background = self.app.background();
+        let background_changed = self.last_background != Some(background);
         self.renderer
             .resize_surface(physical_width, physical_height);
         if let Some((want_w, want_h)) = self.renderer.surface_clamp_info() {
@@ -147,14 +187,19 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         // that touches the rest of the runtime is collected and replayed after it.
         let mut render_error = None;
         let mut render_failed = false;
+        let mut rendered = false;
+        let mut present_scope = PresentScope::None;
         self.last_dirty.clear();
         // Idle fast path: a valid surface at the same size with nothing
         // wanting a frame (no animation, no due work, no dirty nodes —
         // checked after this frame's flush/layout) skips the full-tree
         // emit walk entirely instead of bump-copying every text run only
         // to discard the command list.
-        let quiescent = self.surface_valid && !size_changed && !self.wants_frame();
-        if !quiescent {
+        let quiescent =
+            self.surface_valid && !size_changed && !background_changed && !self.wants_frame();
+        // R11: a failed layout transaction emits nothing, renders
+        // nothing and presents nothing this frame.
+        if !layout_failed && !quiescent {
             let mut list = self.paint.begin_frame(self.scale_factor);
             if let Some(root) = self.root {
                 let hovered = self.interaction.hovered().map(|target| target.node);
@@ -203,45 +248,72 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 }
                 self.last_dirty.coalesce();
             }
-            if !self.surface_valid || !self.last_dirty.is_empty() {
+            if !self.surface_valid || background_changed || !self.last_dirty.is_empty() {
                 // An invalid surface is always fully repainted: an empty
                 // `DirtyRegions` means "repaint all" on every backend (the
                 // GPU ignores dirty regions and renders the whole frame).
+                let whole = !self.surface_valid || background_changed;
                 let full = DirtyRegions::new();
-                let regions = if self.surface_valid {
-                    &self.last_dirty
-                } else {
-                    &full
-                };
-                match self.renderer.render(&list, regions, self.app.background()) {
+                let regions = if whole { &full } else { &self.last_dirty };
+                match self.renderer.render(&list, regions, background) {
                     Ok(()) => {
                         self.surface_valid = true;
+                        self.last_background = Some(background);
+                        rendered = true;
+                        // R06: a whole-surface repaint is reported even
+                        // when `last_dirty` is empty (a background-only
+                        // change): a per-region frontend must upload
+                        // every pixel, never infer partial from dirt.
+                        present_scope = if whole {
+                            PresentScope::Full
+                        } else {
+                            PresentScope::Partial
+                        };
                     }
                     Err(error) => {
                         // A failed frame is never marked valid, painted, or
-                        // cleared: `needs_redraw` below stays set so the next
-                        // frame retries the whole render.
+                        // cleared: `needs_redraw` below stays set, the
+                        // whole surface is repainted next frame (P1-03),
+                        // and the detached damage it consumed is covered
+                        // by that full repaint instead of ghosting.
+                        self.surface_valid = false;
                         render_error = Some(format!("render: {error}"));
                         render_failed = true;
                     }
                 }
             }
         }
+        if !rendered && !render_failed {
+            // Nothing painted this tick (idle fast path, or a frame that
+            // wanted one but emitted no dirty node): the renderer keeps
+            // its last frame as the frame to present (P0-01) — a clean
+            // redraw re-presents the retained GPU target.
+            self.renderer.frame_unchanged();
+        }
         if let Some(error) = render_error {
             self.note_diagnostic(error);
         }
+        // R06: the presentation scope the frontend reads. A failed frame
+        // needs nothing new presented (the next frame repaints in full);
+        // a frame that painted nothing needs nothing either.
+        self.last_present = if render_failed {
+            PresentScope::None
+        } else {
+            present_scope
+        };
 
         // Back to the input phase before committing the painted frame. A
         // failed render commits and clears nothing, so the next frame
         // re-emits and retries with dirty flags and regions intact.
         self.enter_phase(FramePhase::InputMutation);
-        if !render_failed {
+        if !render_failed && !layout_failed {
             let committed = self.arena.commit_paint();
             let _ = self.note("commit_paint", committed);
             let cleared = self.arena.clear_all_dirty();
             let _ = self.note("clear_all_dirty", cleared);
         }
         self.needs_redraw = render_failed
+            || self.layout_retry
             || was_animating
             || self.motion.is_active()
             || app_animating

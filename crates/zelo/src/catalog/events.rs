@@ -35,7 +35,10 @@ impl Catalog {
             }
             AppEvent::PointerDown { position, .. } => self.press_at(position, cx),
             AppEvent::PointerMoved(position) => self.move_to(position, cx),
-            AppEvent::PointerUp { .. } | AppEvent::FocusChanged(false) => self.end_drag(),
+            // R05: cancels end app-owned drags too, never committing.
+            AppEvent::PointerUp { .. }
+            | AppEvent::PointerCancel { .. }
+            | AppEvent::FocusChanged(false) => self.end_drag(),
             AppEvent::Resized { .. } => self.resized(&mut *cx.arena),
             AppEvent::Scroll { delta_y, .. } => self.wheel(delta_y, cx),
             AppEvent::KeyDown { key } => self.key_down(key, cx),

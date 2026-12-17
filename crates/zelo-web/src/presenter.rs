@@ -35,6 +35,7 @@ impl std::fmt::Debug for CanvasPresenter {
 }
 
 impl CanvasPresenter {
+    /// Acquires the canvas 2D context or reports why it is unavailable.
     pub fn new(canvas: HtmlCanvasElement) -> Result<Self, String> {
         let context = canvas
             .get_context("2d")
@@ -106,6 +107,7 @@ impl CanvasPresenter {
         Ok(())
     }
 
+    /// Returns the HTML canvas that receives the presented pixels.
     #[must_use]
     pub fn canvas(&self) -> &HtmlCanvasElement {
         &self.canvas

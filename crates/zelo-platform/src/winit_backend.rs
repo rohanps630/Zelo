@@ -15,6 +15,8 @@ mod geometry;
 mod menu_action;
 mod pacing;
 mod present;
+#[cfg(test)]
+mod present_tests;
 mod settings;
 mod window_attrs;
 
@@ -229,6 +231,11 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             return;
         }
 
+        #[cfg(target_os = "macos")]
+        if let Some(probe) = self.settings.as_mut() {
+            probe.observe(&event);
+        }
+
         // Translate the native event first, so the app is never called while the
         // window state is borrowed.
         let mut events: Vec<PlatformEvent> = Vec::new();
@@ -420,7 +427,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // J7 (macOS): poll the accessibility-display probe on its own
-        // 500 ms cadence — a stat, not a spawn; see `settings`.
+        // adaptive cadence — a stat, not a spawn; see `settings`.
         if let Some(changed) = self.settings.as_mut().and_then(|probe| probe.tick())
             && self
                 .app
@@ -457,8 +464,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         if let Some(deadline) = self.app.next_timer_deadline() {
             wake = Some(wake.map_or(deadline, |current| current.min(deadline)));
         }
-        if cfg!(target_os = "macos") && self.settings.is_some() {
-            let poll = now + std::time::Duration::from_millis(500);
+        if let Some(poll) = self.settings.as_ref().and_then(|probe| probe.deadline()) {
             wake = Some(wake.map_or(poll, |current| current.min(poll)));
         }
         match wake {

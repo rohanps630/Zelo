@@ -130,6 +130,21 @@ impl BoxShadow {
         }
     }
 
+    /// How far this layer paints past each surface edge `(left, top,
+    /// right, bottom)`, in logical pixels. The shadow box sits at
+    /// `rect + offset` spread by `spread` and blurred by `blur`, so the
+    /// reach is asymmetric — it extends further on the offset side.
+    #[must_use]
+    pub fn reach(self) -> (f32, f32, f32, f32) {
+        let base = self.blur.max(0.0) + self.spread;
+        (
+            (base - self.offset_x).max(0.0),
+            (base - self.offset_y).max(0.0),
+            (base + self.offset_x).max(0.0),
+            (base + self.offset_y).max(0.0),
+        )
+    }
+
     /// True when the shadow would paint at least one pixel.
     #[must_use]
     pub fn is_visible(self) -> bool {

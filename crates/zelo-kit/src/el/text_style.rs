@@ -192,6 +192,16 @@ impl El {
         self
     }
 
+    /// Sets which end of [`El::selection`] is the active caret (P2-10):
+    /// `true` when the anchor follows the caret (a backward selection),
+    /// so assistive technology and the IME anchor keep the direction the
+    /// painter's normalized range drops.
+    #[must_use]
+    pub fn selection_backward(mut self, backward: bool) -> Self {
+        self.node.selection_backward = backward;
+        self
+    }
+
     /// Selection highlight colour (T34b); paint-only.
     #[must_use]
     pub fn selection_color(mut self, color: Color) -> Self {

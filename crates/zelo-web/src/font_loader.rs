@@ -103,11 +103,9 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[allow(dead_code)]
-async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
-    Err(format!("web fallback fonts are wasm-only: {url}"))
-}
+// B01: the host `fetch_bytes` stub was unreachable (only the wasm-gated
+// `spawn_font_fetch` ever called it, and its host twin is empty), so it
+// is deleted rather than kept as dead code.
 
 impl<A: App> WebState<A> {
     /// Drains pending fallback scripts after a frame and starts a

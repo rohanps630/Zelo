@@ -20,6 +20,25 @@ use zelo_cpu::RenderBackend;
 /// growing the queue without bound from a rebuild loop.
 const MAX_TIMERS: usize = 1024;
 
+/// Longest single wall-clock wait the native loop sleeps for one timer:
+/// a deadline further away (or one `Instant` cannot represent) is
+/// re-checked at this checkpoint instead of waking immediately (P2-03).
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_WALL_WAIT: Duration = Duration::from_secs(3600);
+
+/// Which clock moves the timer queue (P1-06).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ClockMode {
+    /// The queue follows the wall clock: `after` syncs elapsed time,
+    /// `fire_due` advances from the runner's deadline wake. Native and
+    /// web frontends use this.
+    #[default]
+    Wall,
+    /// The queue moves only by explicit `tick(dt)` steps: real elapsed
+    /// time never moves it (headless runs and tests).
+    Virtual,
+}
+
 /// Handle for one scheduled timer, returned by `Cx::after`.
 ///
 /// `TimerId(0)` is inert: scheduling past the queue cap returns it and
@@ -60,6 +79,8 @@ pub(crate) struct TimerQueue {
     overflowed: bool,
     /// Terminal: after runtime shutdown every schedule is inert.
     closed: bool,
+    /// Which clock moves the queue: the two advances never mix (P1-06).
+    mode: ClockMode,
 }
 
 impl TimerQueue {
@@ -73,6 +94,7 @@ impl TimerQueue {
             next_seq: 0,
             overflowed: false,
             closed: false,
+            mode: ClockMode::Wall,
         }
     }
 
@@ -83,8 +105,12 @@ impl TimerQueue {
         self.timers.clear();
     }
 
-    /// Folds real elapsed wall time into the queue clock.
+    /// Folds real elapsed wall time into the queue clock. A virtual
+    /// clock ignores real time entirely (P1-06).
     fn sync(&mut self) {
+        if self.mode != ClockMode::Wall {
+            return;
+        }
         let elapsed = self.wall_anchor.elapsed();
         self.now = self.now.saturating_add(elapsed);
         self.wall_anchor = Instant::now();
@@ -131,16 +157,25 @@ impl TimerQueue {
     }
 
     /// Earliest absolute deadline, used by the native loop to sleep until it.
+    ///
+    /// A delay beyond [`MAX_WALL_WAIT`] (or one `Instant` cannot
+    /// represent) is capped at the far-future checkpoint from now, never
+    /// an already-due instant: falling back to `wall_anchor` woke the
+    /// loop immediately and spun (P2-03). A short timer still preempts
+    /// the checkpoint, because the earliest deadline wins.
     #[must_use]
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn next_deadline(&self) -> Option<Instant> {
         let deadline = self.timers.iter().map(|timer| timer.deadline).min()?;
-        let remaining = deadline.saturating_sub(self.now);
-        Some(
-            self.wall_anchor
-                .checked_add(remaining)
-                .unwrap_or(self.wall_anchor),
-        )
+        let remaining = deadline.saturating_sub(self.now).min(MAX_WALL_WAIT);
+        if let Some(when) = self.wall_anchor.checked_add(remaining) {
+            return Some(when);
+        }
+        // The platform clock saturates before the duration does: sleep
+        // to the checkpoint measured from now instead of waking at once.
+        Instant::now()
+            .checked_add(MAX_WALL_WAIT)
+            .or_else(|| Instant::now().checked_add(Duration::from_secs(1)))
     }
 
     /// Time until the earliest timer fires on the queue's single clock.
@@ -161,11 +196,25 @@ impl TimerQueue {
         due.into_iter().map(|timer| timer.message).collect()
     }
 
-    /// Advances the clock by `dt` and returns the messages that became due.
+    /// Advances the clock by `dt` and returns the messages that became
+    /// due. Calling this puts the queue on the virtual clock for good
+    /// (P1-06): `after` and `fire_due` then never fold in real elapsed
+    /// time, so a step and a wall sync cannot count the same interval
+    /// twice.
     pub(super) fn tick(&mut self, dt: Duration) -> Vec<WorkerMessage> {
+        self.mode = ClockMode::Virtual;
         self.now = self.now.saturating_add(dt);
         self.wall_anchor = Instant::now();
         self.take_due()
+    }
+
+    /// Test seam (P1-06): rewinds the wall anchor by `elapsed`, so a
+    /// test can simulate idle wall time without sleeping.
+    #[cfg(test)]
+    pub(super) fn rewind_wall_clock_for_test(&mut self, elapsed: Duration) {
+        if let Some(rewound) = self.wall_anchor.checked_sub(elapsed) {
+            self.wall_anchor = rewound;
+        }
     }
 
     /// Fires every timer whose wall-clock deadline has passed.
@@ -284,17 +333,49 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
     }
 
-    /// Advances scheduled timers by `dt` and delivers every message that fired.
+    /// Advances scheduled timers by `dt` (the virtual clock) and delivers
+    /// every message that fired.
     ///
-    /// Headless runs use fixed increments so a delayed message is deterministic;
-    /// the native loop calls this when a timer deadline wakes it.
+    /// Headless runs and tests use fixed increments so a delayed message
+    /// is deterministic. This is the virtual-clock path (P1-06): after it
+    /// is used the queue ignores real elapsed time entirely — a frontend
+    /// driven by real time calls [`Runtime::fire_due_timers`] instead.
     pub fn advance_timers(&mut self, dt: Duration) -> bool {
         if self.shut_down {
             self.timers.shutdown();
             return false;
         }
+        let messages = self.timers.tick(dt);
+        let changed = self.deliver_timer_messages(messages);
+        self.note_timer_overflow();
+        changed
+    }
+
+    /// Advances the timer queue from the wall clock and delivers every
+    /// timer whose deadline has passed (P1-06).
+    ///
+    /// Frontends that drive frames off real time (native and web) call
+    /// this once per frame: it syncs real elapsed time exactly once, so
+    /// a schedule (`Cx::after`) that already synced an idle gap never
+    /// has that gap counted again by the frame step.
+    pub fn fire_due_timers(&mut self) -> bool {
+        if self.shut_down {
+            self.timers.shutdown();
+            return false;
+        }
+        let messages = self.timers.fire_due();
+        let changed = self.deliver_timer_messages(messages);
+        self.note_timer_overflow();
+        changed
+    }
+
+    /// The one timer-delivery path (B02): stale tagged results are
+    /// dropped, the caret blink timer toggles without reaching the app
+    /// reducer, and every other message runs `App::on_message`. Both
+    /// clocks deliver through this, so the two paths cannot drift.
+    fn deliver_timer_messages(&mut self, messages: Vec<WorkerMessage>) -> bool {
         let mut changed = false;
-        for message in self.timers.tick(dt) {
+        for message in messages {
             // Stale tagged results (cancelled/superseded/dropped owners)
             // are dropped here, before the app can observe them.
             let Some(message) = super::tasks::untag(message) else {
@@ -310,32 +391,6 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let update = self.with_cx(|app, cx| app.on_message(message, cx));
             changed |= self.apply(update);
         }
-        self.note_timer_overflow();
-        changed
-    }
-
-    /// Delivers every timer whose wall-clock deadline has passed.
-    pub(crate) fn fire_due_timers(&mut self) -> bool {
-        if self.shut_down {
-            self.timers.shutdown();
-            return false;
-        }
-        let mut changed = false;
-        for message in self.timers.fire_due() {
-            let Some(message) = super::tasks::untag(message) else {
-                continue;
-            };
-            let message = match self.take_caret_blink(message) {
-                Err(()) => {
-                    changed = true;
-                    continue;
-                }
-                Ok(message) => message,
-            };
-            let update = self.with_cx(|app, cx| app.on_message(message, cx));
-            changed |= self.apply(update);
-        }
-        self.note_timer_overflow();
         changed
     }
 
@@ -396,7 +451,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.needs_redraw
             || self.motion.is_active()
             || self.transitions.is_active()
-            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+            || self.has_dirty_nodes()
     }
 
     /// True while another frame is needed: pending animations, timers, or
@@ -407,7 +462,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             || self.motion.is_active()
             || self.transitions.is_active()
             || self.next_timer_in().is_some()
-            || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
+            || self.has_dirty_nodes()
     }
 
     /// Enables or disables reduced motion for every retained spring track.
@@ -425,108 +480,14 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub fn next_timer_in(&self) -> Option<Duration> {
         self.timers.time_until_next()
     }
+
+    /// Test seam (P1-06): rewinds the timer queue's wall anchor by
+    /// `elapsed`, simulating idle wall time without sleeping.
+    #[cfg(test)]
+    pub(crate) fn rewind_timer_wall_clock(&mut self, elapsed: Duration) {
+        self.timers.rewind_wall_clock_for_test(elapsed);
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timers_fire_only_after_their_delay_has_elapsed() {
-        let mut queue = TimerQueue::new();
-        assert!(
-            queue
-                .after(Duration::from_millis(10), Box::new(7_u32))
-                .is_some()
-        );
-        assert!(
-            queue
-                .after(Duration::from_millis(30), Box::new(9_u32))
-                .is_some()
-        );
-        assert!(queue.next_deadline().is_some());
-
-        assert!(queue.tick(Duration::from_millis(9)).is_empty());
-        let due = queue.tick(Duration::from_millis(1));
-        assert_eq!(due.len(), 1, "the 10ms timer fired");
-        assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(7));
-        assert!(queue.next_deadline().is_some(), "the 30ms timer is pending");
-
-        let due = queue.tick(Duration::from_millis(20));
-        assert_eq!(due.len(), 1);
-        assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(9));
-        assert!(queue.next_deadline().is_none());
-    }
-
-    #[test]
-    fn simultaneous_timers_fire_in_schedule_order() {
-        let mut queue = TimerQueue::new();
-        assert!(
-            queue
-                .after(Duration::from_millis(10), Box::new(1_u32))
-                .is_some()
-        );
-        assert!(
-            queue
-                .after(Duration::from_millis(10), Box::new(2_u32))
-                .is_some()
-        );
-        assert!(
-            queue
-                .after(Duration::from_millis(10), Box::new(3_u32))
-                .is_some()
-        );
-        let due = queue.tick(Duration::from_millis(10));
-        let fired: Vec<u32> = due
-            .iter()
-            .filter_map(|message| message.downcast_ref::<u32>().copied())
-            .collect();
-        assert_eq!(fired, [1, 2, 3]);
-
-        // The single clock: virtual ticks move `time_until_next` immediately.
-        assert!(
-            queue
-                .after(Duration::from_millis(50), Box::new(4_u32))
-                .is_some()
-        );
-        assert_eq!(queue.time_until_next(), Some(Duration::from_millis(50)));
-        assert!(queue.tick(Duration::from_millis(49)).is_empty());
-        assert_eq!(queue.time_until_next(), Some(Duration::from_millis(1)));
-    }
-
-    #[test]
-    fn scheduling_is_capped() {
-        let mut queue = TimerQueue::new();
-        for index in 0..MAX_TIMERS + 32 {
-            let scheduled = queue.after(Duration::from_secs(1), Box::new(0_u32));
-            if index < MAX_TIMERS {
-                assert!(scheduled.is_some(), "schedule {index} must fit");
-            } else {
-                assert!(scheduled.is_none(), "schedule {index} must drop at the cap");
-            }
-        }
-        assert_eq!(queue.timers.len(), MAX_TIMERS);
-        assert!(queue.take_overflow(), "the drop must be flagged (T23c)");
-    }
-
-    #[test]
-    fn fire_due_uses_elapsed_wall_time_since_the_last_tick() {
-        let mut queue = TimerQueue::new();
-        assert!(
-            queue
-                .after(Duration::from_millis(10), Box::new(7_u32))
-                .is_some()
-        );
-        // Nothing is due immediately after scheduling.
-        assert!(queue.fire_due().is_empty());
-        // Rewind the wall anchor by 20ms: the 10ms timer must be due even
-        // though no virtual tick advanced the queue.
-        let Some(rewound) = Instant::now().checked_sub(Duration::from_millis(20)) else {
-            return;
-        };
-        queue.wall_anchor = rewound;
-        let due = queue.fire_due();
-        assert_eq!(due.len(), 1, "wall-clock fire_due delivers elapsed timers");
-        assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(7));
-    }
-}
+mod tests;

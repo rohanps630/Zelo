@@ -63,13 +63,11 @@ pub fn reconcile_sensitive(
         None
     };
     // `take`/`replace`: `PlannedNode` implements `Drop`.
-    let flags = match arena.get_mut(root)? {
-        Some(node) => node.reuse(std::mem::take(&mut plan.node)),
-        None => return Ok(stats),
+    let Some(flags) = arena.reuse_node(root, std::mem::take(&mut plan.node))? else {
+        return Ok(stats);
     };
     if !flags.is_empty() {
         stats.dirty = stats.dirty.saturating_add(1);
-        arena.mark_dirty(root, flags)?;
     }
     if root_old_direction.is_some_and(|old| old != root_new_direction) {
         mark_subtree_layout(arena, root)?;
@@ -121,6 +119,7 @@ fn reconcile_children(
         index: usize,
         entered: bool,
         use_map: bool,
+        same_order: bool,
         small_live: Vec<(NodeKey, NodeId)>,
         map_live: HashMap<NodeKey, NodeId>,
         stale: Vec<NodeId>,
@@ -152,6 +151,7 @@ fn reconcile_children(
                 index: 0,
                 entered: false,
                 use_map: false,
+                same_order: false,
                 small_live: Vec::with_capacity(capacity),
                 map_live: HashMap::new(),
                 stale: Vec::new(),
@@ -184,6 +184,28 @@ fn reconcile_children(
             if stack[top].planned.len() == 0 && existing_len == 0 {
                 stack.pop();
                 continue;
+            }
+            // A wide, unchanged sibling sequence needs no live-key map
+            // or reorder. Validate the entire sequence before reusing IDs.
+            // Duplicates must still take the ordinary diagnostic path.
+            if existing_len > 4
+                && existing_len == stack[top].planned.len()
+                && let Some(parent) = arena.get(frame_parent)
+            {
+                let frame = &mut stack[top];
+                frame.same_order =
+                    parent
+                        .children
+                        .iter()
+                        .zip(frame.planned.as_slice())
+                        .all(|(&id, plan)| {
+                            arena.get(id).and_then(|n| n.key) == Some(plan.key)
+                                && frame.seen_keys.insert(plan.key)
+                        });
+                if frame.same_order {
+                    continue;
+                }
+                frame.seen_keys.clear();
             }
             stack[top].use_map = existing_len > 4;
             let use_map = stack[top].use_map;
@@ -241,6 +263,10 @@ fn reconcile_children(
         }
 
         let Some(mut child) = stack[top].planned.next() else {
+            if stack[top].same_order {
+                stack.pop();
+                continue;
+            }
             // Frame finished: unmount leftovers, then reorder children.
             let frame_parent = stack[top].parent;
             let stale = std::mem::take(&mut stack[top].stale);
@@ -267,7 +293,7 @@ fn reconcile_children(
 
         // Duplicate sibling keys (T10a): first occurrence keeps the key;
         // later duplicates get the stable positional fallback.
-        if stack[top].seen_keys.contains(&child.key) {
+        if !stack[top].same_order && !stack[top].seen_keys.insert(child.key) {
             stats.duplicate_keys = stats.duplicate_keys.saturating_add(1);
             if stats.first_duplicate_key.is_none() {
                 stats.first_duplicate_key = Some(child.key);
@@ -275,10 +301,14 @@ fn reconcile_children(
             let fallback = NodeKey::child(Some(frame_parent_key), index);
             child.key = fallback;
             child.node.key = Some(fallback);
+            stack[top].seen_keys.insert(child.key);
         }
-        stack[top].seen_keys.insert(child.key);
 
-        let matched = if use_map {
+        let matched = if stack[top].same_order {
+            arena
+                .get(stack[top].parent)
+                .and_then(|n| n.children.get(index).copied())
+        } else if use_map {
             stack[top].map_live.remove(&child.key)
         } else {
             stack[top]
@@ -291,16 +321,21 @@ fn reconcile_children(
             Some(id) => {
                 let old_direction = arena.get(id).map(|node| node.layout.text_direction);
                 let new_direction = child.node.layout.text_direction;
-                if let Some(node) = arena.get_mut(id)? {
-                    let flags = node.reuse(std::mem::take(&mut child.node));
+                if let Some(flags) = arena.reuse_node(id, std::mem::take(&mut child.node))? {
                     if !flags.is_empty() {
                         stats.dirty = stats.dirty.saturating_add(1);
-                        arena.mark_dirty(id, flags)?;
                     }
                     stats.reused = stats.reused.saturating_add(1);
                 }
                 if old_direction.is_some_and(|old| old != new_direction) {
                     mark_subtree_layout(arena, id)?;
+                }
+                // Avoid constructing a traversal frame for a retained leaf.
+                // Both sides must be empty so removals still unmount.
+                if child.children.is_empty() && arena.get(id).is_some_and(|n| n.children.is_empty())
+                {
+                    stack[top].order.push(id);
+                    continue;
                 }
                 let child_key = child.key;
                 let grandchildren = std::mem::take(&mut child.children);
@@ -493,3 +528,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod stable_tests;
