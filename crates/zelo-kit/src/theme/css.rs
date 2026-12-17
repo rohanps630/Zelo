@@ -15,6 +15,7 @@ impl Theme {
     /// including a matching `color-scheme` declaration. Deterministic:
     /// equal themes always render byte-identical strings.
     #[must_use]
+    #[allow(clippy::wrong_self_convention)]
     pub fn to_css_vars(&self) -> String {
         self.css_block(":root")
     }

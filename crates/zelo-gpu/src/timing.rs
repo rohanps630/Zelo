@@ -377,7 +377,7 @@ mod tests {
         // poll_readback on a disabled timer cannot run without a device;
         // the gate above (no map, no ready slot) is what keeps it inert:
         assert_eq!(timer.oldest_ready_slot(), None);
-        assert_eq!(GpuPassTimer::default().is_enabled(), false);
+        assert!(!GpuPassTimer::default().is_enabled());
     }
 
     #[test]
