@@ -123,6 +123,30 @@ fn ime_preedit_commits_into_the_buffer() {
 }
 
 #[test]
+fn ime_caret_rect_follows_the_composition_not_the_buffer() {
+    let mut edit = TextEdit::single_line().with_text("ab");
+    let bounds = Rect::new(0.0, 0.0, 200.0, 40.0);
+    edit.set_cursor(1);
+    let buffer = edit.ime_caret_rect(bounds);
+
+    edit.set_preedit(Some("にほん"), Some((9, 9)));
+    // The composition replaces the collapsed caret range at offset 1.
+    assert_eq!(edit.display_text(), "aにほんb");
+    let composed = edit.ime_caret_rect(bounds);
+    assert!(
+        composed.x > buffer.x,
+        "the candidate window anchors at the visible preedit caret"
+    );
+
+    edit.set_preedit(Some("にほん"), Some((0, 0)));
+    let start = edit.ime_caret_rect(bounds);
+    assert!(
+        start.x < composed.x,
+        "a preedit caret at 0 sits at the start"
+    );
+}
+
+#[test]
 fn caret_rect_tracks_lines_and_columns() {
     let mut edit = TextEdit::multiline().with_text("one\ntwo");
     let bounds = Rect::new(10.0, 20.0, 200.0, 96.0);

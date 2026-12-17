@@ -129,6 +129,9 @@ impl SurfaceBuffer {
             .ok_or(SurfaceError::SizeOverflow { width, height })?;
         let (width, height) = Self::clamped_dims(width, height);
         if self.width == width && self.height == height {
+            // A previous clamp/failure must not stay stale when the request
+            // now matches the surface and succeeds.
+            self.clamped_from = ((width, height) != requested).then_some(requested);
             return Ok(());
         }
         let len = (width as usize)
@@ -137,7 +140,7 @@ impl SurfaceBuffer {
             .ok_or(SurfaceError::SizeOverflow { width, height })?;
         if len > self.pixels.capacity() {
             self.pixels
-                .try_reserve_exact(len - self.pixels.capacity())
+                .try_reserve_exact(len.saturating_sub(self.pixels.len()))
                 .map_err(|_| SurfaceError::AllocFailed { bytes: len })?;
         }
         self.width = width;
@@ -327,4 +330,30 @@ pub(crate) fn clip_safe_x1(ctx: &DrawContext) -> u32 {
         }
     };
     x1(ctx.clip_box, ctx.clip_radius).min(x1(ctx.clip_box2, ctx.clip_radius2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_resize_grows_after_shrink_and_clears_a_stale_clamp() -> Result<(), SurfaceError> {
+        let mut surface = SurfaceBuffer::new(10, 10);
+        surface.try_resize(2, 2)?; // shrink: capacity stays, len drops to 16
+        surface.try_resize(20, 20)?; // grow: reserve relative to len, not capacity
+
+        let len = 20 * 20 * 4;
+        assert!(
+            surface.pixels.capacity() >= len,
+            "the fallible reserve covers the whole grown buffer: {} < {len}",
+            surface.pixels.capacity()
+        );
+        assert_eq!(surface.pixels().len(), len);
+        assert_eq!(surface.clamp_info(), None);
+
+        surface.clamped_from = Some((99, 99));
+        surface.try_resize(20, 20)?; // matching request clears the stale report
+        assert_eq!(surface.clamp_info(), None);
+        Ok(())
+    }
 }

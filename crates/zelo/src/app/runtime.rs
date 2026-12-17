@@ -524,6 +524,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let _ = self.note("set_focus", focused);
         }
         self.interaction.prune(&self.arena);
+        self.motion.prune_dead(&self.arena);
 
         self.needs_rebuild = false;
         self.needs_redraw = true;

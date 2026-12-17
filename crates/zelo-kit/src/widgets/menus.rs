@@ -217,7 +217,7 @@ pub fn menu_auto(theme: &Theme, items: &[MenuItem<'_>]) -> El {
             if item.is_divider() {
                 crate::divider(theme)
             } else {
-                menu_row_auto(theme, item)
+                menu_row_core(theme, item, super::PaintMode::Auto(!item.disabled))
             }
         })
         .collect();
@@ -247,77 +247,6 @@ fn menu_check_slot(theme: &Theme, selected: bool) -> El {
     } else {
         slot
     }
-}
-
-/// One command row, state-free: check column, label, optional
-/// shortcut, declarative hover/press/focus fills.
-fn menu_row_auto(theme: &Theme, item: MenuItem<'_>) -> El {
-    let enabled = !item.disabled;
-    let fg = if !enabled {
-        theme.text_muted
-    } else if item.destructive {
-        theme.danger
-    } else {
-        theme.text
-    };
-
-    // Phase 5 (D4): the chosen row keeps the select dropdown's
-    // `accent_subtle` fill in every state; keyboard focus adds a
-    // visible fill (`surface_hover`, or the selected tint) on top of
-    // the inset focus border — hover/press/focus no longer differ by
-    // border alone.
-    let (fill, hover_fill, active_fill, focus_fill) = if item.selected {
-        (
-            theme.accent_subtle,
-            theme.accent_subtle,
-            theme.accent_subtle,
-            theme.accent_subtle,
-        )
-    } else {
-        (
-            Color::TRANSPARENT,
-            theme.surface_hover,
-            theme.surface_active,
-            theme.surface_hover,
-        )
-    };
-    let mut row = crate::row()
-        .role(SemanticRole::MenuItem)
-        .focusable(enabled)
-        .pointer_events(enabled)
-        .disabled(!enabled)
-        .checked(item.selected)
-        .label(item.label)
-        .gap(theme.space_sm)
-        .align(AlignItems::Center)
-        .h(theme.row_h)
-        .px(MENU_ROW_PAD, 0.0)
-        .bg(fill)
-        .hover_bg(hover_fill)
-        .active_bg(active_fill)
-        .focus_bg(focus_fill)
-        .focus_border_width(theme.border_thick)
-        .focus_border_color(theme.focus_ring)
-        .radius(theme.radius_sm)
-        .child(menu_check_slot(theme, item.selected))
-        .child(
-            crate::text(item.label)
-                .font_size(theme.font_sm)
-                .font_weight(FontWeight::Regular)
-                .fg(fg)
-                .flex_grow(1.0)
-                .text_wrap(false),
-        );
-    if let Some(shortcut) = item.shortcut {
-        row = row.child(
-            crate::text(shortcut)
-                .font_size(theme.font_xs)
-                .font_weight(FontWeight::Regular)
-                .fg(theme.text_muted)
-                .text_wrap(false),
-        );
-    }
-    row
 }
 
 /// Shared menu-row body (ADR 0011).

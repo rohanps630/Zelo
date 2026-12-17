@@ -140,6 +140,9 @@ fn spawn_font_fetch<A: App>(state: Rc<RefCell<WebState<A>>>, script: FallbackScr
         match fetch_bytes(url).await {
             Ok(bytes) => {
                 let mut state = state.borrow_mut();
+                if state.wakes_cancelled {
+                    return; // unmounted while the fetch was in flight
+                }
                 if state.runtime.register_fallback_font(bytes) {
                     state.font_tracker.mark_loaded(script);
                     state.frame();
@@ -153,6 +156,9 @@ fn spawn_font_fetch<A: App>(state: Rc<RefCell<WebState<A>>>, script: FallbackScr
             }
             Err(error) => {
                 let mut state = state.borrow_mut();
+                if state.wakes_cancelled {
+                    return; // unmounted while the fetch was in flight
+                }
                 state.font_tracker.mark_failed(script);
                 log_error(
                     &format!(

@@ -103,7 +103,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         font_tracker: crate::font_loader::FallbackTracker::default(),
         self_state: None,
         last_cursor: None,
-        last_theme_css: String::new(),
+        last_theme: None,
     }));
     // Self-handle for async font-fetch completions (P2).
     state.borrow_mut().self_state = Some(Rc::clone(&state));
@@ -383,6 +383,16 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
     }
 
     if let Some(error) = listener_error.borrow_mut().take() {
+        // No `WebHandle` will be returned, so its Drop cannot do teardown.
+        // Break the state's self-cycle (which also drops the semantic
+        // mirror) and disconnect the observer here; listeners clean up via
+        // `MountListeners::drop` as the stack unwinds.
+        if let Ok(mut state) = state.try_borrow_mut() {
+            state.cancel_pending_wakes();
+        }
+        if let Some(observer) = resize_observer.take() {
+            observer.disconnect();
+        }
         return Err(error);
     }
 

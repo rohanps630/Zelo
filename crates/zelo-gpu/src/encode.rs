@@ -53,6 +53,19 @@ pub(crate) fn rgba(color: Color) -> [f32; 4] {
     ]
 }
 
+/// Final per-draw uniform fixups. The tint is the renderer's decision:
+/// a zero fill is a real `Color::TRANSPARENT`, never a "use white" sentinel.
+pub(crate) fn finalize_uniforms(mut uniforms: DrawUniforms, srgb_output: bool) -> DrawUniforms {
+    uniforms._pad1[0] = if srgb_output { 1.0 } else { 0.0 };
+    if uniforms.kind > 2.5 && uniforms.uv == [0.0; 4] {
+        uniforms.uv = [0.0, 0.0, 1.0, 1.0];
+    }
+    if uniforms.quad == [0.0; 4] {
+        uniforms.quad = uniforms.rect;
+    }
+    uniforms
+}
+
 impl GpuRenderer {
     pub(super) fn encode(
         &mut self,
@@ -72,20 +85,10 @@ impl GpuRenderer {
         let mut packed = std::mem::take(&mut self.packed_pool);
         packed.clear();
         for draw in &draws {
-            let mut uniforms = match draw {
+            let uniforms = match draw {
                 Draw::Shaded(u) | Draw::Textured { uniforms: u, .. } => *u,
             };
-            uniforms._pad1[0] = if srgb_output { 1.0 } else { 0.0 };
-            if uniforms.kind > 2.5 && uniforms.uv == [0.0; 4] {
-                uniforms.uv = [0.0, 0.0, 1.0, 1.0];
-            }
-            if uniforms.kind > 2.5 && uniforms.fill == [0.0; 4] {
-                // Untinted textured draws (paths, images): identity tint.
-                uniforms.fill = [1.0, 1.0, 1.0, 1.0];
-            }
-            if uniforms.quad == [0.0; 4] {
-                uniforms.quad = uniforms.rect;
-            }
+            let uniforms = finalize_uniforms(uniforms, srgb_output);
             packed.extend_from_slice(bytemuck::bytes_of(&uniforms));
             let remainder = packed.len() % DRAW_STRIDE as usize;
             if remainder != 0 {

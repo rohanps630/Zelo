@@ -257,6 +257,10 @@ impl WgpuPresenter {
             self.surface = surface;
             self.config = config;
         }
+        // A pooled staging buffer belongs to the old device: reusing it on
+        // the rebuilt one fails validation every frame (and the next error
+        // triggers another rebuild). Drop it; the upload path creates fresh.
+        self.staging = None;
         self.planner.note_configured();
         Ok(())
     }
@@ -450,7 +454,12 @@ fn validate_frame(len: usize, width: u32, height: u32) -> Result<u32, PlatformEr
             )));
         }
     }
-    let padded = u64::from(width * 4).next_multiple_of(256);
+    // Widen before multiplying: `width * 4` in u32 wraps (or panics in
+    // debug) for synthetic/large extents before the u64 length check above.
+    let padded = u64::from(width)
+        .checked_mul(4)
+        .ok_or_else(|| PlatformError::PresentFailed("frame row stride overflow".to_owned()))?
+        .next_multiple_of(256);
     u32::try_from(padded)
         .map_err(|_| PlatformError::PresentFailed("frame row stride overflow".to_owned()))
 }
@@ -488,5 +497,15 @@ mod tests {
             "oversized frames are rejected"
         );
         assert!(validate_frame(usize::MAX, u32::MAX, u32::MAX).is_err());
+    }
+
+    #[test]
+    fn validate_frame_widens_before_multiplying_the_stride() {
+        // The length check passes (u64 math); the u32 stride multiply used
+        // to wrap in release and panic in debug. Widen first, then reject
+        // the stride that cannot fit a u32, without panicking.
+        let width = u32::MAX / 2;
+        let len = (width as usize) * 4;
+        assert!(validate_frame(len, width, 1).is_err());
     }
 }

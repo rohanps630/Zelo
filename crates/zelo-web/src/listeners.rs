@@ -154,7 +154,9 @@ pub(crate) fn target_belongs(event: &Event, canvas: &HtmlCanvasElement) -> bool 
     let Some(target) = event.target() else {
         return false;
     };
-    let is_canvas = target.clone().dyn_into::<HtmlCanvasElement>().is_ok();
+    // Exact JS object identity: any other canvas must be rejected, not
+    // just any object that can be cast to `HtmlCanvasElement`.
+    let is_canvas = js_sys::Object::is(target.as_ref(), canvas.as_ref());
     let is_descendant = target
         .dyn_into::<web_sys::Node>()
         .ok()

@@ -14,9 +14,13 @@ use super::convert::{leaf_output, resolve_direction, root_style, to_taffy_style}
 use super::engine::{finite_coordinate, finite_length};
 use crate::arena::{Arena, Node, NodeId};
 use crate::geometry::{Rect, Size};
-use crate::text::{FontFamily, FontWeight, TextMeasure, TextSpan};
+use crate::text::{
+    FontFamily, FontStyle, FontWeight, MeasureSpec, TextMeasure, TextOverflow, TextSpan, TextStyle,
+};
 
-/// Owned per-node snapshot crossing to the worker thread.
+/// Owned per-node snapshot crossing to the worker thread. Every field that
+/// affects text measurement must be carried here: the worker cannot read the
+/// arena, so a dropped field silently changes geometry past the depth cap.
 struct Snapshot {
     id: NodeId,
     direction: Direction,
@@ -26,6 +30,10 @@ struct Snapshot {
     font_size: f32,
     font_weight: FontWeight,
     font_family: FontFamily,
+    font_style: FontStyle,
+    line_height: Option<f32>,
+    letter_spacing: Option<f32>,
+    text_overflow: Option<TextOverflow>,
     spans: Vec<TextSpan>,
     wrap: bool,
     children: Vec<NodeId>,
@@ -60,6 +68,10 @@ pub(super) fn run_deep_layout(
             font_size: node.font_size,
             font_weight: node.font_weight,
             font_family: node.font_family,
+            font_style: node.font_style,
+            line_height: node.line_height,
+            letter_spacing: node.letter_spacing,
+            text_overflow: node.text_overflow,
             spans: node.text_spans.iter().copied().collect(),
             wrap: node.wrap,
             children: node.children.iter().copied().collect(),
@@ -176,14 +188,29 @@ fn compute_snapshot(
                 AvailableSpace::Definite(width) => Some(width),
                 AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
             });
-        let max_width = if node.wrap { available_width } else { None };
-        let size = measure.measure_text_spanned(
+        // Mirror `LayoutEngine`'s shallow leaf measure exactly (including
+        // overflow-gated width and the full text style): otherwise the same
+        // leaf changes bounds at the depth-96 worker threshold.
+        let max_width = if node.wrap || node.text_overflow.is_some() {
+            available_width
+        } else {
+            None
+        };
+        let size = measure.measure_text_full(
             text,
             node.font_size,
-            node.font_weight,
-            node.font_family,
-            &node.spans,
             max_width,
+            MeasureSpec {
+                weight: node.font_weight,
+                family: node.font_family,
+                font_style: node.font_style,
+                spans: &node.spans,
+                style: TextStyle {
+                    line_height: node.line_height,
+                    letter_spacing: node.letter_spacing,
+                    overflow: node.text_overflow,
+                },
+            },
         );
         measured.insert(id, size);
         let content = TaffySize {
@@ -226,3 +253,7 @@ fn compute_snapshot(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "deep_tests.rs"]
+mod tests;

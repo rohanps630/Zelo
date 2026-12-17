@@ -9,7 +9,9 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{Event, HtmlCanvasElement};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
-use zelo_core::{Arena, Key, KeyChord, NodeId, Rect, SemanticRole, Size};
+use zelo_core::{Arena, Key, KeyChord, Rect, Size};
+#[cfg(test)]
+use zelo_core::{NodeId, SemanticRole};
 
 use crate::presenter::CanvasPresenter;
 
@@ -64,10 +66,10 @@ pub(crate) struct WebState<A: App> {
     /// before the first sync. Compared so pointermove never churns
     /// the DOM style when the shape is unchanged.
     pub(super) last_cursor: Option<&'static str>,
-    /// Last rendered theme CSS pushed to the document root
-    /// (`--zelo-*` custom properties); compared per frame so an
-    /// unchanged theme never churns the DOM style.
-    pub(super) last_theme_css: String,
+    /// Last theme whose `--zelo-*` CSS vars were pushed to the document
+    /// root successfully. Compared per frame so an unchanged theme never
+    /// churns the DOM; a failed sync is not cached and is retried.
+    pub(super) last_theme: Option<zelo::prelude::Theme>,
 }
 
 /// One focus-edge listener into the mount's [`FocusTracker`].
@@ -285,59 +287,6 @@ pub(super) fn resized_canvas_dims(
 ) -> Option<(u32, u32)> {
     let (w, h) = physical_dims(client_w, client_h, dpr)?;
     (w != current_w || h != current_h).then_some((w, h))
-}
-
-/// True when `child` is a `Text` node repeating its parent control's
-/// accessible name (the one-name rule, V6-22; mirrors `zelo-paint`).
-/// Shared with `access.rs` (pure-move extraction for the LOC ratchet).
-pub(super) fn is_duplicate_name_child(
-    arena: &Arena,
-    child: NodeId,
-    parent_name: Option<&str>,
-) -> bool {
-    let Some(name) = parent_name else {
-        return false;
-    };
-    arena.get(child).is_some_and(|child| {
-        child.role == SemanticRole::Text
-            && (child.text.as_deref() == Some(name) || child.label.as_deref() == Some(name))
-    })
-}
-
-/// Concatenates visible descendant `Text` nodes into a synthesised
-/// name for an unlabeled control (mirrors `zelo-paint::access`).
-pub(super) fn descendant_text(arena: &Arena, root: NodeId) -> Option<String> {
-    const MAX_NAME_CHARS: usize = 256;
-    let mut parts: Vec<String> = Vec::new();
-    let mut total = 0_usize;
-    let mut stack: Vec<NodeId> = Vec::new();
-    if let Some(node) = arena.get(root) {
-        stack.extend(node.children.iter().rev().copied());
-    }
-    while let Some(id) = stack.pop() {
-        let Some(node) = arena.get(id) else {
-            continue;
-        };
-        if !node.visible {
-            continue;
-        }
-        if node.role == SemanticRole::Text {
-            let part = node.text.clone().or_else(|| node.label.clone());
-            if let Some(part) = part.filter(|part| !part.is_empty()) {
-                total += part.chars().count();
-                if total <= MAX_NAME_CHARS {
-                    parts.push(part);
-                }
-            }
-        }
-        for &child in node.children.iter().rev() {
-            stack.push(child);
-        }
-        if total > MAX_NAME_CHARS {
-            break;
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Re-sizes the canvas backing store and logical viewport to the element's

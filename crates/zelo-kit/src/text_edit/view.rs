@@ -23,7 +23,16 @@ impl TextEdit {
             bounds.width,
             bounds.height,
         );
-        caret_rect(&self.text, self.cursor, bounds, self.font_size, PADDING)
+        // Anchor to the painted composition, not the raw buffer: during IME
+        // preedit the visible caret sits in the preedit, not at `cursor`.
+        let display = self.display_text();
+        caret_rect(
+            display.as_ref(),
+            self.display_cursor(),
+            bounds,
+            self.font_size,
+            PADDING,
+        )
     }
 
     /// Builds the input element with an accent focus ring.

@@ -216,3 +216,34 @@ fn tick_visits_only_active_tracks() -> Result<(), PhaseError> {
     assert_eq!(idle.tick_visits, 0);
     Ok(())
 }
+
+#[test]
+fn prune_dead_drops_settled_tracks_of_unmounted_nodes() -> Result<(), PhaseError> {
+    use crate::arena::Node;
+
+    let mut arena = Arena::new();
+    let mut registry = MotionRegistry::new();
+    for cycle in 0..8 {
+        let node = arena.insert(Node::default())?;
+        // Settle on mount (initial == target), then unmount: `tick` only
+        // visits active tracks, so without `prune_dead` this leaks forever.
+        registry.set_target(node, 0, 4.0, 4.0, SpringConfig::SNAPPY);
+        assert_eq!(registry.len(), 1, "cycle {cycle}: mounted track retained");
+        assert_eq!(registry.value(node, 0), Some(4.0));
+        arena.remove_subtree(node)?;
+        assert_eq!(
+            registry.value(node, 0),
+            Some(4.0),
+            "a settled track lingers until swept"
+        );
+        registry.prune_dead(&arena);
+        assert_eq!(
+            registry.len(),
+            0,
+            "cycle {cycle}: settled track of a removed node is swept"
+        );
+        assert_eq!(registry.value(node, 0), None);
+        assert!(!registry.is_active());
+    }
+    Ok(())
+}
