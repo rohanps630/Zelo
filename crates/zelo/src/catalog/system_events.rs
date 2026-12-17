@@ -4,7 +4,9 @@
 //! consumer (J13). Returns `None` for events this is not responsible
 //! for, leaving the main dispatch untouched.
 
-use super::{Catalog, rebuild_if};
+use super::Catalog;
+#[cfg(not(target_arch = "wasm32"))]
+use super::rebuild_if;
 use crate::app::{AppEvent, Update};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,6 +71,7 @@ impl Catalog {
                 self.toast = Some(format!("Dropped: {}", dropped_name(path)));
                 Some(Update::Rebuild)
             }
+            #[cfg(not(target_arch = "wasm32"))]
             _ => None,
         }
     }

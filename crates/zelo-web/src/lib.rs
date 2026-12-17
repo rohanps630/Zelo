@@ -17,10 +17,12 @@ mod listeners;
 mod mount;
 mod presenter;
 mod state;
+mod theme_sync;
 
 pub use mount::mount;
 pub use presenter::CanvasPresenter;
 pub(crate) use state::WebState;
+pub use theme_sync::{parse_css_vars, sync_theme_css_vars, theme_css_vars};
 
 #[cfg(all(target_arch = "wasm32", feature = "catalog"))]
 use zelo::catalog::Catalog;
