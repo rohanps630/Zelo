@@ -10,8 +10,11 @@
 
 - Host: Apple M4 (10-core GPU, Metal 4), macOS 26.7.3 (25G342);
   `wgpu` adapter name reported by the bench: `Apple M4`.
-- Command: `cargo run --release -p zelo --features gpu --example gpu_bench`
+- Command: `cargo run --release -p zelo --features gpu,catalog,harness --example gpu_bench`
   (rustc 1.100 pinned, release profile, DPR 1.0 for every row below).
+  Table re-measured 2026-12-17 on this host with the same method,
+  after the epoch-counter texture-cache LRU landed (see attribution
+  probe below); the Phase 8 numbers it replaces are quoted there.
   Run three times; the table is the median across runs of each run's
   p50/p95. Steady scenarios: 31 timed `Agent::frame` calls after 3
   warm-ups (15 for the 10k-text and large-window scenes, 21 for
@@ -34,32 +37,41 @@
 
 | Scenario | CPU p50 | CPU p95 | GPU p50 | GPU p95 | Result |
 |---|---:|---:|---:|---:|---|
-| cold-catalog-button (1280×800, construction + frame) | 3.598 | 5.186 | 14.357 | 17.849 | CPU (~4×; per-construction device/shader startup) |
-| cold-text-2000 (1920×1080, first frame) | 14.168 | 15.212 | 121.045 | 122.536 | CPU (~9×; per-run mask rasterize + texture upload) |
-| hover-catalog-button (incremental) | 0.014 | 0.015 | 1.482 | 1.559 | CPU (dirty rect vs full frame + readback) |
-| scroll-virtual-list-100k (viewport repaint) | 0.214 | 0.248 | 1.694 | 1.760 | CPU (~8×) |
-| steady-text-2000 (tick repaint) | 0.185 | 0.219 | 6.496 | 6.744 | CPU (~35×) |
-| steady-text-10000 (tick repaint) | 1.223 | 1.342 | 78.825 | 80.376 | CPU (~64×; see cache note) |
-| steady-gradients-1000 (full repaint) | 13.397 | 13.528 | 2.133 | 3.481 | **GPU (~6.3×)** |
-| steady-shadows-1000 (full repaint) | 22.446 | 22.642 | 4.005 | 4.149 | **GPU (~5.6×)** |
-| steady-images-500 (tick repaint) | 0.061 | 0.065 | 1.885 | 2.049 | CPU (incremental; sampling parity is pinned by `audit_gpu`) |
-| large-window-2560×1440 (tick repaint, 2000 rects) | 6.378 | 7.171 | 4.233 | 4.468 | **GPU (~1.5×)** |
+| cold-catalog-button (1280×800, construction + frame) | 3.366 | 4.552 | 17.853 | 20.455 | CPU (~5×; per-construction device/shader startup) |
+| cold-text-2000 (1920×1080, first frame) | 14.689 | 16.251 | 216.852 | 234.958 | CPU (~15×; per-run mask rasterize + texture upload) |
+| hover-catalog-button (incremental) | 0.013 | 0.014 | 1.465 | 2.715 | CPU (dirty rect vs full frame + readback) |
+| scroll-virtual-list-100k (viewport repaint) | 0.213 | 0.216 | 1.831 | 1.922 | CPU (~9×) |
+| steady-text-2000 (tick repaint) | 0.188 | 0.222 | 4.984 | 5.175 | CPU (~27×) |
+| steady-text-10000 (tick repaint) | 1.209 | 1.283 | 39.446 | 41.493 | CPU (~33×; see cache note) |
+| steady-gradients-1000 (full repaint) | 15.287 | 15.372 | 2.062 | 3.361 | **GPU (~7.4×)** |
+| steady-shadows-1000 (full repaint) | 22.209 | 22.420 | 3.956 | 4.061 | **GPU (~5.6×)** |
+| steady-images-500 (tick repaint) | 0.064 | 0.067 | 1.972 | 2.074 | CPU (incremental; sampling parity is pinned by `audit_gpu`) |
+| large-window-2560×1440 (tick repaint, 2000 rects) | 8.225 | 8.328 | 4.265 | 4.375 | **GPU (~1.9×)** |
 
 All GPU steady numbers above are still inside a 60 fps frame budget
 except text-10000, whose cost is structural (below), not a budget
 assertion: this ADR makes no latency budget for the GPU backend.
 
-### Attribution probe (not committed)
+### Attribution probe (landed as epoch-counter LRU)
 
 Replacing the texture-cache `touch` move-to-front scan with an O(1)
 push-only probe (reverted immediately) moved steady-text-10000 GPU
 p50 from ~79 ms to ~38 ms and steady-text-2000 from ~6.5 ms to
-~4.8 ms. So roughly half the 10k-text cost is the cache's O(n)
+~4.8 ms. So roughly half the 10k-text cost was the cache's O(n)
 recency maintenance per lookup; the rest is per-command draws,
 uniform packing/upload (1280 bytes reserved per draw), and the
-full-frame headless readback. An O(1) LRU is recorded future work,
-not Phase 8 scope: even at ~38 ms the text path stays far behind the
-CPU's dirty-rect paint, so it does not change the scope decision.
+full-frame headless readback. The probe prediction held when the
+real epoch-counter LRU landed: the 2026-12-17 re-measure above shows
+steady-text-10000 GPU p50 78.825 → 39.446 ms and steady-text-2000
+6.496 → 4.984 ms, with the scope decision unchanged (the text path
+stays far behind the CPU's dirty-rect paint either way). One honest
+counter-signal in the same re-measure: the cold rows worsened vs the
+Phase 8 table on this host/method (cold-text-2000 GPU p50 121.045 →
+216.852 ms; cold-catalog-button 14.357 → 17.853 ms). The cause is
+not attributed here — candidates include the min-epoch eviction
+scan under cold churn and machine state — and it changes no scope
+decision (CPU won both cold rows before and after). Revisit if cold
+first-frame latency ever becomes a budget.
 
 ## First-frame, memory, and cache evidence
 
@@ -72,7 +84,8 @@ CPU's dirty-rect paint, so it does not change the scope decision.
 - **Texture cache:** one byte-budgeted LRU shared by mask and image
   textures, budget 64 MiB (`cache.rs`); eviction is least-recently-used
   and drops the evicted texture's bind group in the same path. The
-  recency update is O(n) in cache entries (probe above).
+  recency update is O(1) per lookup (epoch counter; the min-epoch
+  victim scan runs only on eviction — probe above).
 - **Uniforms:** pooled CPU packing buffer and pooled GPU uniform
   buffer, grown on demand to the largest frame seen (10,000 draws ×
   1280-byte stride ≈ 12.8 MiB for the text-10000 scene, derived from

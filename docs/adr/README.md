@@ -15,7 +15,7 @@ record, never silently rewritten.
 | GPU scope: accelerate gradients/shadows/large repaints; CPU owns text/paths/decode; no auto-switching; one-rebuild device-loss policy | [`../GPU.md`](../GPU.md) | Accepted (Phase 8) |
 | Application lifecycle & task ownership (`TaskSlot`/tokens, tagged wakeups, terminal shutdown) | [`../APP_LIFECYCLE.md`](../APP_LIFECYCLE.md) | Accepted (Phase 7) |
 | Accessibility contract: roles/states/actions, semantic JSON, AT posture | [`../ACCESSIBILITY.md`](../ACCESSIBILITY.md) | Accepted (Phase 4); human AT sessions still NOT VERIFIED |
-| Web semantic mirror: hidden DOM tree synced from AccessKit, canvas stays the renderer | [`../ACCESSIBILITY.md`](../ACCESSIBILITY.md) §web mirror + [`../WEB_CHECKLIST.md`](../WEB_CHECKLIST.md) | Accepted (Phases 3–4); browser steps 10/11 NOT VERIFIED |
+| Web semantic mirror: hidden DOM tree synced from AccessKit, canvas stays the renderer | [`../ACCESSIBILITY.md`](../ACCESSIBILITY.md) §web mirror + [`../WEB_CHECKLIST.md`](../WEB_CHECKLIST.md) | Accepted (Phases 3–4); browser steps 10/11/16 PASS scripted 2026-12-17 |
 | Component contracts: controlled state, canonical forms, per-family rows | [`../COMPONENT_CONTRACTS.md`](../COMPONENT_CONTRACTS.md) | Accepted (Phase 7) |
 | Platform support levels & menu-bar decision | [`../PLATFORMS.md`](../PLATFORMS.md) | Accepted (Phase 9) |
 

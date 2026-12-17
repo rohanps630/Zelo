@@ -53,9 +53,12 @@ observed.
 
 ## Honest cells that block a "1.0" claim
 
-See `docs/1.0-READINESS.md`: human AT sessions, native IME rows,
-real GPU device loss, native Windows/Linux, macOS beyond first
-render, and web browser steps 10/11 are NOT VERIFIED and must not
-be upgraded by this checklist. (The agent build-off **PASSED** on
+See `docs/1.0-READINESS.md`: human AT sessions, native IME rows
+beyond M1, real GPU device loss, native Windows/Linux sessions,
+and the remaining macOS cells (hot DPI, focus loss, dialogs,
+touch) are NOT VERIFIED and must not be upgraded by this
+checklist. (Web steps 10/11/16 closed scripted 2026-12-17; macOS
+scripted resize/OS-close/dead-key-IME likewise — see the run
+records.) (The agent build-off **PASSED** on
 2026-12-12 — fresh agent, zero source reads, app compiled +
 headless journey passed; see `docs/BUILD-OFF.md`.)

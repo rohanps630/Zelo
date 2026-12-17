@@ -93,7 +93,7 @@ fn focus_topic_names_the_focused_node() -> Result<(), Box<dyn std::error::Error>
     #[cfg(debug_assertions)]
     if let Some(at) = focused.get("at").and_then(Value::as_str) {
         assert!(
-            at.contains("tests/inspect.rs"),
+            at.replace('\\', "/").contains("tests/inspect.rs"),
             "site is this test file: {at}"
         );
     }
