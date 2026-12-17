@@ -276,6 +276,11 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
     };
     let top = ((track - thumb) * progress).max(0.0);
 
+    // Translucent thumb: a solid border_strong bar glares against
+    // dark surfaces (and Q1 strengthened that token); at rest the
+    // thumb should recede and let content carry the edge.
+    let strong = theme.border_strong;
+    let thumb_color = Color::rgba(strong.r, strong.g, strong.b, 110);
     crate::col()
         .overlay()
         .pointer_events(false)
@@ -286,7 +291,7 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
             El::new()
                 .w(SCROLLBAR_WIDTH)
                 .h(thumb)
-                .bg(theme.border_strong)
+                .bg(thumb_color)
                 .radius(theme.radius_full),
         ])
 }

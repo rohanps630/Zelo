@@ -9,12 +9,15 @@
 
 ## The focus ring (B1)
 
-**Outer ring, 2px wide, 2px clear gap.** While a control is focused,
+**Outer ring, 2px wide, 1px clear gap.** While a control is focused,
 emission draws a stroked rounded rect in `theme.focus_ring`, expanded
 past the node's bounds by `focus_gap + width` (corner radius grows by
 the same reach). The gap shows the page surface, so the ring never
 touches the fill — including a filled primary, whose accent equals
-`focus_ring` in both themes (light `26,86,210`, dark `110,168,254`).
+`focus_ring` in both themes (light `22,78,196`, dark `110,168,254`).
+(The gap was 2px until the 2026-12-17 visual polish: at screenshot
+scale the wider moat read as a doubled sticker outline around the
+already-bordered control.)
 No single colour can reach 3:1 against both the accent fill and a
 white (light) or near-black (dark) page — the apparent
 "≥3:1 against fill *and* page" requirement is therefore met the way

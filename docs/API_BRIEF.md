@@ -103,7 +103,7 @@ Mounting: `mount(arena, parent)`-style helpers exist for direct-arena use only; 
 
 ## `Theme` (`zelo_kit::Theme`, `Copy`)
 
-Constructors: `Theme::dark()` `Theme::light()` `Theme::for_dark(dark)` (const). Derive: `with_text_role(role, TextStyle)`, `with_text_scale(f)`, `high_contrast()`, `opaque()`; reads: `text_style(role)`, `surfaces()`, `foregrounds()`.
+Constructors: `Theme::dark()` `Theme::light()` `Theme::for_dark(dark)` (const). Derive: `with_text_role(role, TextStyle)`, `with_text_scale(f)`, `high_contrast()`, `opaque()`; reads: `text_style(role)`, `surfaces()`, `foregrounds()`, `accent_on_subtle()`.
 Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `surface_active` `border` `border_hairline` `border_strong` `text` `text_secondary` `text_muted` `accent` `accent_text` `danger` `success` `warning` `info` `input_bg` `focus_ring` `caret` `selection`; metrics `space_xs..space_2xl`, `font_xs|sm|md|lg|title|heading`, `radius_sm|md|lg|full`, `control_h`, `border_thick`, `border_hairline_w`-scale widths, `focus_gap`. Reach tokens through `cx.theme()` in handlers and `App::theme()` overrides; widgets take `&Theme`.
 
 ## Harness checks (`zelo::harness`, dev-dependency feature `harness`)

@@ -1,7 +1,8 @@
 //! Semantic color, elevation, and spacing tokens shared across Zelo widgets.
 //!
-//! Surfaces form a four-tier neutral ramp — canvas, card, elevated popover, and a
-//! recessed input well — so layered UI reads as depth instead of as flat boxes.
+//! Surfaces form a four-tier neutral ramp — canvas, card, elevated popover, and an
+//! input well stepped from both neighbours — so layered UI reads as
+//! depth instead of as flat boxes.
 //! Hover, active, and accent tints are separate tokens, and every foreground
 //! token clears WCAG 4.5:1 against every surface it can sit on.
 
@@ -22,7 +23,9 @@ pub struct Theme {
     pub surface_hover: Color,
     /// Pressed fill for the same controls.
     pub surface_active: Color,
-    /// Slightly recessed well behind text inputs, tracks, and segmented strips.
+    /// Well behind text inputs, tracks, and segmented strips, stepped
+    /// at least 1.08:1 from both card neighbours so fields never read
+    /// as wireframes on the canvas.
     pub input_bg: Color,
     /// Structural hairline separating surfaces (cards, dividers, panel
     /// edges): at least 1.5:1 against every surface it can sit on
@@ -130,8 +133,8 @@ pub struct Theme {
     /// Toast pill height (a documented variant taller than `control_h`).
     pub toast_h: f32,
     /// Inner padding of a scroll container's content area on every side.
-    /// 8px reserves the 4px outer focus-ring reach (`focus_gap` +
-    /// `border_thick`) plus 4px of breathing room, so a focused control
+    /// 8px reserves the 3px outer focus-ring reach (`focus_gap` +
+    /// `border_thick`) plus 5px of breathing room, so a focused control
     /// at the container edge keeps its full ring inside the clip.
     pub scroll_pad: f32,
     /// Widest shared form-field column (`field_with` wrappers and the
@@ -318,21 +321,21 @@ impl Theme {
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            bg: Color::rgb(17, 20, 25),
-            surface: Color::rgb(26, 30, 39),
-            surface_elevated: Color::rgb(35, 41, 51),
-            surface_hover: Color::rgb(41, 47, 57),
-            surface_active: Color::rgb(48, 55, 66),
-            input_bg: Color::rgb(12, 14, 19),
-            border: Color::rgb(68, 74, 86),
-            border_strong: Color::rgb(130, 136, 150),
+            bg: Color::rgb(14, 17, 22),
+            surface: Color::rgb(27, 32, 41),
+            surface_elevated: Color::rgb(45, 52, 66),
+            surface_hover: Color::rgb(53, 60, 75),
+            surface_active: Color::rgb(63, 71, 88),
+            input_bg: Color::rgb(37, 43, 54),
+            border: Color::rgb(74, 82, 96),
+            border_strong: Color::rgb(140, 148, 164),
             focus_ring: Color::rgb(110, 168, 254),
-            focus_gap: 2.0,
-            switch_off: Color::rgb(130, 136, 150),
-            switch_off_hover: Color::rgb(110, 118, 132),
-            text: Color::rgb(242, 244, 247),
-            text_secondary: Color::rgb(185, 192, 204),
-            text_muted: Color::rgb(155, 162, 175),
+            focus_gap: 1.0,
+            switch_off: Color::rgb(132, 140, 154),
+            switch_off_hover: Color::rgb(118, 126, 140),
+            text: Color::rgb(243, 245, 248),
+            text_secondary: Color::rgb(194, 201, 214),
+            text_muted: Color::rgb(176, 184, 198),
             accent: Color::rgb(110, 168, 254),
             accent_hover: Color::rgb(125, 179, 255),
             accent_active: Color::rgb(92, 151, 236),
@@ -343,8 +346,8 @@ impl Theme {
             danger: Color::rgb(248, 113, 113),
             danger_hover: Color::rgb(252, 165, 165),
             success: Color::rgb(74, 222, 128),
-            disabled_fg: Color::rgb(125, 132, 145),
-            disabled_bg: Color::rgb(35, 41, 51),
+            disabled_fg: Color::rgb(140, 148, 162),
+            disabled_bg: Color::rgb(45, 52, 66),
             warning: Color::rgb(251, 191, 36),
             info: Color::rgb(147, 197, 253),
             selection: Color::rgba(110, 168, 254, 140),
@@ -375,10 +378,10 @@ impl Theme {
             toast_h: 38.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
-            shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 90)),
+            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(0, 0, 0, 115)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 170)),
+            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(0, 0, 0, 135)),
         }
     }
 
@@ -392,37 +395,37 @@ impl Theme {
     pub const fn light() -> Self {
         Self {
             dark: false,
-            bg: Color::rgb(232, 234, 239),
-            surface: Color::rgb(243, 245, 248),
-            surface_elevated: Color::rgb(255, 255, 255),
-            surface_hover: Color::rgb(231, 234, 239),
-            surface_active: Color::rgb(220, 224, 231),
-            input_bg: Color::rgb(232, 235, 240),
-            border: Color::rgb(186, 192, 203),
-            border_strong: Color::rgb(120, 130, 145),
-            focus_ring: Color::rgb(26, 86, 210),
-            focus_gap: 2.0,
-            switch_off: Color::rgb(120, 130, 145),
-            switch_off_hover: Color::rgb(107, 118, 134),
+            bg: Color::rgb(210, 214, 224),
+            surface: Color::rgb(228, 230, 238),
+            surface_elevated: Color::rgb(240, 242, 247),
+            surface_hover: Color::rgb(212, 215, 226),
+            surface_active: Color::rgb(192, 197, 210),
+            input_bg: Color::rgb(255, 255, 255),
+            border: Color::rgb(164, 172, 186),
+            border_strong: Color::rgb(102, 112, 130),
+            focus_ring: Color::rgb(22, 78, 196),
+            focus_gap: 1.0,
+            switch_off: Color::rgb(108, 118, 134),
+            switch_off_hover: Color::rgb(96, 106, 122),
             text: Color::rgb(20, 22, 26),
-            text_secondary: Color::rgb(74, 81, 96),
-            text_muted: Color::rgb(86, 93, 106),
-            accent: Color::rgb(26, 86, 210),
+            text_secondary: Color::rgb(58, 66, 82),
+            text_muted: Color::rgb(70, 78, 92),
+            accent: Color::rgb(22, 78, 196),
             accent_hover: Color::rgb(38, 102, 230),
             accent_active: Color::rgb(20, 72, 180),
-            accent_subtle: Color::rgba(26, 86, 210, 26),
+            accent_subtle: Color::rgba(22, 78, 196, 26),
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
-            danger: Color::rgb(192, 37, 37),
-            danger_hover: Color::rgb(220, 38, 38),
-            success: Color::rgb(20, 118, 66),
-            disabled_fg: Color::rgb(125, 132, 145),
-            disabled_bg: Color::rgb(231, 234, 239),
+            danger: Color::rgb(176, 30, 30),
+            danger_hover: Color::rgb(198, 36, 36),
+            success: Color::rgb(16, 105, 58),
+            disabled_fg: Color::rgb(112, 120, 135),
+            disabled_bg: Color::rgb(221, 225, 233),
             warning: Color::rgb(180, 83, 9),
             info: Color::rgb(37, 99, 235),
-            selection: Color::rgba(26, 86, 210, 140),
-            caret: Color::rgb(26, 86, 210),
+            selection: Color::rgba(22, 78, 196, 140),
+            caret: Color::rgb(22, 78, 196),
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
@@ -449,10 +452,10 @@ impl Theme {
             toast_h: 38.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
-            shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 18)),
+            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(16, 20, 30, 26)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
+            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(16, 20, 30, 34)),
         }
     }
 
@@ -477,6 +480,20 @@ impl Theme {
             ("text_secondary", self.text_secondary),
             ("text_muted", self.text_muted),
         ]
+    }
+
+    /// Foreground for text/glyphs painted on `accent_subtle` fills
+    /// (badges, selected-row checks): `accent` itself reaches only
+    /// ~3.5:1 on the composited tint, so each theme steps outward —
+    /// a pale blue in dark, a deep blue in light — clearing 4.5:1
+    /// on the tint over every surface (unit-tested).
+    #[must_use]
+    pub fn accent_on_subtle(&self) -> Color {
+        if self.dark {
+            Color::rgb(178, 216, 255)
+        } else {
+            Color::rgb(12, 52, 158)
+        }
     }
 }
 

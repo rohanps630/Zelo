@@ -170,9 +170,7 @@ impl ReferenceApp {
             .child(
                 // toggle_auto (not switch_auto): the pill paints its
                 // label where sighted users can see it.
-                toggle_auto(&theme, "Notifications", self.notify, true)
-                    .key("notify-switch")
-                    .w(200.0),
+                toggle_auto(&theme, "Notifications", self.notify, true).key("notify-switch"),
             )
             .child(
                 row().key("settings-actions").gap(8.0).child(
@@ -211,24 +209,19 @@ impl ReferenceApp {
 
         let mut screen = col().key("settings").flex_grow(1.0).min_h(0.0);
         if wide {
-            screen = screen.child(
-                col()
-                    .key("split-area")
-                    .label("Settings split area")
-                    .flex_grow(1.0)
-                    .min_h(0.0)
-                    .child(
-                        split_pane_auto(
-                            &theme,
-                            SplitOrientation::Horizontal,
-                            "Settings split",
-                            &self.split,
-                            form,
-                            summary,
-                        )
-                        .flex_grow(1.0),
-                    ),
-            );
+            // Hug-content height: growing the split to the full
+            // viewport left the divider running through empty space
+            // under the short form (visual polish pass).
+            screen = screen.child(col().key("split-area").label("Settings split area").child(
+                split_pane_auto(
+                    &theme,
+                    SplitOrientation::Horizontal,
+                    "Settings split",
+                    &self.split,
+                    form,
+                    summary,
+                ),
+            ));
         } else {
             // Narrow: the summary pane collapses away (the form and
             // the saved line carry the same information); stacking it

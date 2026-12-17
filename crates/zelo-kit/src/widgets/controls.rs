@@ -142,7 +142,7 @@ pub(crate) fn button_core(
         .bg(bg)
         .fg(fg)
         .font_size(theme.font_md)
-        .font_weight(FontWeight::Medium)
+        .font_weight(FontWeight::SemiBold)
         .radius(theme.radius_sm)
         .focusable(enabled)
         .pointer_events(enabled)

@@ -23,10 +23,20 @@ impl ReferenceApp {
         } else {
             0.0
         };
-        let list_h = (cx.viewport.height - 320.0 - toast_space).clamp(140.0, 520.0);
+        // Measured overhead above the list (root padding, header —
+        // two rows when narrow — tabs, status line, actions row):
+        // the list fills the rest instead of capping at 520px and
+        // leaving void under the actions (visual polish pass). The
+        // container flex-grows any residual slack below the fixed
+        // body (the ScrollState viewport height stays formula-exact
+        // so the scrollbar thumb never clips).
+        let overhead = if narrow { 222.0 } else { 192.0 };
+        let list_h = (cx.viewport.height - overhead - toast_space).clamp(140.0, 4096.0);
         // One table container (H6): header (32px) + hairline divider +
-        // body share `list_h`; the body is the list viewport.
-        let body_h = (list_h - 33.0).max(1.0);
+        // body share `list_h`; the body is the list viewport. Round
+        // the body down to whole rows so the container edge never
+        // clips a row mid-glyph.
+        let body_h = ((list_h - 33.0) / ROW_HEIGHT).floor().max(1.0) * ROW_HEIGHT;
         self.list.set_viewport_height(body_h);
         // Keep the scrollbar's kept state synced to the list (wheel,
         // keys and selection move the list; thumb drags and steps fold
@@ -197,6 +207,8 @@ impl ReferenceApp {
                     .key("records-list")
                     .label("Records list")
                     .h(list_h)
+                    .flex_grow(1.0)
+                    .min_h(0.0)
                     .overflow(Overflow::Hidden)
                     .bg(theme.input_bg)
                     .border(theme.border_hairline, theme.border)
@@ -270,8 +282,7 @@ impl ReferenceApp {
             )
             .child(
                 toggle_auto(&theme, "Simulate failure", panel.simulate_failure, !running)
-                    .key("fail-toggle")
-                    .w(220.0),
+                    .key("fail-toggle"),
             )
             // Full available content width (H6): the root pads 16px
             // per side, so the bar runs edge to edge instead of
