@@ -7,8 +7,10 @@ use crate::DirtyRegions;
 
 /// The node's outer focus ring, if declared: `(reach, width, color)` where
 /// `reach` is how far past the bounds the ring paints (gap + width). The
-/// gap defaults to 2px so widgets that only set width+colour still get the
-/// standard clear space (Phase 3 focus system, `docs/INTERACTION.md`).
+/// gap defaults to 1px (matching `Theme::focus_gap`) so widgets that
+/// only set width+colour still get the standard clear space (Phase 3
+/// focus system, `docs/INTERACTION.md`; tightened from 2px in the
+/// visual polish pass — a 2px moat read as a doubled sticker outline).
 pub(super) fn focus_ring_of(node: &Node) -> Option<(f32, f32, Color)> {
     let styles = node.interaction_styles.as_deref()?;
     let width = styles.focus_ring_width?;
@@ -16,11 +18,11 @@ pub(super) fn focus_ring_of(node: &Node) -> Option<(f32, f32, Color)> {
     if width <= 0.0 || color.a == 0 || !width.is_finite() {
         return None;
     }
-    let gap = styles.focus_ring_gap.unwrap_or(2.0);
+    let gap = styles.focus_ring_gap.unwrap_or(1.0);
     let gap = if gap.is_finite() && gap >= 0.0 {
         gap
     } else {
-        2.0
+        1.0
     };
     Some((gap + width, width, color))
 }

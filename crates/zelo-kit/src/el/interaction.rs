@@ -118,7 +118,7 @@ impl El {
     }
 
     /// Clear space between the node's edge and its outer focus ring
-    /// (`None` at emission defaults to 2px; widgets pass `Theme::focus_gap`).
+    /// (`None` at emission defaults to 1px; widgets pass `Theme::focus_gap`).
     #[must_use]
     pub fn focus_ring_gap(mut self, gap: f32) -> Self {
         self.styles().focus_ring_gap = Some(gap);

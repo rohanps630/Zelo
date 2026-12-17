@@ -133,8 +133,8 @@ pub struct Theme {
     /// Toast pill height (a documented variant taller than `control_h`).
     pub toast_h: f32,
     /// Inner padding of a scroll container's content area on every side.
-    /// 8px reserves the 4px outer focus-ring reach (`focus_gap` +
-    /// `border_thick`) plus 4px of breathing room, so a focused control
+    /// 8px reserves the 3px outer focus-ring reach (`focus_gap` +
+    /// `border_thick`) plus 5px of breathing room, so a focused control
     /// at the container edge keeps its full ring inside the clip.
     pub scroll_pad: f32,
     /// Widest shared form-field column (`field_with` wrappers and the
@@ -330,7 +330,7 @@ impl Theme {
             border: Color::rgb(74, 82, 96),
             border_strong: Color::rgb(140, 148, 164),
             focus_ring: Color::rgb(110, 168, 254),
-            focus_gap: 2.0,
+            focus_gap: 1.0,
             switch_off: Color::rgb(132, 140, 154),
             switch_off_hover: Color::rgb(118, 126, 140),
             text: Color::rgb(243, 245, 248),
@@ -404,7 +404,7 @@ impl Theme {
             border: Color::rgb(164, 172, 186),
             border_strong: Color::rgb(102, 112, 130),
             focus_ring: Color::rgb(22, 78, 196),
-            focus_gap: 2.0,
+            focus_gap: 1.0,
             switch_off: Color::rgb(108, 118, 134),
             switch_off_hover: Color::rgb(96, 106, 122),
             text: Color::rgb(20, 22, 26),
