@@ -318,11 +318,13 @@ impl Arena {
         if self.phase == FramePhase::PaintReadOnly {
             return Err(PhaseError::MutationDuringPaint);
         }
-        // Reject cycles and over-deep trees: attaching a node under itself
-        // or under one of its own descendants would hang every ancestor
-        // walk, and depth beyond the cap would overflow the stack in the
-        // recursive walks (emit, hit-test, reconcile). No-op like missing
-        // nodes (bounded walk, so a pre-existing cycle cannot hang this too).
+        // A stale generational id is a true no-op: never set `child.parent`
+        // without a live parent listing it (that orphans or dual-lists it).
+        if self.nodes.get(parent).is_none() || self.nodes.get(child).is_none() {
+            return Ok(());
+        }
+        // Reject cycles (including self-parenting) and over-deep trees: the
+        // bounded walk keeps ancestor walks finite and recursive walks safe.
         {
             let mut cursor = Some(parent);
             let mut steps = 0usize;
@@ -334,11 +336,24 @@ impl Arena {
                 cursor = self.nodes.get(id).and_then(|node| node.parent);
             }
         }
+        // Reparenting detaches from the old parent first; without this the
+        // child is listed twice (double preorder visits, duplicate tab stops).
+        let old_parent = self.nodes.get(child).and_then(|node| node.parent);
+        if let Some(old) = old_parent
+            && old != parent
+            && let Some(old_node) = self.nodes.get_mut(old)
+        {
+            old_node.children.retain(|id| *id != child);
+            old_node.dirty.insert(DirtyFlags::LAYOUT);
+            self.dirty_queue.push(old);
+        }
         if let Some(child_node) = self.nodes.get_mut(child) {
             child_node.parent = Some(parent);
         }
         if let Some(parent_node) = self.nodes.get_mut(parent) {
-            parent_node.children.push(child);
+            if !parent_node.children.contains(&child) {
+                parent_node.children.push(child);
+            }
             parent_node.dirty.insert(DirtyFlags::LAYOUT);
             self.dirty_queue.push(parent);
         }

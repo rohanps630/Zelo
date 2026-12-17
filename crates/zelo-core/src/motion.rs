@@ -357,6 +357,16 @@ impl MotionRegistry {
         }
     }
 
+    /// Drops tracks keyed by nodes no longer in the arena. Settled tracks
+    /// leave `active` but stay in `tracks` for paint reads, and `tick` only
+    /// visits `active`, so removals must be swept here (arena removals clean
+    /// up motion state — AGENTS.md invariant 3).
+    pub fn prune_dead(&mut self, arena: &Arena) {
+        self.tracks
+            .retain(|(node, _), _| arena.get(*node).is_some());
+        self.active.retain(|key| self.tracks.contains_key(key));
+    }
+
     /// Number of retained tracks (active and settled).
     #[must_use]
     pub fn len(&self) -> usize {

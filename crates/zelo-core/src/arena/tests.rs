@@ -296,3 +296,63 @@ fn layout_differs_covers_every_measured_property() {
         "a paint-only colour change must not dirty LAYOUT"
     );
 }
+
+#[test]
+fn append_child_with_a_dead_id_is_a_true_no_op() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let child = arena.insert(Node::default())?;
+    arena.append_child(root, child)?;
+    let dead = arena.insert(Node::default())?;
+    assert_eq!(arena.remove_subtree(dead)?, 1);
+
+    let epoch = arena.structure_epoch;
+    let layout_epoch = arena.layout_epoch;
+    assert_eq!(arena.append_child(dead, child), Ok(()), "dead parent");
+    assert_eq!(arena.append_child(root, dead), Ok(()), "dead child");
+    assert_eq!(arena.structure_epoch, epoch, "no mutation on dead ids");
+    assert_eq!(arena.layout_epoch, layout_epoch);
+    assert_eq!(arena.get(child).and_then(|n| n.parent), Some(root));
+    assert_eq!(
+        arena.get(root).map(|n| n.children.to_vec()),
+        Some(vec![child]),
+        "the live parent still lists the child exactly once"
+    );
+    Ok(())
+}
+
+#[test]
+fn append_child_reparent_detaches_from_the_old_parent() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let a = arena.insert(Node::default())?;
+    let b = arena.insert(Node::default())?;
+    let child = arena.insert(Node::default())?;
+    arena.append_child(a, child)?;
+    arena.append_child(a, child)?;
+    assert_eq!(
+        arena.get(a).map(|n| n.children.to_vec()),
+        Some(vec![child]),
+        "appending the same pair twice does not duplicate"
+    );
+
+    arena.append_child(b, child)?;
+    assert_eq!(arena.get(child).and_then(|n| n.parent), Some(b));
+    assert!(
+        arena.get(a).is_some_and(|n| !n.children.contains(&child)),
+        "the old parent no longer lists the reparented child"
+    );
+    assert_eq!(arena.get(b).map(|n| n.children.to_vec()), Some(vec![child]));
+    Ok(())
+}
+
+#[test]
+fn append_child_rejects_self_parenting() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let node = arena.insert(Node::default())?;
+    assert_eq!(
+        arena.append_child(node, node),
+        Err(PhaseError::CycleOrDepthLimit)
+    );
+    assert_eq!(arena.get(node).and_then(|n| n.parent), None);
+    Ok(())
+}
