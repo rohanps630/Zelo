@@ -1,7 +1,8 @@
 //! Top-layer overlay stack with click-outside dismissal and keyboard focus trapping.
 
 use zelo_core::{
-    Arena, NodeId, NodeKey, PhaseError, Point, focus_next, hit_test, next_focusable, set_focus,
+    Arena, NodeId, NodeKey, PhaseError, Point, can_hold_focus, focus_next, hit_test,
+    next_focusable, set_focus,
 };
 
 use crate::El;
@@ -233,7 +234,11 @@ impl OverlayHost {
             return Ok(None);
         };
         if !state.trap_focus {
-            return Ok(next_focusable(arena, node, current));
+            let next = next_focusable(arena, node, current);
+            if next.is_some() {
+                set_focus(arena, next)?;
+            }
+            return Ok(next);
         }
         let next = focus_next(arena, node, current)?;
         if next.is_some() {
@@ -249,9 +254,12 @@ fn restore_trigger_focus(arena: &mut Arena, key: Option<NodeKey>) -> bool {
     let Some(key) = key else {
         return false;
     };
+    // An ancestor can be hidden or disabled even when the trigger's own
+    // flags look fine; `set_focus` would then clear all focus while the
+    // caller reports success. Filter with the same ancestor-aware gate.
     let target = arena
         .iter()
-        .find(|(_, node)| node.key == Some(key) && node.visible && node.focusable && !node.disabled)
+        .find(|(id, node)| node.key == Some(key) && can_hold_focus(arena, *id))
         .map(|(id, _)| id);
     target.is_some() && set_focus(arena, target).is_ok()
 }
@@ -399,5 +407,58 @@ mod tests {
         assert_eq!(overlays.top_kind(), Some(OverlayKind::Toast));
         assert!(overlays.close_top());
         assert!(overlays.is_empty());
+    }
+
+    #[test]
+    fn a_non_trapping_overlay_advances_real_focus() -> Result<(), PhaseError> {
+        let (mut arena, root, _) = page()?;
+        let mut overlays = OverlayHost::new();
+        overlays.open_menu_for(NodeKey::of("menu"));
+        overlays.mount_into(&mut arena, root, |kind| {
+            assert_eq!(kind, OverlayKind::Menu);
+            Some(col().overlay().child(crate::button("Action")))
+        })?;
+        arena.transition_phase(FramePhase::LayoutFlush)?;
+        compute_layout(&mut arena, root, Size::new(400.0, 300.0))?;
+        arena.transition_phase(FramePhase::PaintReadOnly)?;
+        arena.transition_phase(FramePhase::InputMutation)?;
+
+        let next = overlays.focus_next_in_overlay(&mut arena, None)?;
+        assert!(next.is_some(), "a menu has a focusable action");
+        assert_eq!(
+            arena.focused(),
+            next,
+            "the returned node actually holds focus"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn restoring_an_inert_trigger_keeps_the_current_focus() -> Result<(), PhaseError> {
+        let (mut arena, root, trigger) = page()?;
+        let key = NodeKey::of("trigger");
+        if let Some(node) = arena.get_mut(trigger)? {
+            node.key = Some(key);
+        }
+        let other = arena.insert(Node {
+            focusable: true,
+            label: Some("other".to_owned()),
+            ..Node::default()
+        })?;
+        arena.append_child(root, other)?;
+        let wrapper = arena.insert(Node::default())?;
+        arena.append_child(root, wrapper)?;
+        arena.append_child(wrapper, trigger)?;
+        set_focus(&mut arena, Some(other))?;
+
+        if let Some(node) = arena.get_mut(wrapper)? {
+            node.disabled = true;
+        }
+        assert!(
+            !restore_trigger_focus(&mut arena, Some(key)),
+            "a disabled ancestor makes the trigger inert"
+        );
+        assert_eq!(arena.focused(), Some(other), "existing focus is untouched");
+        Ok(())
     }
 }
