@@ -2,8 +2,9 @@
 
 use zelo_core::{AlignItems, FlexWrap};
 use zelo_kit::{
-    ButtonVariant, El, InteractionState, Theme, button_auto, button_styled, checkbox,
-    checkbox_auto, col, radio, radio_auto, row, switch, switch_auto, text, toggle, toggle_auto,
+    ButtonVariant, ControlSize, El, InteractionState, Theme, button_auto, button_sized,
+    button_styled, checkbox, checkbox_auto, col, radio, radio_auto, row, switch, switch_auto, text,
+    toggle, toggle_auto,
 };
 
 use super::super::metrics::Metrics;
@@ -69,6 +70,16 @@ fn button_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     // Declarative state copies; the template captions each one. Labels
     // carry a suffix so they never collide with the live preview.
     let states: Vec<(String, El)> = vec![
+        (
+            "Compact".to_owned(),
+            button_sized(
+                theme,
+                format!("{label} · sm"),
+                variant,
+                ControlSize::Sm,
+                true,
+            ),
+        ),
         (
             "Default".to_owned(),
             button_styled(

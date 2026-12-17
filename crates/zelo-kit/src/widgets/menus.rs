@@ -322,7 +322,10 @@ fn menu_row_core(theme: &Theme, item: MenuItem<'_>, mode: super::PaintMode) -> E
         );
     match mode.baked() {
         Some(state) if state.is_focused() => {
-            row = row.border(theme.border_thick, theme.focus_ring);
+            // Crisp 1px ring plus a fill step, never a 2px inset sticker.
+            row = row
+                .focus_bg(theme.surface_hover)
+                .border(theme.border_hairline, theme.focus_ring);
         }
         Some(_) => {}
         None => {
@@ -330,7 +333,7 @@ fn menu_row_core(theme: &Theme, item: MenuItem<'_>, mode: super::PaintMode) -> E
                 .hover_bg(hover_fill)
                 .active_bg(active_fill)
                 .focus_bg(focus_fill)
-                .focus_border_width(theme.border_thick)
+                .focus_border_width(theme.border_hairline)
                 .focus_border_color(theme.focus_ring);
         }
     }

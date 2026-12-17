@@ -244,10 +244,16 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 perimeter_count(&agent, bounds_of(&agent, "In idle"), border),
                 "focused+hovered specimen thickened the border (dark={dark}, scale={scale})"
             );
-            // Ghost rests as a bordered pill, not bare text (B7).
+            // Ghost rests borderless: its hover/press fills carry the
+            // affordance, so no wireframe outline at rest.
+            assert_eq!(
+                perimeter_count(&agent, bounds_of(&agent, "G idle"), border),
+                0,
+                "ghost idle must not paint a resting border (dark={dark}, scale={scale})"
+            );
             assert!(
-                perimeter_count(&agent, bounds_of(&agent, "G idle"), border) >= 16,
-                "ghost idle has no resting border (dark={dark}, scale={scale})"
+                count_color(&agent, bounds_of(&agent, "G hover"), theme.surface_hover) > 16,
+                "ghost hover paints the surface fill (dark={dark}, scale={scale})"
             );
             // Pressed differs from idle by fill (sampled left of the label).
             for (label, active) in [
@@ -255,11 +261,24 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 ("S press", theme.surface_active),
             ] {
                 let bounds = bounds_of(&agent, label);
-                assert_eq!(
-                    pixel(&agent, bounds.x + 6.0, bounds.y + bounds.height * 0.5),
-                    active,
-                    "{label}: pressed fill is not the active fill (dark={dark}, scale={scale})"
-                );
+                let px = pixel(&agent, bounds.x + 6.0, bounds.y + bounds.height * 0.5);
+                if label.starts_with('P') {
+                    // Primary is a two-stop wash: the sample sits between
+                    // the active fill and its 6%-lighter top stop.
+                    let lift = |v: u8| (f32::from(v) + (255.0 - f32::from(v)) * 0.06).round() as u8;
+                    for (got, base) in [(px.r, active.r), (px.g, active.g), (px.b, active.b)] {
+                        assert!(
+                            got >= base && got <= lift(base),
+                            "P press gradient sample {px:?} outside [{base}, {}]",
+                            lift(base)
+                        );
+                    }
+                } else {
+                    assert_eq!(
+                        px, active,
+                        "{label}: pressed fill is not the active fill (dark={dark}, scale={scale})"
+                    );
+                }
             }
             // Switch off track is mid-grey, knob visible against it (B4).
             let off_track = theme.switch_off;

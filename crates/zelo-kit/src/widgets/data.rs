@@ -8,6 +8,16 @@ use crate::{El, InteractionState, ScrollState, Theme, divider};
 pub(crate) use super::panes::split_pane_core;
 pub use super::panes::{SplitOrientation, SplitState, split_pane};
 
+/// Applies a column's width policy to a header or body cell: flex columns
+/// grow into spare width with `width` as their minimum.
+fn column_width(cell: El, column: &TableColumn<'_>) -> El {
+    if column.flex {
+        cell.flex_grow(1.0).min_w(column.width)
+    } else {
+        cell.w(column.width)
+    }
+}
+
 /// Sort direction for a [`TableColumn`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortOrder {
@@ -22,6 +32,8 @@ pub struct TableColumn<'a> {
     pub width: f32,
     pub align: TextAlign,
     pub sortable: bool,
+    /// Grow into spare width on wide windows, with `width` as the floor.
+    pub flex: bool,
 }
 
 impl<'a> TableColumn<'a> {
@@ -32,7 +44,15 @@ impl<'a> TableColumn<'a> {
             width,
             align: TextAlign::Start,
             sortable: false,
+            flex: false,
         }
+    }
+
+    /// Let this column absorb spare width instead of leaving a dead gutter.
+    #[must_use]
+    pub const fn flex(mut self) -> Self {
+        self.flex = true;
+        self
     }
 
     #[must_use]
@@ -148,8 +168,7 @@ pub(crate) fn table_core(
                 _ => "",
             };
             let title = format!("{}{indicator}", column.title);
-            let mut cell = crate::text(title)
-                .w(column.width)
+            let mut cell = column_width(crate::text(title), column)
                 .h(theme.header_h)
                 .px(theme.space_sm, 0.0)
                 .font_size(theme.font_xs)
@@ -199,16 +218,16 @@ pub(crate) fn table_core(
             let (bg, hover_bg, active_bg, focused) = match &mode {
                 TablePaint::Baked(resolve) => {
                     let interaction = resolve(row_index);
+                    // Uniform surface rows: separation comes from a 1px
+                    // bottom hairline, not alternating input-well striping.
                     let bg = if selected {
                         theme.accent_subtle
                     } else if interaction.is_pressed() {
                         theme.surface_active
                     } else if interaction.is_hovered() {
                         theme.surface_hover
-                    } else if row_index % 2 == 0 {
-                        theme.surface
                     } else {
-                        theme.input_bg
+                        theme.surface
                     };
                     (bg, bg, bg, interaction.is_focused())
                 }
@@ -221,12 +240,12 @@ pub(crate) fn table_core(
                             false,
                         )
                     } else {
-                        let rest = if row_index % 2 == 0 {
-                            theme.surface
-                        } else {
-                            theme.input_bg
-                        };
-                        (rest, theme.surface_hover, theme.surface_active, false)
+                        (
+                            theme.surface,
+                            theme.surface_hover,
+                            theme.surface_active,
+                            false,
+                        )
                     }
                 }
             };
@@ -235,14 +254,14 @@ pub(crate) fn table_core(
                 .enumerate()
                 .map(|(col_index, column)| {
                     let value = cells.get(col_index).map_or("", String::as_str);
-                    crate::text(value)
+                    column_width(crate::text(value), column)
                         .role(SemanticRole::Cell)
-                        .w(column.width)
                         .h(theme.row_h)
                         .px(theme.space_sm, 0.0)
                         .font_size(theme.font_sm)
                         .fg(theme.text)
                         .text_align(column.align)
+                        .tabular_nums(column.align == TextAlign::End)
                         .center_vertical(true)
                         .text_wrap(false)
                 })
@@ -262,17 +281,26 @@ pub(crate) fn table_core(
                 .h(theme.row_h)
                 .align(AlignItems::Center)
                 .bg(bg)
+                .border_bottom(theme.border_hairline, theme.border)
                 .children(cell_els);
+            let focus_fill = if selected {
+                theme.accent_subtle
+            } else {
+                theme.surface_hover
+            };
             match &mode {
                 TablePaint::Baked(_) if focused => {
-                    row_el = row_el.border(theme.border_thick, theme.focus_ring);
+                    row_el = row_el
+                        .focus_bg(focus_fill)
+                        .border(theme.border_hairline, theme.focus_ring);
                 }
                 TablePaint::Baked(_) => {}
                 TablePaint::Auto => {
                     row_el = row_el
                         .hover_bg(hover_bg)
                         .active_bg(active_bg)
-                        .focus_border_width(theme.border_thick)
+                        .focus_bg(focus_fill)
+                        .focus_border_width(theme.border_hairline)
                         .focus_border_color(theme.focus_ring);
                 }
             }

@@ -156,7 +156,9 @@ pub(crate) fn tabs_core(
                 .radius(theme.radius_sm);
             match &mode {
                 TabsPaint::Baked(_) if focused => {
-                    tab = tab.border(theme.border_thick, theme.focus_ring);
+                    tab = tab
+                        .focus_bg(theme.surface_hover)
+                        .border(theme.border_hairline, theme.focus_ring);
                 }
                 TabsPaint::Baked(_) if active => {
                     tab = if theme.dark {
@@ -171,7 +173,8 @@ pub(crate) fn tabs_core(
                         .hover_bg(hover_fill)
                         .hover_fg(theme.text)
                         .active_bg(active_fill)
-                        .focus_border_width(theme.border_thick)
+                        .focus_bg(theme.surface_hover)
+                        .focus_border_width(theme.border_hairline)
                         .focus_border_color(theme.focus_ring);
                     if active {
                         tab = if theme.dark {

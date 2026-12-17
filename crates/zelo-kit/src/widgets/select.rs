@@ -208,14 +208,25 @@ pub(crate) fn select_menu_core(
                 );
             match mode {
                 MenuPaint::Baked(_) if focused => {
-                    row = row.border(theme.border_thick, theme.focus_ring);
+                    row = row
+                        .focus_bg(if active {
+                            theme.accent_subtle
+                        } else {
+                            theme.surface_hover
+                        })
+                        .border(theme.border_hairline, theme.focus_ring);
                 }
                 MenuPaint::Baked(_) => {}
                 MenuPaint::Auto => {
                     row = row
                         .hover_bg(hover_fill)
                         .active_bg(active_fill)
-                        .focus_border_width(theme.border_thick)
+                        .focus_bg(if active {
+                            theme.accent_subtle
+                        } else {
+                            theme.surface_hover
+                        })
+                        .focus_border_width(theme.border_hairline)
                         .focus_border_color(theme.focus_ring);
                 }
             }

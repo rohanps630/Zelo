@@ -1,7 +1,8 @@
 //! Painted input element: recessed well, focus ring, and IME caret geometry.
 
 use zelo_core::{
-    Arena, Color, Edges, NodeId, Overflow, PhaseError, Rect, SemanticRole, TextAlign, caret_rect,
+    Arena, BoxShadow, Color, Edges, NodeId, Overflow, PhaseError, Rect, SemanticRole, TextAlign,
+    caret_rect,
 };
 
 use crate::{El, InteractionState, Theme};
@@ -120,6 +121,16 @@ impl TextEdit {
             .selection_color(theme.selection)
             .caret_color(theme.caret)
             .text_display(&self.display_text());
+        if theme.dark {
+            // A faint inner top shade gives dark wells a recessed read.
+            el = el.shadow_secondary(BoxShadow::inset(
+                0.0,
+                1.0,
+                1.0,
+                0.0,
+                Color::rgba(0, 0, 0, 50),
+            ));
+        }
         if focused {
             el = el
                 .focus_ring_width(theme.border_thick)
@@ -142,6 +153,24 @@ impl TextEdit {
     #[must_use]
     #[track_caller]
     pub fn view_auto(&self, theme: &Theme, enabled: bool) -> El {
+        self.view_auto_border(theme, enabled, theme.border_strong, false)
+    }
+
+    /// State-free view whose resting border turns `theme.danger` while the
+    /// field fails validation, with matching `invalid` semantics.
+    #[must_use]
+    #[track_caller]
+    pub fn view_auto_invalid(&self, theme: &Theme, enabled: bool, invalid: bool) -> El {
+        let border = if invalid {
+            theme.danger
+        } else {
+            theme.border_strong
+        };
+        self.view_auto_border(theme, enabled, border, invalid)
+    }
+
+    #[track_caller]
+    fn view_auto_border(&self, theme: &Theme, enabled: bool, border: Color, invalid: bool) -> El {
         let placeholder = self.is_placeholder();
         let color: Color = if placeholder {
             theme.text_muted
@@ -164,11 +193,12 @@ impl TextEdit {
             self.display_cursor()
         };
         let selection_or_caret = self.paint_selection().or(Some((caret_pos, caret_pos)));
-        El::new()
+        let mut el = El::new()
             .role(SemanticRole::TextInput)
             .field_id(self.id)
             .focusable(enabled)
             .disabled(!enabled)
+            .invalid(invalid)
             .focused(false)
             .label(
                 self.label
@@ -189,7 +219,7 @@ impl TextEdit {
             .focus_ring_width(theme.border_thick)
             .focus_ring_gap(theme.focus_gap)
             .focus_ring_color(theme.focus_ring)
-            .border(theme.border_hairline, theme.border_strong)
+            .border(theme.border_hairline, border)
             .radius(theme.radius_sm)
             .overflow(Overflow::Hidden)
             .padding(Edges {
@@ -202,7 +232,17 @@ impl TextEdit {
             .selection(selection_or_caret)
             .selection_color(theme.selection)
             .caret_color(theme.caret)
-            .text_display(&self.display_text())
+            .text_display(&self.display_text());
+        if theme.dark {
+            el = el.shadow_secondary(BoxShadow::inset(
+                0.0,
+                1.0,
+                1.0,
+                0.0,
+                Color::rgba(0, 0, 0, 50),
+            ));
+        }
+        el
     }
 
     /// Mounts the input element into `arena`, returning its node id.
