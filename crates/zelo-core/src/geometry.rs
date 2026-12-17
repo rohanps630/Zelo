@@ -248,29 +248,53 @@ pub enum IconKind {
     Warning,
     Copy,
     Trash,
+    /// Back navigation chevron.
     ChevronLeft,
+    /// Leftward arrow for back/undo actions.
     ArrowLeft,
+    /// Rightward arrow for forward/redo actions.
     ArrowRight,
+    /// Upward arrow for move-to-top actions.
     ArrowUp,
+    /// Downward arrow for move-to-bottom actions.
     ArrowDown,
+    /// Gear for preferences.
     Settings,
+    /// House for the home page.
     Home,
+    /// Folder for directory picks.
     Folder,
+    /// Document for file picks.
     File,
+    /// Sun for a light appearance toggle.
     Sun,
+    /// Crescent moon for a dark appearance toggle.
     Moon,
+    /// Command-key glyph for shortcuts.
     Command,
+    /// Funnel for filtering.
     Filter,
+    /// Three horizontal dots for an overflow menu.
     MoreHorizontal,
+    /// Three vertical dots for an overflow menu.
     MoreVertical,
+    /// Open eye for visibility.
     Eye,
+    /// Slashed eye for hidden content.
     EyeOff,
+    /// Arrow leaving a box for external links.
     ExternalLink,
+    /// Circular arrow for reload.
     Refresh,
+    /// Downward arrow into a tray for download.
     Download,
+    /// Upward arrow out of a tray for upload.
     Upload,
+    /// Check inside a circle for success.
     CheckCircle,
+    /// Exclamation inside a circle for errors.
     AlertCircle,
+    /// Three slider tracks for filter settings.
     Sliders,
 }
 

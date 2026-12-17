@@ -13,9 +13,13 @@ use crate::{ButtonVariant, ControlSize, El, Theme, text};
 /// Tone of a [`callout`]: picks the tint, bar, and leading glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalloutTone {
+    /// Neutral informational tint.
     Info,
+    /// Amber caution tint.
     Warning,
+    /// Red error tint.
     Danger,
+    /// Green confirmation tint.
     Success,
 }
 

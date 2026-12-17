@@ -130,6 +130,7 @@ impl El {
         self
     }
 
+    /// Hairline on the bottom edge only.
     #[must_use]
     pub fn border_bottom(mut self, width: f32, color: Color) -> Self {
         let mut edges = self.node.border_sides.unwrap_or_default();
@@ -139,6 +140,7 @@ impl El {
         self
     }
 
+    /// Hairline on the left edge only.
     #[must_use]
     pub fn border_left(mut self, width: f32, color: Color) -> Self {
         let mut edges = self.node.border_sides.unwrap_or_default();
@@ -148,6 +150,7 @@ impl El {
         self
     }
 
+    /// Hairline on the right edge only.
     #[must_use]
     pub fn border_right(mut self, width: f32, color: Color) -> Self {
         let mut edges = self.node.border_sides.unwrap_or_default();

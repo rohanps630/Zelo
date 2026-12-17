@@ -60,6 +60,7 @@ pub enum PaintCommand<'a> {
         weight: FontWeight,
         family: zelo_core::FontFamily,
         font_style: FontStyle,
+        /// Enables OpenType tabular figures for this run.
         tabular_nums: bool,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.

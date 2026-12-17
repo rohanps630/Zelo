@@ -16,6 +16,7 @@ mod menu_action;
 mod pacing;
 mod present;
 mod settings;
+mod window_attrs;
 
 use pacing::animation_pacing;
 
@@ -105,14 +106,6 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         let mut attrs = Window::default_attributes()
             .with_title(self.options.title.clone())
             .with_visible(false);
-        // J9: enforce the requested minimum (480×360 by default) in the
-        // window manager itself, so too-small resizes are rejected.
-        if let Some(min) = self.options.min_size {
-            attrs = attrs.with_min_inner_size(LogicalSize::new(
-                f64::from(min.width),
-                f64::from(min.height),
-            ));
-        }
         // J4: centre on the primary monitor, clamped to its visible
         // frame (documented choice — no remembered frame; see geometry).
         let (size, position) =
@@ -127,6 +120,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
             f64::from(size.width),
             f64::from(size.height),
         ));
+        attrs = window_attrs::apply(attrs, &self.options);
 
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),

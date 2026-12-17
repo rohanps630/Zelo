@@ -21,6 +21,7 @@ fn main() -> ExitCode {
         menu_bar: None,
         title: "Zelo Catalog".to_owned(),
         size: Size::new(1100.0, 740.0),
+        ..WindowOptions::default()
     };
     match run(options, Catalog::new()) {
         Ok(()) => ExitCode::SUCCESS,

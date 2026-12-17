@@ -318,6 +318,8 @@ fn states_strip(theme: &Theme, states: Vec<(String, El)>) -> El {
         .gap(theme.space_md)
         .align(AlignItems::Start)
         .wrap(zelo_core::FlexWrap::Wrap)
+        // Clearance for outer focus rings without changing row wrapping.
+        .px(4.0, 0.0)
         .overflow(Overflow::Hidden)
         .children(items)
 }

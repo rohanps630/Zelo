@@ -196,10 +196,14 @@ pub struct TextStyle {
 /// default and resolves to the theme's standard `control_h`/`font_sm`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ControlSize {
+    /// 24px compact control.
     Xs,
+    /// 28px small control (toolbars and dense rows).
     Sm,
+    /// Standard 32px control.
     #[default]
     Md,
+    /// 38px large control.
     Lg,
 }
 

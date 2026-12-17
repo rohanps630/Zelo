@@ -76,6 +76,26 @@ pub enum PlatformError {
     Unsupported(&'static str),
 }
 
+/// Titlebar treatment requested at window creation.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum WindowChrome {
+    /// Standard OS titlebar (the default, unchanged for existing apps).
+    #[default]
+    Standard,
+    /// Native macOS unified titlebar/toolbar with a transparent titlebar
+    /// and a full-size content view. Only applied on macOS.
+    UnifiedTitlebar { height: f32 },
+}
+
+/// Titlebar colour scheme. `System` follows the OS appearance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WindowTheme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
 /// Initial native window configuration.
 #[derive(Debug, Clone)]
 pub struct WindowOptions {
@@ -97,6 +117,10 @@ pub struct WindowOptions {
     /// `menu_bar::init_platform` — and keyboard accelerators still apply
     /// through the text-edit path.
     pub menu_bar: Option<MenuBarSpec>,
+    /// Titlebar treatment; defaults to [`WindowChrome::Standard`].
+    pub chrome: WindowChrome,
+    /// Titlebar appearance; defaults to [`WindowTheme::System`].
+    pub theme: WindowTheme,
 }
 
 impl WindowOptions {
@@ -127,6 +151,20 @@ impl WindowOptions {
         self.min_size = Some(Size::new(width, height));
         self
     }
+
+    /// Requests a titlebar treatment (applied on macOS only).
+    #[must_use]
+    pub fn chrome(mut self, chrome: WindowChrome) -> Self {
+        self.chrome = chrome;
+        self
+    }
+
+    /// Requests a titlebar colour scheme; `System` follows the OS.
+    #[must_use]
+    pub fn theme(mut self, theme: WindowTheme) -> Self {
+        self.theme = theme;
+        self
+    }
 }
 
 impl Default for WindowOptions {
@@ -137,6 +175,8 @@ impl Default for WindowOptions {
             app_name: None,
             min_size: Some(Size::new(480.0, 360.0)),
             menu_bar: None,
+            chrome: WindowChrome::Standard,
+            theme: WindowTheme::System,
         }
     }
 }
@@ -166,6 +206,10 @@ pub enum CursorIcon {
     Text,
     ResizeHorizontal,
     ResizeVertical,
+    NotAllowed,
+    Grab,
+    Grabbing,
+    Move,
 }
 
 /// Platform-agnostic input and lifecycle events delivered to `zelo-core`.

@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         menu_bar: None,
         title: "Zelo \u{2014} Hello".to_owned(),
         size: Size::new(760.0, 420.0),
+        ..WindowOptions::default()
     };
     match run(options, HelloApp::default()) {
         Ok(()) => ExitCode::SUCCESS,

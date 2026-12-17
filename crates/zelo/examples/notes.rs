@@ -212,6 +212,7 @@ pub fn main() -> std::process::ExitCode {
         menu_bar: None,
         title: "Notes".to_owned(),
         size: Size::new(560.0, 420.0),
+        ..WindowOptions::default()
     };
     match run(options, NotesApp::new()) {
         Ok(()) => std::process::ExitCode::SUCCESS,

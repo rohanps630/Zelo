@@ -15,8 +15,11 @@ pub const TRANSITION_SECS: f32 = 0.09;
 /// Which paint channel a sampled colour drives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Channel {
+    /// The surface fill.
     Bg,
+    /// The foreground text/glyph ink.
     Fg,
+    /// The border stroke.
     Border,
 }
 
@@ -29,6 +32,8 @@ struct Active {
 
 type Key = (NodeId, Channel);
 
+/// Paint-only colour transition state owned by the runtime. An empty
+/// cache means the app has returned to zero idle animation work.
 #[derive(Debug, Default)]
 pub struct TransitionCache {
     active: FxHashMap<Key, Active>,
