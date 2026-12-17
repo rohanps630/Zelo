@@ -188,7 +188,7 @@ fn toggles_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             theme,
             "Space or Enter flips either control; the switch thumb springs to rest and the frame \
              loop goes fully idle once it settles. Both controls are declarative \
-             (`toggle_auto`/`switch_auto`), so hovering this page rebuilds nothing.",
+             (toggle_auto / switch_auto), so hovering this page rebuilds nothing.",
         ));
     let playground = col()
         .gap(theme.space_sm)

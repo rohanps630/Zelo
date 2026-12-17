@@ -5,7 +5,7 @@
 //! the pointer never rebuilds the view.
 
 use zelo_core::{
-    AlignItems, Color, Edges, FontFamily, IconKind, JustifyContent, SemanticRole, TextAlign,
+    AlignItems, Color, FontFamily, FontWeight, IconKind, JustifyContent, SemanticRole, TextAlign,
 };
 
 use crate::{ButtonVariant, ControlSize, El, Theme, text};
@@ -89,7 +89,15 @@ pub fn icon_button(
         .radius(theme.radius_sm)
         .align(AlignItems::Center)
         .justify(JustifyContent::Center)
-        .child(El::new().w(glyph).h(glyph).icon(icon).flex_shrink(0.0));
+        // `fg` does not inherit: paint the icon's ink on the glyph node itself.
+        .child(
+            El::new()
+                .w(glyph)
+                .h(glyph)
+                .fg(ink)
+                .icon(icon)
+                .flex_shrink(0.0),
+        );
     if enabled {
         el = el
             .hover_bg(hover)
@@ -146,6 +154,12 @@ pub fn segmented_control(
                 .flex_shrink(1.0)
                 .min_w(0.0)
                 .font_size(theme.control_font_size(size))
+                .font_weight(if active {
+                    FontWeight::Medium
+                } else {
+                    FontWeight::Regular
+                })
+                .text_align(TextAlign::Center)
                 .fg(if active {
                     theme.text
                 } else {
@@ -156,7 +170,18 @@ pub fn segmented_control(
                 .text_wrap(false)
                 .text_display(option);
             if active {
-                segment = segment.bg(theme.surface_elevated).shadow(theme.shadow_sm);
+                // Lift the active pill out of the recessed track in both themes.
+                segment = segment
+                    .bg(theme.surface_elevated)
+                    .border(
+                        theme.border_hairline,
+                        if theme.dark {
+                            theme.border_strong
+                        } else {
+                            theme.border
+                        },
+                    )
+                    .shadow(theme.shadow_sm);
             }
             segment
         })
@@ -169,7 +194,12 @@ pub fn segmented_control(
         .min_w(0.0)
         .p(2.0)
         .gap(2.0)
-        .bg(theme.input_bg)
+        // Light mode: a recessed grey track so the white active pill reads.
+        .bg(if theme.dark {
+            theme.input_bg
+        } else {
+            theme.surface_hover
+        })
         .border(theme.border_hairline, theme.border)
         .radius(theme.radius_sm)
         .align(AlignItems::Center)
@@ -274,16 +304,21 @@ pub fn spinner(theme: &Theme, phase_turns: f32, size: f32) -> El {
     } else {
         0.0
     };
-    let dot = (size / 8.0).max(2.0);
+    let dot = (size * 0.2).max(2.5);
+    let orbit = (size - dot) * 0.5;
+    let center = orbit;
     let children: Vec<El> = (0..DOTS)
         .map(|index| {
             let offset = index as f32 / DOTS as f32;
             let distance = (phase - offset).rem_euclid(1.0).min(offset - phase + 1.0);
             let alpha =
                 (u8::MAX as f32 * (0.25 + 0.75 * (1.0 - distance * 4.0).max(0.0))).round() as u8;
+            let angle = std::f32::consts::TAU * offset - std::f32::consts::FRAC_PI_2;
             El::new()
                 .w(dot)
                 .h(dot)
+                // Out-of-flow placement on the circle, not a flat flex row.
+                .at(center + orbit * angle.sin(), center + orbit * angle.cos())
                 .radius(theme.radius_full)
                 .bg(Color::rgba(
                     theme.accent.r,
@@ -293,11 +328,102 @@ pub fn spinner(theme: &Theme, phase_turns: f32, size: f32) -> El {
                 ))
         })
         .collect();
-    crate::row()
+    El::new()
+        .w(size)
         .h(size)
-        .gap(2.0)
-        .align(AlignItems::Center)
-        .justify(JustifyContent::Center)
-        .padding(Edges::ZERO)
+        .flex_shrink(0.0)
         .children(children)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zelo_core::{Arena, NodeId, PhaseError, Rect, Size, compute_layout};
+
+    fn mounted(el: El) -> Result<(Arena, NodeId), PhaseError> {
+        let mut arena = Arena::new();
+        let root = el.mount(&mut arena)?;
+        Ok((arena, root))
+    }
+
+    #[test]
+    fn icon_button_paints_ink_on_the_glyph_child() -> Result<(), PhaseError> {
+        for theme in [Theme::dark(), Theme::light()] {
+            for (variant, enabled, expected) in [
+                (ButtonVariant::Secondary, true, theme.text),
+                (ButtonVariant::Primary, true, theme.accent_text),
+                (ButtonVariant::Secondary, false, theme.text_muted),
+            ] {
+                let (arena, _) = mounted(icon_button(
+                    &theme,
+                    IconKind::Settings,
+                    "Settings",
+                    variant,
+                    ControlSize::Md,
+                    enabled,
+                ))?;
+                let glyph = arena
+                    .iter()
+                    .find(|(_, node)| node.icon == Some(IconKind::Settings))
+                    .map(|(_, node)| node.clone())
+                    .unwrap_or_default();
+                assert_eq!(glyph.icon, Some(IconKind::Settings), "icon child present");
+                assert_eq!(
+                    glyph.fg_color,
+                    Some(expected),
+                    "glyph ink for {variant:?} enabled={enabled}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn spinner_dots_span_both_axes_inside_the_square() -> Result<(), PhaseError> {
+        let theme = Theme::dark();
+        let size = 24.0;
+        let (mut arena, root) = mounted(spinner(&theme, 0.25, size))?;
+        compute_layout(&mut arena, root, Size::new(size, size))?;
+        let children = arena.get(root).map_or(Vec::new(), |node| {
+            node.children
+                .iter()
+                .map(|id| arena.get(*id).map_or(Rect::ZERO, |child| child.bounds))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(children.len(), 8, "eight dots");
+        let centers = |axis: fn(&Rect) -> f32| -> Vec<f32> {
+            children
+                .iter()
+                .map(|bounds| (axis(bounds) + 1.0).round())
+                .collect()
+        };
+        let xs = centers(|b| b.x + b.width * 0.5);
+        let ys = centers(|b| b.y + b.height * 0.5);
+        let spread = |values: &[f32]| {
+            values
+                .iter()
+                .copied()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        };
+        let (x_lo, x_hi) = spread(&xs);
+        let (y_lo, y_hi) = spread(&ys);
+        assert!(
+            x_hi - x_lo > size * 0.4,
+            "dots must spread horizontally: {xs:?}"
+        );
+        assert!(
+            y_hi - y_lo > size * 0.4,
+            "dots must spread vertically: {ys:?}"
+        );
+        for bounds in &children {
+            assert!(
+                bounds.x >= -0.5
+                    && bounds.y >= -0.5
+                    && bounds.right() <= size + 0.5
+                    && bounds.bottom() <= size + 0.5,
+                "dot stays inside the size×size box: {bounds:?}"
+            );
+        }
+        Ok(())
+    }
 }

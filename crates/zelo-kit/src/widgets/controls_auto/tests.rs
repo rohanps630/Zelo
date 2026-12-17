@@ -1,5 +1,8 @@
 use super::*;
-use crate::{TextEdit, menu_auto, select_auto, select_menu_auto, tabs_auto};
+use crate::{
+    ButtonVariant, ControlSize, InteractionState, TextEdit, button_auto, button_sized,
+    button_styled, menu_auto, select_auto, select_menu_auto, tabs_auto,
+};
 use zelo_core::{Arena, Color, NodeId, PhaseError};
 
 fn mount(el: El) -> Result<(Arena, NodeId), PhaseError> {
@@ -241,5 +244,74 @@ fn select_tabs_menu_and_field_auto_variants_declare_styles() -> Result<(), Phase
         Some((5, 5)),
         "caret is set unconditionally; emission gates it on focus"
     );
+    Ok(())
+}
+
+#[test]
+fn button_labels_fit_their_line_box_so_centering_is_not_clamped() -> Result<(), PhaseError> {
+    let theme = Theme::dark();
+    let mut cases: Vec<El> = vec![button_auto(&theme, "Go", ButtonVariant::Primary, true)];
+    for size in [
+        ControlSize::Xs,
+        ControlSize::Sm,
+        ControlSize::Md,
+        ControlSize::Lg,
+    ] {
+        cases.push(button_sized(
+            &theme,
+            "Go",
+            ButtonVariant::Primary,
+            size,
+            true,
+        ));
+    }
+    for (index, el) in cases.into_iter().enumerate() {
+        let (arena, root) = mount(el)?;
+        let node = node_at(&arena, root);
+        let height = node.layout.height.unwrap_or_default();
+        let content = height - node.layout.padding.top - node.layout.padding.bottom;
+        let line_box = node.font_size * 1.4;
+        assert!(
+            content >= line_box,
+            "case {index}: content {content} must fit line box {line_box}"
+        );
+        assert!(node.center_vertical, "case {index}: glyphs are centred");
+    }
+    Ok(())
+}
+
+#[test]
+fn disabled_ghost_button_keeps_its_borderless_face() -> Result<(), PhaseError> {
+    let theme = Theme::dark();
+    for (label, el) in [
+        (
+            "auto",
+            button_auto(&theme, "Forward", ButtonVariant::Ghost, false),
+        ),
+        (
+            "baked",
+            button_styled(
+                &theme,
+                "Forward",
+                ButtonVariant::Ghost,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+    ] {
+        let (arena, root) = mount(el)?;
+        let node = node_at(&arena, root);
+        assert!(node.disabled, "{label}: disabled state survives");
+        assert_eq!(
+            node.bg_color,
+            Some(theme.surface_hover),
+            "{label}: disabled ghost keeps a faint borderless face"
+        );
+        assert_eq!(node.border_width, 0.0, "{label}: no disabled wireframe");
+        assert_eq!(
+            node.fg_color,
+            Some(theme.text_muted),
+            "{label}: only the ink dims"
+        );
+    }
     Ok(())
 }

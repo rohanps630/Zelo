@@ -101,9 +101,23 @@ pub(crate) fn color_picker_core(
         state.color().g,
         state.color().b
     );
-    let slider_for = |name: &str, value: f32| match mode {
-        super::PaintMode::Baked(interaction) => slider(theme, name, value, width, interaction),
-        super::PaintMode::Auto(enabled) => slider_auto(theme, name, value, width, enabled),
+    // Caption is display-only text (`text_display`, no node label) so the
+    // slider keeps its own accessibility name and label-based tests stay intact.
+    let slider_for = |name: &str, caption: &str, value: f32| {
+        let control = match mode {
+            super::PaintMode::Baked(interaction) => slider(theme, name, value, width, interaction),
+            super::PaintMode::Auto(enabled) => slider_auto(theme, name, value, width, enabled),
+        };
+        crate::col()
+            .gap(theme.space_xs)
+            .child(
+                El::new()
+                    .text_display(caption)
+                    .font_size(theme.font_xs)
+                    .fg(theme.text_muted)
+                    .text_wrap(false),
+            )
+            .child(control)
     };
     crate::col()
         .role(SemanticRole::Container)
@@ -117,9 +131,9 @@ pub(crate) fn color_picker_core(
                 .bg(state.color())
                 .border(theme.border_hairline, theme.border)
                 .radius(theme.radius_md),
-            slider_for("Hue", state.hue() / 360.0),
-            slider_for("Saturation", state.saturation()),
-            slider_for("Value", state.value()),
+            slider_for("Hue", "Hue", state.hue() / 360.0),
+            slider_for("Saturation", "Saturation", state.saturation()),
+            slider_for("Value", "Brightness", state.value()),
             crate::text(hex)
                 .font_size(theme.font_sm)
                 .fg(theme.text_secondary)

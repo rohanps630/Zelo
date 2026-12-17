@@ -110,9 +110,8 @@ impl Catalog {
                             labels::BACK,
                             ButtonVariant::Ghost,
                             ControlSize::Sm,
-                            true,
+                            self.can_back(),
                         )
-                        .disabled(!self.can_back())
                         .flex_shrink(0.0),
                     )
                     .child(
@@ -121,9 +120,8 @@ impl Catalog {
                             labels::FORWARD,
                             ButtonVariant::Ghost,
                             ControlSize::Sm,
-                            true,
+                            self.can_forward(),
                         )
-                        .disabled(!self.can_forward())
                         .flex_shrink(0.0),
                     )
                     .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
@@ -180,7 +178,8 @@ impl Catalog {
         let mut nav_row = row()
             .w((m.sidebar_w - theme.space_md * 2.0).max(1.0))
             .h(m.sidebar_view.height)
-            .gap(0.0)
+            // Keep the scrollbar thumb clear of the active nav pill's edge.
+            .gap(theme.space_xs)
             .overflow(Overflow::Hidden)
             .child(
                 col()

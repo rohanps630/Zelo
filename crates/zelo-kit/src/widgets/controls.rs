@@ -1,7 +1,7 @@
 //! Compact, theme-aware control widgets with hover, press, focus, and disabled
 //! states resolved from an [`InteractionState`] the app builds while it renders.
 
-use zelo_core::{BoxShadow, Color, FontWeight, LinearGradient, SemanticRole};
+use zelo_core::{BoxShadow, Color, Edges, FontWeight, LinearGradient, SemanticRole};
 
 use crate::{ControlSize, El, InteractionState, Theme};
 
@@ -24,6 +24,9 @@ pub(super) const KNOB_INSET: f32 = 3.0;
 pub(super) const THUMB_SIZE: f32 = 16.0;
 /// Thickness of a slider track and of a progress bar.
 pub(super) const TRACK_THICKNESS: f32 = 5.0;
+/// Vertical padding that keeps a button's content box taller than its text
+/// line box, so glyphs are centred instead of clamped to the content top.
+const BUTTON_PAD_Y: f32 = 6.0;
 
 /// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,21 +144,29 @@ pub(crate) fn button_core(
     // text on the canvas — its hover/press fill and focus ring carry the
     // affordance, with no wireframe border at rest.
     let enabled = mode.enabled();
+    // A disabled Ghost keeps a faint, borderless pill so it still reads as a
+    // button next to enabled ones; only its ink dims. Other variants keep the
+    // recessed disabled fill and hairline.
+    let (disabled_bg, disabled_border) = if matches!(variant, ButtonVariant::Ghost) {
+        (theme.surface_hover, None)
+    } else {
+        (theme.surface, Some((theme.border_hairline, theme.border)))
+    };
     let (bg, fg) = match mode.baked() {
-        Some(state) if !state.is_enabled() => (theme.surface, theme.text_muted),
+        Some(state) if !state.is_enabled() => (disabled_bg, theme.text_muted),
         Some(state) if state.is_pressed() => (active, live_fg),
         Some(state) if state.is_hovered() => (hover, live_fg),
         Some(_) => (rest, rest_fg),
         None if enabled => (rest, rest_fg),
-        None => (theme.surface, theme.text_muted),
+        None => (disabled_bg, theme.text_muted),
     };
     let border = match mode.baked() {
-        Some(state) if !state.is_enabled() => Some((theme.border_hairline, theme.border)),
+        Some(state) if !state.is_enabled() => disabled_border,
         Some(_) => match variant {
             ButtonVariant::Secondary => Some((theme.border_hairline, theme.border_strong)),
             _ => None,
         },
-        None if !enabled => Some((theme.border_hairline, theme.border)),
+        None if !enabled => disabled_border,
         None => match variant {
             ButtonVariant::Secondary => Some((theme.border_hairline, theme.border_strong)),
             _ => None,
@@ -163,7 +174,7 @@ pub(crate) fn button_core(
     };
 
     let mut el = crate::button(label)
-        .px(theme.space_lg, theme.space_sm)
+        .px(theme.space_lg, BUTTON_PAD_Y)
         .h(theme.control_h)
         .bg(bg)
         .fg(fg)
@@ -227,8 +238,16 @@ pub fn button_sized(
     size: ControlSize,
     enabled: bool,
 ) -> El {
+    // Keep the content box at least as tall as the text line box: otherwise
+    // vertical centering clamps to zero and the label sits ~2px low.
+    let vertical_pad = match size {
+        ControlSize::Xs => 4.0,
+        ControlSize::Sm => 5.0,
+        ControlSize::Md | ControlSize::Lg => BUTTON_PAD_Y,
+    };
     button_auto(theme, label, variant, enabled)
         .h(theme.control_height(size))
+        .padding(Edges::xy(theme.space_lg, vertical_pad))
         .font_size(theme.control_font_size(size))
 }
 

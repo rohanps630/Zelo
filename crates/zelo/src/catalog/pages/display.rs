@@ -107,7 +107,8 @@ fn text_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let alignments = col()
         .gap(theme.space_xs)
         .p(theme.space_sm)
-        .bg(theme.input_bg)
+        .bg(if theme.dark { theme.input_bg } else { theme.bg })
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_sm)
         .children([
             text("Start aligned")

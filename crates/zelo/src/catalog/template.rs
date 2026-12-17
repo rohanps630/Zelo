@@ -316,7 +316,8 @@ fn states_strip(theme: &Theme, states: Vec<(String, El)>) -> El {
         .collect();
     row()
         .gap(theme.space_md)
-        .align(AlignItems::Start)
+        // Bottom-align captions so specimens of differing heights share a baseline.
+        .align(AlignItems::End)
         .wrap(zelo_core::FlexWrap::Wrap)
         // Clear space so every specimen keeps its full outer focus ring.
         .p(4.0)
