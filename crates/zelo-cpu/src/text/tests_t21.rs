@@ -14,6 +14,7 @@ fn draw<'a>(text: &'a str, selection: Option<(usize, usize)>) -> TextDraw<'a> {
         weight: FontWeight::Regular,
         family: TextFamily::Sans,
         font_style: FontStyle::Normal,
+        tabular_nums: false,
         color: Color::WHITE,
         frame: Size::new(200.0, 40.0),
         wrap: false,

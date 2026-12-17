@@ -108,7 +108,7 @@ fn toast_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             playground,
             states: template::trigger_states(theme, labels::SHOW_TOAST, ButtonVariant::Primary),
             snippet:
-                "toast_auto(theme, message, enabled) // polite live region; never steals focus"
+                "toast_auto(theme, message, enabled)\n// polite live region; never steals focus"
                     .to_owned(),
             keyboard: &["Tab — reach the dismiss pill while the toast is up"],
         },
@@ -197,7 +197,7 @@ fn tooltip_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>) -> El {
             labels::TOOLTIP_TARGET.to_owned(),
             playground,
             format!(
-                "tooltip_in_viewport(theme, \"{}\", anchor_rect, width, viewport)",
+                "tooltip_in_viewport(theme, \"{}\",\n    anchor_rect, width, viewport)",
                 catalog.tooltip_hint_text
             ),
             &["Hover — show the hint (no keys; tooltips never take focus)"],
@@ -238,8 +238,9 @@ fn popover_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
             preview_label: labels::OPEN_POPOVER.to_owned(),
             playground: disabled_playground(catalog, theme),
             states: template::trigger_states(theme, labels::OPEN_POPOVER, ButtonVariant::Secondary),
-            snippet: "popover_in_viewport(theme, trigger_bounds, size, viewport, &state, content)"
-                .to_owned(),
+            snippet:
+                "popover_in_viewport(theme, trigger_bounds,\n    size, viewport, &state, content)"
+                    .to_owned(),
             keyboard: &["Escape — close the popover"],
         },
         &mut catalog.a11y,

@@ -184,7 +184,7 @@ impl ReferenceApp {
                 text(format!("Saved: {summary}"))
                     .key("saved-line")
                     .font_size(theme.font_sm)
-                    .fg(theme.accent),
+                    .fg(theme.accent_on_subtle()),
             );
         }
 

@@ -1,0 +1,72 @@
+//! `Default for Node` (pure move from `arena.rs` for the LOC ratchet).
+//!
+//! Kept beside the type so a new field cannot be added without giving it a
+//! documented resting value here.
+
+use super::*;
+
+impl Default for Node {
+    fn default() -> Self {
+        Self {
+            parent: None,
+            key: None,
+            children: SmallVec::new(),
+            dirty: DirtyFlags::ALL,
+            layout: LayoutStyle::default(),
+            bounds: Rect::ZERO,
+            prev_bounds: Rect::ZERO,
+            offset: Point::ZERO,
+            prev_offset: Point::ZERO,
+            opacity: 1.0,
+            visible: true,
+            pointer_events: true,
+            focusable: false,
+            focused: false,
+            paint_focus_ring: false,
+            disabled: false,
+            role: SemanticRole::Container,
+            checked: None,
+            numeric: None,
+            expanded: None,
+            level: None,
+            invalid: false,
+            required: false,
+            description: None,
+            live: None,
+            interaction_styles: None,
+            action: None,
+            extras: None,
+            label: None,
+            text: None,
+            font_size: 14.0,
+            font_weight: FontWeight::Regular,
+            font_family: FontFamily::Sans,
+            font_style: FontStyle::Normal,
+            text_align: TextAlign::Start,
+            center_vertical: false,
+            wrap: true,
+            line_height: None,
+            letter_spacing: None,
+            tabular_nums: false,
+            text_overflow: None,
+            text_size: Size::ZERO,
+            selection: None,
+            selection_color: None,
+            caret_color: None,
+            icon: None,
+            gradient: None,
+            path: None,
+            text_spans: SmallVec::new(),
+            image: None,
+            image_fit: ImageFit::Contain,
+            bg_color: None,
+            fg_color: None,
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            radius: 0.0,
+            shadow: None,
+            shadow_secondary: None,
+            border_sides: None,
+        }
+    }
+}

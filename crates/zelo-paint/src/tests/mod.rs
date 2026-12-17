@@ -90,6 +90,71 @@ fn elevation_extends_dirty_regions_past_its_surface() -> Result<(), zelo_core::P
 }
 
 #[test]
+fn inset_shadow_and_per_side_border_emit_backend_agnostic_commands()
+-> Result<(), zelo_core::PhaseError> {
+    use zelo_core::Edges;
+
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(200.0),
+            height: Some(120.0),
+            ..LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let card = arena.insert(Node {
+        layout: LayoutStyle {
+            width: Some(100.0),
+            height: Some(60.0),
+            ..LayoutStyle::default()
+        },
+        bg_color: Some(Color::WHITE),
+        border_color: Color::rgb(15, 23, 42),
+        shadow_secondary: Some(BoxShadow::inset(
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            Color::rgba(255, 255, 255, 60),
+        )),
+        border_sides: Some(Edges {
+            top: 1.0,
+            ..Edges::ZERO
+        }),
+        ..Node::default()
+    })?;
+    arena.append_child(root, card)?;
+    arena.transition_phase(FramePhase::LayoutFlush)?;
+    zelo_core::compute_layout(&mut arena, root, Size::new(200.0, 120.0))?;
+    arena.transition_phase(FramePhase::PaintReadOnly)?;
+
+    let mut paint = PaintArena::new();
+    let mut list = paint.begin_frame(1.0);
+    let _ = emit_arena_regions(&arena, root, &mut list);
+    assert!(
+        list.commands().iter().any(
+            |command| matches!(command, PaintCommand::BoxShadow { shadow, .. } if shadow.inset)
+        ),
+        "the inset layer is emitted for both backends"
+    );
+    let fills = list
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            PaintCommand::RoundedRect { rect, fill, .. } => Some((rect, fill)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(fills.len(), 2, "surface fill plus one top hairline");
+    assert_eq!(
+        fills[1].0.height, 1.0,
+        "the border side is a thin edge rect"
+    );
+    Ok(())
+}
+
+#[test]
 fn bump_arena_reuses_memory_across_frames() {
     let mut arena = PaintArena::new();
     {

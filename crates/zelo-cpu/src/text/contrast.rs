@@ -1,16 +1,15 @@
-//! Text-coverage contrast curve (fix-batch P1/A3).
+//! Polarity-aware text-coverage contrast curve (fix-batch P1/A3).
 //!
-//! Glyph coverage from zeno is blended linearly in sRGB, which
-//! makes small dark-on-light text read lighter than the same font
-//! in Chrome/CoreText (measured: ~20% less ink at 13 px). A
-//! power-law boost `c' = c^(1/2)` applied once to the stored mask
-//! alpha at rasterize time (so the CPU blit and the GPU texture
-//! upload share it) moves partial-coverage edge pixels toward
-//! solid without touching 0 or 255, restoring ink mass toward the
-//! Chrome twin. The curve is integer-only (a const-built lookup
-//! table via integer fifth roots), so it is bit-identical on every
-//! OS/compiler and costs one table read per rasterized glyph —
-//! nothing per frame.
+//! Glyph coverage from zeno is blended linearly in sRGB, which makes small
+//! dark-on-light text read lighter than the same font in Chrome/CoreText
+//! (measured: ~20% less ink at 13 px). A power-law boost `c' = c^(1/2)`
+//! moves partial-coverage edge pixels toward solid without touching 0 or
+//! 255, restoring ink mass toward the Chrome twin. Crucially the boost is
+//! applied at *blend/upload* time and only for dark ink; light ink on a dark
+//! surface keeps raw linear coverage so dark-mode text stays razor-crisp
+//! instead of bloating. The curve is integer-only (a const-built lookup
+//! table via integer roots), so it is bit-identical on every OS/compiler
+//! and costs one table read per blended pixel — nothing per glyph at rest.
 
 /// Gamma numerator: boosted = round(255 * (c/255)^(1/2)).
 const GAMMA_NUM: u32 = 1;
@@ -78,10 +77,22 @@ const fn build_lut() -> [u8; 256] {
 /// The boosted-alpha lookup table (const-built, zero steady-state cost).
 pub(crate) static TEXT_ALPHA_LUT: [u8; 256] = build_lut();
 
-/// Applies the contrast curve to a rasterized mask in place.
-pub(crate) fn apply(mask: &mut [u8]) {
-    for alpha in mask.iter_mut() {
-        *alpha = TEXT_ALPHA_LUT[usize::from(*alpha)];
+/// Coverage of one mask byte for `ink`. Dark ink (luminance < 0.35) gets
+/// the gamma lift; light ink keeps raw linear coverage.
+#[must_use]
+pub(crate) fn coverage_alpha(raw: u8, ink: zelo_core::Color) -> u8 {
+    if ink.relative_luminance() < 0.35 {
+        TEXT_ALPHA_LUT[usize::from(raw)]
+    } else {
+        raw
+    }
+}
+
+/// Boosts the alpha channel of an RGBA mask buffer for dark ink. The GPU
+/// backend applies this at mask-upload time, mirroring the CPU blend path.
+pub fn boost_for_dark_ink(pixels: &mut [u8]) {
+    for chunk in pixels.as_chunks_mut::<4>().0 {
+        chunk[3] = TEXT_ALPHA_LUT[usize::from(chunk[3])];
     }
 }
 
@@ -106,5 +117,19 @@ mod tests {
                 "boost never lowers coverage at {raw}"
             );
         }
+    }
+
+    #[test]
+    fn dark_ink_is_boosted_but_light_ink_keeps_raw_coverage() {
+        let dark = zelo_core::Color::rgb(74, 81, 96);
+        let light = zelo_core::Color::rgb(241, 243, 247);
+        assert!(dark.relative_luminance() < 0.35);
+        assert!(light.relative_luminance() >= 0.35);
+        assert_eq!(coverage_alpha(128, dark), 181, "dark ink lifts coverage");
+        assert_eq!(coverage_alpha(128, light), 128, "light ink stays crisp");
+        let mut rgba = [0_u8, 0, 0, 128, 0, 0, 0, 255];
+        boost_for_dark_ink(&mut rgba);
+        assert_eq!(rgba[3], 181);
+        assert_eq!(rgba[7], 255, "solid coverage is unchanged");
     }
 }

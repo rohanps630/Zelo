@@ -164,7 +164,12 @@ pub fn field_with(
         control = control.required(true);
     }
     if let Some(error) = error {
-        control = control.invalid(true).description(error.to_owned());
+        // The control is already built (TextEdit/Select); override its
+        // resting hairline with the danger token so invalid reads at a glance.
+        control = control
+            .invalid(true)
+            .description(error.to_owned())
+            .border(theme.border_hairline, theme.danger);
     } else if let Some(helper) = helper {
         // Helper text is the control's description too (T28e), exactly
         // like error text — screen readers announce it with the field.

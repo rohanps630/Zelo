@@ -9,7 +9,7 @@ use zelo_core::Color;
 
 use super::menus::{MenuItem, menu, menu_auto, menu_size};
 use super::select::{select, select_auto, select_menu, select_menu_auto};
-use crate::{El, InteractionState, Theme};
+use crate::{ControlSize, El, InteractionState, Theme};
 
 /// Gap between a popover and the anchor it floats under.
 const POPOVER_GAP: f32 = 4.0;
@@ -73,20 +73,14 @@ pub fn drawer(theme: &Theme, state: &DrawerState, body: El) -> El {
     if !state.is_open() {
         return El::new().w(0.0).h(0.0).pointer_events(false);
     }
-    let close =
-        super::controls::button_auto(theme, "", super::controls::ButtonVariant::Secondary, true)
-            .px(0.0, 0.0)
-            .w(theme.control_h)
-            .h(theme.control_h)
-            .label("Close drawer")
-            .child(
-                El::new()
-                    .w(16.0)
-                    .h(16.0)
-                    .flex_shrink(0.0)
-                    .fg(theme.text)
-                    .icon(IconKind::Close),
-            );
+    let close = super::chrome::icon_button(
+        theme,
+        IconKind::Close,
+        "Close drawer",
+        super::controls::ButtonVariant::Secondary,
+        ControlSize::Md,
+        true,
+    );
     crate::row().overlay().gap(0.0).children([
         crate::col()
             .role(SemanticRole::Dialog)

@@ -27,6 +27,20 @@ pub(super) fn focus_ring_of(node: &Node) -> Option<(f32, f32, Color)> {
     Some((gap + width, width, color))
 }
 
+/// Radius of the outer focus ring. A pill (`radius >= min(w, h) * 0.5`)
+/// grows by the reach on both axes so the ring stays a true capsule instead
+/// of acquiring square corners where a plain `radius + reach` would exceed
+/// the now-larger half-height.
+#[must_use]
+pub(super) fn focus_ring_radius(radius: f32, bounds: Rect, reach: f32) -> f32 {
+    let short_side = bounds.width.min(bounds.height);
+    if radius >= short_side * 0.5 {
+        (short_side + reach * 2.0) * 0.5
+    } else {
+        radius + reach
+    }
+}
+
 /// How far a shadow paints past each surface edge, in logical pixels.
 /// The shadow box sits at `rect + offset` spread by `spread` and blurred by
 /// `blur`, so reach is asymmetric: it extends further on the offset side.
@@ -79,4 +93,26 @@ pub(super) fn dirty_bounds(
         region = region.intersect(clip);
     }
     dirty.push(region);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_focused_pill_ring_stays_a_capsule() {
+        let bounds = Rect::new(0.0, 0.0, 120.0, 32.0);
+        let reach = 3.0;
+        let radius = focus_ring_radius(999.0, bounds, reach);
+        assert_eq!(radius, 19.0, "ring radius is half the grown short side");
+        assert!(
+            radius <= (bounds.height + reach * 2.0) * 0.5,
+            "no square corners"
+        );
+        assert_eq!(
+            focus_ring_radius(6.0, bounds, reach),
+            9.0,
+            "ordinary rounded rects still grow by reach"
+        );
+    }
 }

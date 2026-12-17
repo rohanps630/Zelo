@@ -104,6 +104,7 @@ pub fn main() -> ExitCode {
         menu_bar: None,
         title: "Reference".to_owned(),
         size: Size::new(1100.0, 760.0),
+        ..WindowOptions::default()
     };
     match zelo::run(options, ReferenceApp::new()) {
         Ok(()) => ExitCode::SUCCESS,

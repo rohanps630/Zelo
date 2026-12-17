@@ -194,14 +194,27 @@ fn shade(p: vec2<f32>) -> vec4<f32> {
         return vec4<f32>(u.fill.rgb, cov * u.fill.a);
     }
 
-    // Textured quad (CPU-rasterized text/path/icon/image masks).
-    let outer = coverage(distance) * u.opacity * clipped;
-    if outer <= 0.0 {
-        return vec4<f32>(0.0);
+    if u.kind < 3.5 {
+        // Textured quad (CPU-rasterized text/path/icon/image masks).
+        let outer = coverage(distance) * u.opacity * clipped;
+        if outer <= 0.0 {
+            return vec4<f32>(0.0);
+        }
+        let local = (p - u.rect.xy) / max(u.rect.zw, vec2<f32>(0.0001, 0.0001));
+        let uv = u.uv.xy + local * u.uv.zw;
+        let texel = textureSample(tex, samp, uv);
+        return vec4<f32>(texel.rgb * u.fill.rgb * outer, outer * texel.a * u.fill.a);
     }
-    let local = (p - u.rect.xy) / max(u.rect.zw, vec2<f32>(0.0001, 0.0001));
-    let uv = u.uv.xy + local * u.uv.zw;
-    let texel = textureSample(tex, samp, uv);
-    return vec4<f32>(texel.rgb * u.fill.rgb * outer, outer * texel.a * u.fill.a);
+
+    // Inset shadow: invert the SDF inside the rounded box so the rim is
+    // strongest at the edge and falls off toward the interior. The same
+    // smoothstep profile as the outer shadow keeps both backends in parity.
+    let depth = max(-distance, 0.0);
+    let blur = max(u.angle, 0.5);
+    let t = clamp(depth / blur, 0.0, 1.0);
+    let soft = 1.0 - t;
+    let falloff = soft * soft * (3.0 - 2.0 * soft);
+    let inside = select(0.0, 1.0, distance <= 0.0);
+    return vec4<f32>(u.fill.rgb, falloff * inside * u.opacity * clipped * u.fill.a);
 }
 "#;

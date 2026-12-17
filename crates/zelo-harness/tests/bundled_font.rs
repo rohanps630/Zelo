@@ -23,7 +23,10 @@ fn checksum(bytes: &[u8]) -> u64 {
 // Regenerated again for fix-batch P1 (A1 outline-phase X + snapped Y,
 // A3 coverage curve): same bundled Inter registration (verified by
 // ink/bbox probe), new rasterization pixels.
-const BUNDLED_TEXT_HASH: u64 = 5_992_954_709_964_674_352;
+// Regenerated for the visual overhaul: polarity-aware coverage (dark ink
+// lifted, light ink raw), Inter cv01/ss03 features, and proportional
+// heading tracking all change the rasterized pixels by design.
+const BUNDLED_TEXT_HASH: u64 = 16_651_049_092_123_875_923;
 
 #[test]
 fn headless_text_renders_with_the_bundled_font() {

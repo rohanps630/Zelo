@@ -16,6 +16,8 @@ mod wakeup;
 mod diagnostics_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_transitions;
 
 pub use cx::Cx;
 pub use errors::ErrorCode;

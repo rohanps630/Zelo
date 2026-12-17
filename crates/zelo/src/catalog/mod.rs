@@ -93,7 +93,7 @@ pub(super) const MENU_ITEMS: [MenuItem<'static>; 5] = [
     MenuItem::new("Duplicate").shortcut("⌘D"),
     MenuItem::new("Rename").shortcut("⌘R"),
     MenuItem::divider(),
-    MenuItem::new("Delete").shortcut("⌫").destructive(),
+    MenuItem::new("Delete").shortcut("Del").destructive(),
     MenuItem::new("Archive").disabled(),
 ];
 

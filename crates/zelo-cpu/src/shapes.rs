@@ -1,7 +1,8 @@
 //! Rounded-rect and icon rasterization over a pooled [`SurfaceBuffer`].
 
 use zelo_core::{Color, IconKind, Rect};
-use zeno::{Cap, Command, Format, Join, Mask, Origin, Stroke, Style, Vector};
+#[cfg(test)]
+use zeno::Command;
 
 use crate::{DrawContext, SurfaceBuffer, clip_row_safe, clip_safe_x0, clip_safe_x1};
 
@@ -166,203 +167,10 @@ pub(crate) fn corner_distance(qx: f32, qy: f32, r: f32) -> f32 {
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-/// Unit-circle 16-gon vertices (T37d), exact on every platform (no libm
-/// `sin`/`cos`): sagitta r(1-cos(pi/16)) is ~1.9% of r, well under a pixel
-/// at icon sizes. a=cos(pi/8), b=sin(pi/8), c=cos(pi/4).
-const CIRCLE16: [(f32, f32); 16] = {
-    let (a, b, c) = (
-        0.923_879_5_f32,
-        0.382_683_4_f32,
-        std::f32::consts::FRAC_1_SQRT_2,
-    );
-    [
-        (1.0, 0.0),
-        (a, b),
-        (c, c),
-        (b, a),
-        (0.0, 1.0),
-        (-b, a),
-        (-c, c),
-        (-a, b),
-        (-1.0, 0.0),
-        (-a, -b),
-        (-c, -c),
-        (-b, -a),
-        (0.0, -1.0),
-        (b, -a),
-        (c, -c),
-        (a, -b),
-    ]
-};
-
-/// Cached rasterized icon mask (T37d): alpha bytes + placement.
-#[derive(Debug)]
-pub(crate) struct IconPaint {
-    alpha: Vec<u8>,
-    left: i32,
-    top: i32,
-    width: u32,
-    height: u32,
-}
-
-/// Bounded icon-mask cache keyed by (kind, pixel size); a second repaint
-/// of the same icon at the same size builds no mask (T37d).
-#[derive(Debug, Default)]
-pub(crate) struct IconCache {
-    map: std::collections::HashMap<(IconKind, u32, u32), IconPaint>,
-    /// Masks built so far (test observability).
-    pub(crate) builds: usize,
-}
-
-const MAX_ICON_MASKS: usize = 64;
-
-static EMPTY_ICON_PAINT: IconPaint = IconPaint {
-    alpha: Vec::new(),
-    left: 0,
-    top: 0,
-    width: 0,
-    height: 0,
-};
-
-impl IconCache {
-    pub(crate) fn get(&mut self, kind: IconKind, w: f32, h: f32, stroke_w: f32) -> &IconPaint {
-        // Quantise to whole pixels + decide which bits matter: stroke_w is
-        // a pure function of (w,h) in draw_icon, so (kind,w,h) suffices.
-        let key = (kind, w.round().max(1.0) as u32, h.round().max(1.0) as u32);
-        if !self.map.contains_key(&key) {
-            if self.map.len() >= MAX_ICON_MASKS {
-                self.map.clear();
-            }
-            self.builds += 1;
-            let paint = build_icon_paint(kind, w, h, stroke_w);
-            self.map.insert(key, paint);
-        }
-        match self.map.get(&key) {
-            Some(paint) => paint,
-            // Unreachable by construction (inserted above); an empty
-            // paint keeps this total without unwrap/panic lints tripping.
-            None => &EMPTY_ICON_PAINT,
-        }
-    }
-}
-
-/// 16-gon approximating a circle, used by the ring-shaped icons.
-fn ring(w: f32, h: f32, cx: f32, cy: f32, r: f32) -> Vec<Command> {
-    let mut commands = Vec::with_capacity(17);
-    for (step, (cos, sin)) in CIRCLE16.into_iter().enumerate() {
-        let point = Vector::new(w * (cx + r * cos), h * (cy + r * sin));
-        commands.push(if step == 0 {
-            Command::MoveTo(point)
-        } else {
-            Command::LineTo(point)
-        });
-    }
-    commands.push(Command::Close);
-    commands
-}
-
-/// Builds (and rasterizes) one icon mask; called only on cache misses.
-fn build_icon_paint(kind: IconKind, w: f32, h: f32, stroke_w: f32) -> IconPaint {
-    let commands = match kind {
-        IconKind::Check => vec![
-            Command::MoveTo(Vector::new(w * 0.24, h * 0.53)),
-            Command::LineTo(Vector::new(w * 0.43, h * 0.72)),
-            Command::LineTo(Vector::new(w * 0.77, h * 0.30)),
-        ],
-        IconKind::ChevronDown => vec![
-            Command::MoveTo(Vector::new(w * 0.22, h * 0.36)),
-            Command::LineTo(Vector::new(w * 0.50, h * 0.64)),
-            Command::LineTo(Vector::new(w * 0.78, h * 0.36)),
-        ],
-        IconKind::Close => vec![
-            Command::MoveTo(Vector::new(w * 0.28, h * 0.28)),
-            Command::LineTo(Vector::new(w * 0.72, h * 0.72)),
-            Command::MoveTo(Vector::new(w * 0.72, h * 0.28)),
-            Command::LineTo(Vector::new(w * 0.28, h * 0.72)),
-        ],
-        IconKind::Search => {
-            let mut commands = ring(w, h, 0.42, 0.42, 0.20);
-            commands.push(Command::MoveTo(Vector::new(w * 0.57, h * 0.57)));
-            commands.push(Command::LineTo(Vector::new(w * 0.78, h * 0.78)));
-            commands
-        }
-        IconKind::Plus => vec![
-            Command::MoveTo(Vector::new(w * 0.50, h * 0.24)),
-            Command::LineTo(Vector::new(w * 0.50, h * 0.76)),
-            Command::MoveTo(Vector::new(w * 0.24, h * 0.50)),
-            Command::LineTo(Vector::new(w * 0.76, h * 0.50)),
-        ],
-        IconKind::Minus => vec![
-            Command::MoveTo(Vector::new(w * 0.24, h * 0.50)),
-            Command::LineTo(Vector::new(w * 0.76, h * 0.50)),
-        ],
-        IconKind::ChevronRight => vec![
-            Command::MoveTo(Vector::new(w * 0.36, h * 0.22)),
-            Command::LineTo(Vector::new(w * 0.64, h * 0.50)),
-            Command::LineTo(Vector::new(w * 0.36, h * 0.78)),
-        ],
-        IconKind::ChevronUp => vec![
-            Command::MoveTo(Vector::new(w * 0.22, h * 0.64)),
-            Command::LineTo(Vector::new(w * 0.50, h * 0.36)),
-            Command::LineTo(Vector::new(w * 0.78, h * 0.64)),
-        ],
-        IconKind::Info => {
-            let mut commands = ring(w, h, 0.50, 0.50, 0.28);
-            commands.push(Command::MoveTo(Vector::new(w * 0.50, h * 0.38)));
-            commands.push(Command::LineTo(Vector::new(w * 0.50, h * 0.42)));
-            commands.push(Command::MoveTo(Vector::new(w * 0.50, h * 0.54)));
-            commands.push(Command::LineTo(Vector::new(w * 0.50, h * 0.68)));
-            commands
-        }
-        IconKind::Warning => vec![
-            Command::MoveTo(Vector::new(w * 0.50, h * 0.24)),
-            Command::LineTo(Vector::new(w * 0.79, h * 0.75)),
-            Command::LineTo(Vector::new(w * 0.21, h * 0.75)),
-            Command::Close,
-            Command::MoveTo(Vector::new(w * 0.50, h * 0.46)),
-            Command::LineTo(Vector::new(w * 0.50, h * 0.60)),
-            Command::MoveTo(Vector::new(w * 0.50, h * 0.67)),
-            Command::LineTo(Vector::new(w * 0.50, h * 0.70)),
-        ],
-        IconKind::Copy => vec![
-            Command::MoveTo(Vector::new(w * 0.36, h * 0.24)),
-            Command::LineTo(Vector::new(w * 0.76, h * 0.24)),
-            Command::LineTo(Vector::new(w * 0.76, h * 0.64)),
-            Command::LineTo(Vector::new(w * 0.36, h * 0.64)),
-            Command::Close,
-            Command::MoveTo(Vector::new(w * 0.24, h * 0.36)),
-            Command::LineTo(Vector::new(w * 0.24, h * 0.76)),
-            Command::LineTo(Vector::new(w * 0.64, h * 0.76)),
-        ],
-        IconKind::Trash => vec![
-            Command::MoveTo(Vector::new(w * 0.22, h * 0.30)),
-            Command::LineTo(Vector::new(w * 0.78, h * 0.30)),
-            Command::MoveTo(Vector::new(w * 0.42, h * 0.30)),
-            Command::LineTo(Vector::new(w * 0.42, h * 0.22)),
-            Command::LineTo(Vector::new(w * 0.58, h * 0.22)),
-            Command::LineTo(Vector::new(w * 0.58, h * 0.30)),
-            Command::MoveTo(Vector::new(w * 0.30, h * 0.30)),
-            Command::LineTo(Vector::new(w * 0.35, h * 0.78)),
-            Command::LineTo(Vector::new(w * 0.65, h * 0.78)),
-            Command::LineTo(Vector::new(w * 0.70, h * 0.30)),
-        ],
-    };
-
-    let mut stroke = Stroke::new(stroke_w);
-    stroke.cap(Cap::Round).join(Join::Round);
-    let (mask, placement) = Mask::new(&commands)
-        .style(Style::Stroke(stroke))
-        .format(Format::Alpha)
-        .origin(Origin::TopLeft)
-        .render();
-    IconPaint {
-        alpha: mask.to_vec(),
-        left: placement.left,
-        top: placement.top,
-        width: placement.width,
-        height: placement.height,
-    }
-}
+mod icons;
+pub(crate) use icons::IconCache;
+#[cfg(test)]
+pub(super) use icons::build_icon_paint;
 
 /// Rasterizes one built-in icon as a stroked path mask (cached, T37d).
 pub(crate) fn draw_icon(
@@ -388,7 +196,7 @@ pub(crate) fn draw_icon(
     {
         return;
     }
-    let stroke_w = (w.min(h) * 0.13).max(1.5 * ctx.scale);
+    let stroke_w = (w.min(h) * 0.095).max(1.25 * ctx.scale);
     let paint = cache.get(kind, w, h, stroke_w);
     let mask: &[u8] = &paint.alpha;
     let (placement_left, placement_top) = (paint.left, paint.top);
@@ -432,7 +240,7 @@ mod tests {
         // T37d: 16-gon vertices lie on the analytic circle (radial error
         // ~0) and edge midpoints deviate by at most the sagitta
         // r * (1 - cos(pi/16)) ~= 1.9% of r (stated tolerance).
-        let commands = ring(100.0, 100.0, 0.5, 0.5, 0.28);
+        let commands = icons::ring(100.0, 100.0, 0.5, 0.5, 0.28);
         assert_eq!(commands.len(), 17, "16 vertices + Close");
         let mut points: Vec<(f32, f32)> = Vec::new();
         for command in &commands {

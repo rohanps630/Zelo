@@ -31,6 +31,7 @@ struct Snapshot {
     font_weight: FontWeight,
     font_family: FontFamily,
     font_style: FontStyle,
+    tabular_nums: bool,
     line_height: Option<f32>,
     letter_spacing: Option<f32>,
     text_overflow: Option<TextOverflow>,
@@ -69,6 +70,7 @@ pub(super) fn run_deep_layout(
             font_weight: node.font_weight,
             font_family: node.font_family,
             font_style: node.font_style,
+            tabular_nums: node.tabular_nums,
             line_height: node.line_height,
             letter_spacing: node.letter_spacing,
             text_overflow: node.text_overflow,
@@ -204,6 +206,7 @@ fn compute_snapshot(
                 weight: node.font_weight,
                 family: node.font_family,
                 font_style: node.font_style,
+                tabular_nums: node.tabular_nums,
                 spans: &node.spans,
                 style: TextStyle {
                     line_height: node.line_height,

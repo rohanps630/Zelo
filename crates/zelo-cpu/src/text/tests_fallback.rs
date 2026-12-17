@@ -57,6 +57,7 @@ pub(super) fn run_stats(engine: &mut TextEngine, text: &str) -> (usize, usize, V
         FontWeight::Regular,
         TextFamily::Sans,
         FontStyle::Normal,
+        false,
         1.0,
         None,
         &[],

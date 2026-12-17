@@ -8,8 +8,8 @@
 
 use zelo_core::{AlignItems, Color, Edges, FontWeight, Overflow, SemanticRole, Size};
 use zelo_kit::{
-    ButtonVariant, El, SplitOrientation, Theme, badge, button_auto, col, dialog,
-    dropdown_panel_width, menu_auto, menu_size, popover_in_viewport, row,
+    ButtonVariant, ControlSize, El, SplitOrientation, Theme, badge, button_auto, button_sized, col,
+    dialog, dropdown_panel_width, menu_auto, menu_size, popover_in_viewport, row,
     scrollbar_interactive_auto, select_menu_auto, split_pane_auto, text, toast_auto,
     tooltip_in_viewport,
 };
@@ -105,17 +105,30 @@ impl Catalog {
                     ))
                     .child(row().flex_grow(1.0).min_w(0.0))
                     .child(
-                        button_auto(theme, labels::BACK, ButtonVariant::Ghost, true)
-                            .disabled(!self.can_back())
-                            .flex_shrink(0.0),
+                        button_sized(
+                            theme,
+                            labels::BACK,
+                            ButtonVariant::Ghost,
+                            ControlSize::Sm,
+                            self.can_back(),
+                        )
+                        .flex_shrink(0.0),
                     )
                     .child(
-                        button_auto(theme, labels::FORWARD, ButtonVariant::Ghost, true)
-                            .disabled(!self.can_forward())
-                            .flex_shrink(0.0),
+                        button_sized(
+                            theme,
+                            labels::FORWARD,
+                            ButtonVariant::Ghost,
+                            ControlSize::Sm,
+                            self.can_forward(),
+                        )
+                        .flex_shrink(0.0),
                     )
                     .child(badge(theme, concat!("v", env!("CARGO_PKG_VERSION")), true))
-                    .child(button_auto(theme, mode, ButtonVariant::Primary, true).flex_shrink(0.0)),
+                    .child(
+                        button_sized(theme, mode, ButtonVariant::Primary, ControlSize::Sm, true)
+                            .flex_shrink(0.0),
+                    ),
             )
     }
 
@@ -165,7 +178,8 @@ impl Catalog {
         let mut nav_row = row()
             .w((m.sidebar_w - theme.space_md * 2.0).max(1.0))
             .h(m.sidebar_view.height)
-            .gap(0.0)
+            // Keep the scrollbar thumb clear of the active nav pill's edge.
+            .gap(theme.space_xs)
             .overflow(Overflow::Hidden)
             .child(
                 col()

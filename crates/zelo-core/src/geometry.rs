@@ -1,7 +1,6 @@
 //! Core 2D geometry, spacing edges, and sRGB color primitives with WCAG contrast math.
 
 use serde::{Deserialize, Serialize};
-use smallvec::SmallVec;
 
 /// 2D point in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -101,6 +100,9 @@ pub struct BoxShadow {
     pub blur: f32,
     pub spread: f32,
     pub color: Color,
+    /// Inset shadows shade the inside of the rounded box (a top highlight)
+    /// instead of projecting outside it.
+    pub inset: bool,
 }
 
 impl BoxShadow {
@@ -115,6 +117,16 @@ impl BoxShadow {
             blur,
             spread,
             color,
+            inset: false,
+        }
+    }
+
+    /// Inner shadow painted inside the node's rounded clip.
+    #[must_use]
+    pub const fn inset(offset_x: f32, offset_y: f32, blur: f32, spread: f32, color: Color) -> Self {
+        Self {
+            inset: true,
+            ..Self::new(offset_x, offset_y, blur, spread, color)
         }
     }
 
@@ -129,88 +141,8 @@ impl BoxShadow {
     }
 }
 
-/// One colour stop of a [`LinearGradient`]: `offset` is clamped to `0.0..=1.0`
-/// along the gradient axis.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct GradientStop {
-    pub offset: f32,
-    pub color: Color,
-}
-
-impl GradientStop {
-    #[must_use]
-    pub fn new(offset: f32, color: Color) -> Self {
-        Self {
-            // `clamp` passes NaN through; a NaN stop offset would poison
-            // sampling, so non-finite offsets rest at the gradient start.
-            offset: if offset.is_finite() {
-                offset.clamp(0.0, 1.0)
-            } else {
-                0.0
-            },
-            color,
-        }
-    }
-
-    #[must_use]
-    pub const fn at_start(color: Color) -> Self {
-        Self { offset: 0.0, color }
-    }
-
-    #[must_use]
-    pub const fn at_end(color: Color) -> Self {
-        Self { offset: 1.0, color }
-    }
-}
-
-/// A straight multi-stop colour ramp swept across a rect at `angle_degrees`.
-///
-/// `0°` runs left → right and `90°` runs top → bottom (clockwise, matching
-/// screen coordinates). Stops are sorted by offset and clamped at both ends,
-/// so a two-stop gradient needs no special casing in the rasterizer.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct LinearGradient {
-    pub angle_degrees: f32,
-    pub stops: SmallVec<[GradientStop; 4]>,
-}
-
-impl LinearGradient {
-    /// A two-stop ramp from `from` to `to` at `angle_degrees`.
-    #[must_use]
-    pub fn two_stop(angle_degrees: f32, from: Color, to: Color) -> Self {
-        Self {
-            angle_degrees,
-            stops: SmallVec::from_slice(&[GradientStop::at_start(from), GradientStop::at_end(to)]),
-        }
-    }
-
-    /// The same ramp with one more stop inserted (kept sorted by offset).
-    /// Beyond the 32-stop rasterizer budget the ramp is returned
-    /// unchanged — the extra stop is ignored rather than evicting the
-    /// highest-offset (end) stop (T37b).
-    #[must_use]
-    pub fn with_stop(mut self, stop: GradientStop) -> Self {
-        if self.stops.len() >= 32 {
-            return self;
-        }
-        let stop = GradientStop::new(stop.offset, stop.color);
-        let position = self
-            .stops
-            .iter()
-            .position(|existing| stop.offset < existing.offset)
-            .unwrap_or(self.stops.len());
-        self.stops.insert(position, stop);
-        self.stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-        self.stops.truncate(32);
-        self
-    }
-
-    /// True when the ramp would paint at least one pixel.
-    #[must_use]
-    pub fn is_visible(&self) -> bool {
-        self.stops.len() >= 2 && self.stops.iter().any(|stop| stop.color.a > 0)
-    }
-}
+mod gradient;
+pub use gradient::{GradientStop, LinearGradient};
 
 /// Mouse/trackpad button identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -235,11 +167,59 @@ pub enum IconKind {
     Warning,
     Copy,
     Trash,
+    /// Back navigation chevron.
+    ChevronLeft,
+    /// Leftward arrow for back/undo actions.
+    ArrowLeft,
+    /// Rightward arrow for forward/redo actions.
+    ArrowRight,
+    /// Upward arrow for move-to-top actions.
+    ArrowUp,
+    /// Downward arrow for move-to-bottom actions.
+    ArrowDown,
+    /// Gear for preferences.
+    Settings,
+    /// House for the home page.
+    Home,
+    /// Folder for directory picks.
+    Folder,
+    /// Document for file picks.
+    File,
+    /// Sun for a light appearance toggle.
+    Sun,
+    /// Crescent moon for a dark appearance toggle.
+    Moon,
+    /// Command-key glyph for shortcuts.
+    Command,
+    /// Funnel for filtering.
+    Filter,
+    /// Three horizontal dots for an overflow menu.
+    MoreHorizontal,
+    /// Three vertical dots for an overflow menu.
+    MoreVertical,
+    /// Open eye for visibility.
+    Eye,
+    /// Slashed eye for hidden content.
+    EyeOff,
+    /// Arrow leaving a box for external links.
+    ExternalLink,
+    /// Circular arrow for reload.
+    Refresh,
+    /// Downward arrow into a tray for download.
+    Download,
+    /// Upward arrow out of a tray for upload.
+    Upload,
+    /// Check inside a circle for success.
+    CheckCircle,
+    /// Exclamation inside a circle for errors.
+    AlertCircle,
+    /// Three slider tracks for filter settings.
+    Sliders,
 }
 
 impl IconKind {
     /// Every built-in icon, for catalogs and exhaustive sweeps.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 36] = [
         Self::Check,
         Self::ChevronDown,
         Self::Close,
@@ -252,6 +232,30 @@ impl IconKind {
         Self::Warning,
         Self::Copy,
         Self::Trash,
+        Self::ChevronLeft,
+        Self::ArrowLeft,
+        Self::ArrowRight,
+        Self::ArrowUp,
+        Self::ArrowDown,
+        Self::Settings,
+        Self::Home,
+        Self::Folder,
+        Self::File,
+        Self::Sun,
+        Self::Moon,
+        Self::Command,
+        Self::Filter,
+        Self::MoreHorizontal,
+        Self::MoreVertical,
+        Self::Eye,
+        Self::EyeOff,
+        Self::ExternalLink,
+        Self::Refresh,
+        Self::Download,
+        Self::Upload,
+        Self::CheckCircle,
+        Self::AlertCircle,
+        Self::Sliders,
     ];
 }
 
@@ -420,5 +424,65 @@ impl Color {
         let l2 = other.relative_luminance();
         let (lighter, darker) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
         (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// APCA-W3 perceptual contrast, as a polarity-aware `Lc` value.
+    ///
+    /// Positive for dark ink on a light backdrop, negative for light ink
+    /// on a dark backdrop, and zero for a dead zone or identical colours.
+    /// The result is soft-clamped to `[-108.0, 108.0]`. Unlike WCAG's
+    /// ratio, `Lc` is sensitive to which surface carries the text, so it
+    /// catches low-emphasis greys that a symmetric ratio can hide.
+    #[must_use]
+    pub fn apca_lc(self, bg: Self) -> f32 {
+        let mut txt_y = self.relative_luminance();
+        let mut bg_y = bg.relative_luminance();
+        // Soft-clamp near-black levels so the curve stays smooth through zero.
+        if txt_y < 0.022 {
+            txt_y += (0.022 - txt_y).powf(1.414);
+        }
+        if bg_y < 0.022 {
+            bg_y += (0.022 - bg_y).powf(1.414);
+        }
+        let lc = if bg_y > txt_y {
+            // Normal polarity: dark ink on a light surface.
+            let sapc = bg_y.powf(0.56) - txt_y.powf(0.57);
+            if sapc < 0.027 {
+                0.0
+            } else {
+                (sapc - 0.027) * 1.14
+            }
+        } else {
+            // Reverse polarity: light ink on a dark surface.
+            let sapc = bg_y.powf(0.65) - txt_y.powf(0.62);
+            if sapc > -0.027 {
+                0.0
+            } else {
+                (sapc + 0.027) * 1.14
+            }
+        };
+        (lc * 100.0).clamp(-108.0, 108.0)
+    }
+}
+
+#[cfg(test)]
+mod apca_tests {
+    use super::*;
+
+    #[test]
+    fn apca_lc_is_polarity_aware_and_bounded() {
+        assert!(
+            Color::BLACK.apca_lc(Color::WHITE) > 75.0,
+            "dark ink on a light surface is strongly positive"
+        );
+        assert!(
+            Color::WHITE.apca_lc(Color::BLACK) < -75.0,
+            "light ink on a dark surface is strongly negative"
+        );
+        assert_eq!(
+            Color::rgb(120, 120, 120).apca_lc(Color::rgb(120, 120, 120)),
+            0.0
+        );
+        assert_eq!(Color::BLACK.apca_lc(Color::BLACK), 0.0);
     }
 }

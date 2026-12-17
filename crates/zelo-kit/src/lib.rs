@@ -18,7 +18,7 @@ pub use overlay::{OverlayHost, OverlayKind};
 pub use scroll::{ScrollState, ScrollThumbMetrics};
 pub use style::Style;
 pub use text_edit::{ClipboardText, EditOutcome, TextEdit};
-pub use theme::{TextRole, TextStyle, Theme};
+pub use theme::{ControlSize, TextRole, TextStyle, Theme};
 pub use virtual_list::VirtualList;
 pub use widgets::*;
 pub use zelo_core::{GridTrack, ImageFit, ImageId};
@@ -220,14 +220,14 @@ mod tests {
             Some(theme.focus_ring),
             "focused primary rings in focus_ring (outer, past the gap)"
         );
-        // Ghost rests bordered (B7), primary rests borderless.
+        // Ghost rests borderless: its hover/press fill carries the affordance.
         let ghost = button_styled(
             &theme,
             "Later",
             ButtonVariant::Ghost,
             InteractionState::IDLE,
         );
-        assert_eq!(ghost.node().border_width, theme.border_hairline);
-        assert_eq!(ghost.node().border_color, theme.border_strong);
+        assert_eq!(ghost.node().border_width, 0.0);
+        assert_eq!(ghost.node().border_color, zelo_core::Color::TRANSPARENT);
     }
 }

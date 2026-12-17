@@ -9,34 +9,41 @@ use crate::{El, InteractionState, Theme};
 /// Diameter of the toggle pill's knob (B6).
 pub(super) const TOGGLE_KNOB: f32 = 14.0;
 
-/// Knob colours + glyph for the toggle pill (B6): the knob carries the
-/// on/off cue in shape and position, not colour alone — on puts a
-/// check-knob at the trailing edge, off a minus-knob at the leading edge.
-pub(super) fn toggle_knob(theme: &Theme, on: bool, enabled: bool) -> (Color, Color, IconKind) {
+/// Knob fill, ink and optional glyph. The cue is shape + position, not
+/// colour alone: a filled check at the trailing edge when on, a clean
+/// hollow ring at the leading edge when off (no minus-circle clutter).
+pub(super) fn toggle_knob(
+    theme: &Theme,
+    on: bool,
+    enabled: bool,
+) -> (Color, Color, Option<IconKind>) {
     if !enabled {
-        let glyph = if on { IconKind::Check } else { IconKind::Minus };
-        return (theme.text_muted, theme.surface, glyph);
+        return if on {
+            (theme.text_muted, theme.surface, Some(IconKind::Check))
+        } else {
+            (Color::TRANSPARENT, theme.text_muted, None)
+        };
     }
     if on {
-        (theme.accent_text, theme.accent, IconKind::Check)
+        (theme.accent, theme.accent_text, Some(IconKind::Check))
     } else {
-        // `text_muted` (not `border_strong`): the surface-coloured minus
-        // must clear 4.5:1 on the knob in both themes (3.89:1 on the
-        // light strong grey fails the harness contrast invariant).
-        (theme.text_muted, theme.surface, IconKind::Minus)
+        (Color::TRANSPARENT, theme.text_muted, None)
     }
 }
 
 pub(super) fn toggle_knob_el(theme: &Theme, on: bool, enabled: bool) -> El {
-    let (bg, glyph_fg, kind) = toggle_knob(theme, on, enabled);
-    El::new()
-        .w(TOGGLE_KNOB)
-        .h(TOGGLE_KNOB)
+    let (bg, ink, glyph) = toggle_knob(theme, on, enabled);
+    let mut knob = El::new()
+        .w(if glyph.is_some() { TOGGLE_KNOB } else { 8.0 })
+        .h(if glyph.is_some() { TOGGLE_KNOB } else { 8.0 })
         .flex_shrink(0.0)
-        .bg(bg)
-        .fg(glyph_fg)
-        .icon(kind)
-        .radius(theme.radius_full)
+        .radius(theme.radius_full);
+    if let Some(kind) = glyph {
+        knob = knob.bg(bg).fg(ink).icon(kind);
+    } else {
+        knob = knob.bg(Color::TRANSPARENT).border(1.0, ink);
+    }
+    knob
 }
 
 /// Pill toggle used as an on/off switch chip: label plus a knob whose
@@ -60,13 +67,13 @@ pub(crate) fn toggle_core(theme: &Theme, label: &str, on: bool, mode: super::Pai
         ),
         Some(state) if on => {
             let fill = if state.is_pressed() {
-                theme.accent_active
+                theme.accent_subtle.over(theme.surface_active)
             } else if state.is_hovered() {
-                theme.accent_hover
+                theme.accent_subtle.over(theme.surface_hover)
             } else {
-                theme.accent
+                theme.accent_subtle
             };
-            (fill, theme.accent_text, fill, fill)
+            (fill, theme.accent_on_subtle(), fill, fill)
         }
         Some(state) => {
             let fill = if state.is_pressed() {
@@ -85,10 +92,10 @@ pub(crate) fn toggle_core(theme: &Theme, label: &str, on: bool, mode: super::Pai
             theme.surface,
         ),
         None if on => (
-            theme.accent,
-            theme.accent_text,
-            theme.accent_hover,
-            theme.accent_active,
+            theme.accent_subtle,
+            theme.accent_on_subtle(),
+            theme.accent_subtle.over(theme.surface_hover),
+            theme.accent_subtle.over(theme.surface_active),
         ),
         None => (
             theme.surface,

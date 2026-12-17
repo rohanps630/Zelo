@@ -4,10 +4,10 @@
 //! below is updated in the same reviewed change. The list is parsed
 //! out of the actual `pub use` block, so it cannot drift silently.
 
-/// The frozen prelude surface for 1.0 (sorted). Count: 181 names
+/// The frozen prelude surface for 1.0 (sorted). Count: 190 names
 /// (207 minus the 26 baked `InteractionState` widget forms removed
 /// from the prelude by ADR 0011; they remain in `zelo_kit`).
-const FROZEN_PRELUDE: [&str; 181] = [
+const FROZEN_PRELUDE: [&str; 190] = [
     "AccordionState",
     "ActionId",
     "AlignItems",
@@ -17,11 +17,13 @@ const FROZEN_PRELUDE: [&str; 181] = [
     "ApproxTextMeasure",
     "Arena",
     "ButtonVariant",
+    "CalloutTone",
     "CollapsibleState",
     "Color",
     "ColorPickerState",
     "ComboboxState",
     "ContextMenuState",
+    "ControlSize",
     "CursorIcon",
     "Cx",
     "Diagnostic",
@@ -131,6 +133,8 @@ const FROZEN_PRELUDE: [&str; 181] = [
     "badge",
     "button",
     "button_auto",
+    "button_sized",
+    "callout",
     "card",
     "checkbox_auto",
     "col",
@@ -147,6 +151,7 @@ const FROZEN_PRELUDE: [&str; 181] = [
     "drawer",
     "email_basic",
     "emit_arena",
+    "empty_state",
     "field",
     "field_with",
     "first_error",
@@ -154,7 +159,9 @@ const FROZEN_PRELUDE: [&str; 181] = [
     "focus_prev",
     "grid",
     "hit_test",
+    "icon_button",
     "image",
+    "kbd",
     "max_len",
     "menu_auto",
     "min_len",
@@ -172,11 +179,13 @@ const FROZEN_PRELUDE: [&str; 181] = [
     "scroll_view_stateful",
     "scrollbar",
     "scrollbar_interactive_auto",
+    "segmented_control",
     "select_auto",
     "select_menu_auto",
     "set_focus",
     "slider_auto",
     "snap_rect_to_physical",
+    "spinner",
     "split_pane_auto",
     "switch_auto",
     "table_auto",

@@ -1,5 +1,8 @@
 use super::*;
-use crate::{TextEdit, menu_auto, select_auto, select_menu_auto, tabs_auto};
+use crate::{
+    ButtonVariant, ControlSize, InteractionState, TextEdit, button_auto, button_sized,
+    button_styled, menu_auto, select_auto, select_menu_auto, tabs_auto,
+};
 use zelo_core::{Arena, Color, NodeId, PhaseError};
 
 fn mount(el: El) -> Result<(Arena, NodeId), PhaseError> {
@@ -39,15 +42,15 @@ fn toggle_auto_matches_toggle_palette() -> Result<(), PhaseError> {
     let theme = Theme::dark();
     let (arena, root) = mount(toggle_auto(&theme, "Wi-Fi", true, true))?;
     let node = node_at(&arena, root);
-    assert_eq!(node.bg_color, Some(theme.accent));
+    assert_eq!(node.bg_color, Some(theme.accent_subtle));
     assert_eq!(
         styles(&node).hover_bg,
-        Some(theme.accent_hover),
+        Some(theme.accent_subtle.over(theme.surface_hover)),
         "hover fill"
     );
     assert_eq!(
         styles(&node).active_bg,
-        Some(theme.accent_active),
+        Some(theme.accent_subtle.over(theme.surface_active)),
         "press fill"
     );
     assert_eq!(
@@ -59,19 +62,16 @@ fn toggle_auto_matches_toggle_palette() -> Result<(), PhaseError> {
     // B6: the knob is the trailing child when on, carrying a check.
     let knob = child(&arena, root, 1);
     assert_eq!(knob.icon, Some(zelo_core::IconKind::Check), "on knob glyph");
-    assert_eq!(knob.bg_color, Some(theme.accent_text), "on knob fill");
+    assert_eq!(knob.bg_color, Some(theme.accent), "on knob fill");
 
     let (arena, root) = mount(toggle_auto(&theme, "Wi-Fi", false, false))?;
     let node = node_at(&arena, root);
     assert!(node.disabled, "disabled toggle is disabled");
     assert_eq!(node.bg_color, Some(theme.surface), "disabled fill");
-    // Off: the knob leads, carrying a minus.
+    // Off: the knob leads as a hollow ring, no minus-circle glyph.
     let knob = child(&arena, root, 0);
-    assert_eq!(
-        knob.icon,
-        Some(zelo_core::IconKind::Minus),
-        "off knob glyph"
-    );
+    assert_eq!(knob.icon, None, "off knob is a hollow ring");
+    assert_eq!(knob.border_width, 1.0, "ring stroke");
     Ok(())
 }
 
@@ -244,5 +244,74 @@ fn select_tabs_menu_and_field_auto_variants_declare_styles() -> Result<(), Phase
         Some((5, 5)),
         "caret is set unconditionally; emission gates it on focus"
     );
+    Ok(())
+}
+
+#[test]
+fn button_labels_fit_their_line_box_so_centering_is_not_clamped() -> Result<(), PhaseError> {
+    let theme = Theme::dark();
+    let mut cases: Vec<El> = vec![button_auto(&theme, "Go", ButtonVariant::Primary, true)];
+    for size in [
+        ControlSize::Xs,
+        ControlSize::Sm,
+        ControlSize::Md,
+        ControlSize::Lg,
+    ] {
+        cases.push(button_sized(
+            &theme,
+            "Go",
+            ButtonVariant::Primary,
+            size,
+            true,
+        ));
+    }
+    for (index, el) in cases.into_iter().enumerate() {
+        let (arena, root) = mount(el)?;
+        let node = node_at(&arena, root);
+        let height = node.layout.height.unwrap_or_default();
+        let content = height - node.layout.padding.top - node.layout.padding.bottom;
+        let line_box = node.font_size * 1.4;
+        assert!(
+            content >= line_box,
+            "case {index}: content {content} must fit line box {line_box}"
+        );
+        assert!(node.center_vertical, "case {index}: glyphs are centred");
+    }
+    Ok(())
+}
+
+#[test]
+fn disabled_ghost_button_keeps_its_borderless_face() -> Result<(), PhaseError> {
+    let theme = Theme::dark();
+    for (label, el) in [
+        (
+            "auto",
+            button_auto(&theme, "Forward", ButtonVariant::Ghost, false),
+        ),
+        (
+            "baked",
+            button_styled(
+                &theme,
+                "Forward",
+                ButtonVariant::Ghost,
+                InteractionState::IDLE.disable(),
+            ),
+        ),
+    ] {
+        let (arena, root) = mount(el)?;
+        let node = node_at(&arena, root);
+        assert!(node.disabled, "{label}: disabled state survives");
+        assert_eq!(
+            node.bg_color,
+            Some(theme.surface_hover),
+            "{label}: disabled ghost keeps a faint borderless face"
+        );
+        assert_eq!(node.border_width, 0.0, "{label}: no disabled wireframe");
+        assert_eq!(
+            node.fg_color,
+            Some(theme.text_muted),
+            "{label}: only the ink dims"
+        );
+    }
     Ok(())
 }

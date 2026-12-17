@@ -34,6 +34,7 @@ impl PaintMode {
 }
 
 pub mod advanced;
+pub mod chrome;
 pub mod color;
 pub mod containers;
 pub mod controls;
@@ -58,12 +59,15 @@ pub use advanced::{
     context_menu, context_menu_in_viewport, drawer, popover, popover_in_viewport,
     popover_with_label, popover_with_label_in_viewport,
 };
+pub use chrome::{CalloutTone, callout, empty_state, icon_button, kbd, segmented_control, spinner};
 pub use color::{ColorPickerState, color_picker};
 pub use containers::{
     card, dialog, divider, divider_vertical, scroll_view, scroll_view_stateful, scrollbar, tabs,
     tabs_auto, toast, toast_auto, toast_styled,
 };
-pub use controls::{ButtonVariant, button_auto, button_styled, checkbox, radio, slider, switch};
+pub use controls::{
+    ButtonVariant, button_auto, button_sized, button_styled, checkbox, radio, slider, switch,
+};
 pub use controls_auto::{checkbox_auto, radio_auto, slider_auto, switch_auto, toggle_auto};
 pub use data::{
     SortOrder, SplitOrientation, SplitState, TableColumn, TableState, scrollbar_interactive,

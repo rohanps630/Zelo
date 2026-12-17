@@ -139,6 +139,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
     for dark in [false, true] {
         for scale in [1.0f32, 2.0] {
             let theme = theme(dark);
+            // Translucent hairlines are sampled as painted over the canvas.
+            let border = theme.border_strong.over(theme.bg);
             let mut agent = Agent::new(
                 Runtime::new(Specimens { dark }, Size::new(900.0, 2560.0)),
                 scale,
@@ -199,8 +201,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     "{hover_label}: hover paints a focus ring (dark={dark}, scale={scale})"
                 );
                 assert_eq!(
-                    perimeter_count(&agent, bounds, theme.border_strong),
-                    perimeter_count(&agent, idle_bounds, theme.border_strong),
+                    perimeter_count(&agent, bounds, border),
+                    perimeter_count(&agent, idle_bounds, border),
                     "{hover_label}: hover thickens the border (dark={dark}, scale={scale})"
                 );
                 if idle_label == "P idle" {
@@ -225,8 +227,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     "{hover_label}: hover paints a focus ring (dark={dark}, scale={scale})"
                 );
                 assert_eq!(
-                    perimeter_count(&agent, bounds, theme.border_strong),
-                    perimeter_count(&agent, bounds_of(&agent, idle_label), theme.border_strong),
+                    perimeter_count(&agent, bounds, border),
+                    perimeter_count(&agent, bounds_of(&agent, idle_label), border),
                     "{hover_label}: hover thickens the border (dark={dark}, scale={scale})"
                 );
             }
@@ -238,14 +240,20 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 "focused+hovered specimen lost its ring (dark={dark}, scale={scale})"
             );
             assert_eq!(
-                perimeter_count(&agent, field, theme.border_strong),
-                perimeter_count(&agent, bounds_of(&agent, "In idle"), theme.border_strong),
+                perimeter_count(&agent, field, border),
+                perimeter_count(&agent, bounds_of(&agent, "In idle"), border),
                 "focused+hovered specimen thickened the border (dark={dark}, scale={scale})"
             );
-            // Ghost rests as a bordered pill, not bare text (B7).
+            // Ghost rests borderless: its hover/press fills carry the
+            // affordance, so no wireframe outline at rest.
+            assert_eq!(
+                perimeter_count(&agent, bounds_of(&agent, "G idle"), border),
+                0,
+                "ghost idle must not paint a resting border (dark={dark}, scale={scale})"
+            );
             assert!(
-                perimeter_count(&agent, bounds_of(&agent, "G idle"), theme.border_strong) >= 16,
-                "ghost idle has no resting border (dark={dark}, scale={scale})"
+                count_color(&agent, bounds_of(&agent, "G hover"), theme.surface_hover) > 16,
+                "ghost hover paints the surface fill (dark={dark}, scale={scale})"
             );
             // Pressed differs from idle by fill (sampled left of the label).
             for (label, active) in [
@@ -253,11 +261,24 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 ("S press", theme.surface_active),
             ] {
                 let bounds = bounds_of(&agent, label);
-                assert_eq!(
-                    pixel(&agent, bounds.x + 6.0, bounds.y + bounds.height * 0.5),
-                    active,
-                    "{label}: pressed fill is not the active fill (dark={dark}, scale={scale})"
-                );
+                let px = pixel(&agent, bounds.x + 6.0, bounds.y + bounds.height * 0.5);
+                if label.starts_with('P') {
+                    // Primary is a two-stop wash: the sample sits between
+                    // the active fill and its 6%-lighter top stop.
+                    let lift = |v: u8| (f32::from(v) + (255.0 - f32::from(v)) * 0.06).round() as u8;
+                    for (got, base) in [(px.r, active.r), (px.g, active.g), (px.b, active.b)] {
+                        assert!(
+                            got >= base && got <= lift(base),
+                            "P press gradient sample {px:?} outside [{base}, {}]",
+                            lift(base)
+                        );
+                    }
+                } else {
+                    assert_eq!(
+                        px, active,
+                        "{label}: pressed fill is not the active fill (dark={dark}, scale={scale})"
+                    );
+                }
             }
             // Switch off track is mid-grey, knob visible against it (B4).
             let off_track = theme.switch_off;
@@ -270,7 +291,7 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
             // Disabled checkbox keeps its box; checked keeps a filled box (B5).
             let dis_box = child_bounds(&agent, "Cb off disabled", 0);
             assert!(
-                perimeter_count(&agent, dis_box, theme.border_strong) >= 12,
+                perimeter_count(&agent, dis_box, border) >= 12,
                 "disabled unchecked box has no strong border (dark={dark}, scale={scale})"
             );
             let dis_on_box = child_bounds(&agent, "Cb on disabled", 0);
@@ -299,7 +320,7 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
             );
             // Stepper paints the Minus icon, not an ASCII hyphen (B8).
             let stepper = bounds_of(&agent, "Qty decrease");
-            let minus_ink = count_color(
+            let minus_ink = count_near_color(
                 &agent,
                 Rect::new(
                     stepper.x + 9.0,
@@ -308,10 +329,12 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     stepper.height - 18.0,
                 ),
                 theme.text,
+                80,
             );
             assert!(
+                // Crisper 0.095 stroke is antialiased; count near-ink pixels.
                 minus_ink >= 6,
-                "stepper minus glyph missing (dark={dark}, scale={scale})"
+                "stepper minus glyph missing (dark={dark}, scale={scale}, ink={minus_ink})"
             );
             let arena = agent.arena();
             let minus_icon = arena.iter().any(|(_, node)| {

@@ -163,7 +163,8 @@ fn virtuallist_bar_moves_and_last_row_reads() -> Result<(), Box<dyn std::error::
     assert_clean(&agent, "virtuallist");
     let frame = label_rect(&agent, "Virtual list");
     let bar = label_rect(&agent, "Virtual list scrollbar");
-    assert!(close(bar.width, 12.0), "bar lane {}px", bar.width);
+    // Overlay scrollbar: 6px track + hairline padding, no 12px gutter.
+    assert!(close(bar.width, 8.0), "bar lane {}px", bar.width);
     assert!(
         bar.height > 150.0 && bar.height < frame.height,
         "bar height {} in frame {}",

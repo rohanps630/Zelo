@@ -32,7 +32,7 @@ pub(crate) use surface::{DrawContext, clip_row_safe, clip_safe_x0, clip_safe_x1}
 pub use surface::{SurfaceBuffer, SurfaceError};
 pub use text::{
     DecorationRect, EngineMeasure, FallbackScript, FontPolicy, GlyphAtlas, MeasureStyle, TextDraw,
-    TextEngine,
+    TextEngine, boost_for_dark_ink,
 };
 
 /// Bundled Inter font bytes (SIL OFL 1.1; see `assets/Inter-OFL.txt` in this

@@ -37,6 +37,10 @@ pub(crate) fn cursor_css(cursor: zelo::prelude::CursorIcon) -> &'static str {
         CursorIcon::Text => "text",
         CursorIcon::ResizeHorizontal => "ew-resize",
         CursorIcon::ResizeVertical => "ns-resize",
+        CursorIcon::NotAllowed => "not-allowed",
+        CursorIcon::Grab => "grab",
+        CursorIcon::Grabbing => "grabbing",
+        CursorIcon::Move => "move",
     }
 }
 

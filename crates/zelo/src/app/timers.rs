@@ -395,6 +395,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub fn wants_paint_frame(&self) -> bool {
         self.needs_redraw
             || self.motion.is_active()
+            || self.transitions.is_active()
             || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
     }
 
@@ -404,6 +405,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     pub fn wants_frame(&self) -> bool {
         self.needs_redraw
             || self.motion.is_active()
+            || self.transitions.is_active()
             || self.next_timer_in().is_some()
             || !self.arena.iter().all(|(_, node)| node.dirty.is_empty())
     }

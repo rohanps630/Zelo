@@ -209,14 +209,17 @@ pub(crate) fn tree_row_core(
     match mode.baked() {
         // Visible keyboard focus: rows are Tab stops, so the ring must paint.
         Some(interaction) if interaction.is_focused() => {
-            row = row.border(theme.border_thick, theme.focus_ring);
+            row = row
+                .focus_bg(theme.surface_hover)
+                .border(theme.border_hairline, theme.focus_ring);
         }
         Some(_) => {}
         None => {
             row = row
                 .hover_bg(theme.surface_hover)
                 .active_bg(theme.surface_active)
-                .focus_border_width(theme.border_thick)
+                .focus_bg(theme.surface_hover)
+                .focus_border_width(theme.border_hairline)
                 .focus_border_color(theme.focus_ring);
         }
     }

@@ -11,10 +11,13 @@ mod dirty;
 mod emit;
 pub use emit::{
     emit_arena, emit_arena_regions, emit_arena_with_caret, emit_arena_with_interaction,
+    emit_arena_with_transitions,
 };
 mod text_run;
+pub mod transitions;
 
 pub use text_run::TextRunSpec;
+pub use transitions::TransitionCache;
 
 use bumpalo::Bump;
 use zelo_core::{
@@ -57,6 +60,8 @@ pub enum PaintCommand<'a> {
         weight: FontWeight,
         family: zelo_core::FontFamily,
         font_style: FontStyle,
+        /// Enables OpenType tabular figures for this run.
+        tabular_nums: bool,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.
         frame: Size,
@@ -208,6 +213,7 @@ impl<'a> PaintList<'a> {
             weight: run.weight,
             family: run.family,
             font_style: run.font_style,
+            tabular_nums: run.tabular_nums,
             color: run.color,
             frame: Size::new(run.frame.width.max(0.0), run.frame.height.max(0.0)),
             wrap: run.wrap,

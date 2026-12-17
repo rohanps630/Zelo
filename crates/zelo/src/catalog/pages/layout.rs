@@ -134,14 +134,14 @@ fn scroll_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) 
             labels::SCROLL_VIEW_BAR,
         ));
     }
-    catalog.scroll_demo.set_viewport_height(90.0);
+    catalog.scroll_demo.set_viewport_height(96.0);
     catalog.scroll_demo.set_content_height(220.0);
     let builders = col()
         .gap(theme.space_sm)
         .child(stage::label(theme, "scroll_view_stateful"))
         .child(scroll_view_stateful(
             theme,
-            90.0,
+            96.0,
             &catalog.scroll_demo,
             col().gap(4.0).children(
                 (0..8)
@@ -285,7 +285,8 @@ fn pane(theme: &Theme, title: &str) -> El {
         .flex_grow(1.0)
         .p(theme.space_sm)
         .gap(theme.space_xs)
-        .bg(theme.input_bg)
+        .bg(if theme.dark { theme.input_bg } else { theme.bg })
+        .border(theme.border_hairline, theme.border)
         .radius(theme.radius_sm)
         .overflow(Overflow::Hidden)
         .child(

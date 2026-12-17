@@ -127,6 +127,8 @@ fn a_hover_frame_repaints_only_the_hovered_control() -> Result<(), Box<dyn std::
 
     agent.target_mut().pointer_move(primary);
     assert!(agent.frame(), "the first hover paints the control");
+    // Let the 90ms paint transition settle before checking repaint counts.
+    agent.wait_until_quiescent(16)?;
 
     // Moving inside the same control changes nothing, so nothing repaints.
     agent

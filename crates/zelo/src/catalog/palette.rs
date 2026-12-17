@@ -6,8 +6,8 @@
 //! top layer; rows paint hover declaratively and are not tab stops (the
 //! filter field keeps focus while the palette is open).
 
-use zelo_core::{AlignItems, FontWeight, Overflow, SemanticRole, TextAlign};
-use zelo_kit::{El, Theme, col, row, text};
+use zelo_core::{AlignItems, FontWeight, Overflow, SemanticRole};
+use zelo_kit::{El, Theme, col, kbd, row, text};
 
 use super::Catalog;
 use super::labels;
@@ -264,19 +264,9 @@ pub(super) fn search_trigger(theme: &Theme, window_w: f32, mac_primary: bool) ->
 /// Fixed width: `Ctrl+K` is wider than `⌘K`, and a content-sized pill
 /// would shift its neighbours between platforms (golden pixels differ).
 pub(super) fn keycap(theme: &Theme, hint: &str) -> El {
-    text(hint)
-        .font_size(theme.font_xs)
-        .font_weight(FontWeight::Medium)
-        .fg(theme.text_secondary)
-        .text_align(TextAlign::Center)
-        .center_vertical(true)
-        .text_wrap(false)
-        .w(56.0)
-        .h(22.0)
-        .bg(theme.surface_hover)
-        .border(theme.border_hairline, theme.border)
-        .radius(theme.radius_sm)
-        .flex_shrink(0.0)
+    // First-class keycap chip; keep the fixed width so both platforms'
+    // shortcut strings occupy the same top-bar slot.
+    kbd(theme, hint).w(56.0).flex_shrink(0.0)
 }
 
 /// The platform's shortcut for focusing the sidebar filter.

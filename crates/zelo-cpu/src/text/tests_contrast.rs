@@ -31,7 +31,7 @@ fn coverage(px: Color, fg: Color) -> f64 {
 /// (ink mass, near-solid count); also asserts no pixel is darker
 /// than the text colour in any channel (the curve boosts coverage
 /// toward the foreground, never past it).
-fn measure(text: &str, size: f32, weight: FontWeight, fg: Color) -> (f64, u64) {
+fn measure_on(bg: Color, text: &str, size: f32, weight: FontWeight, fg: Color) -> (f64, u64) {
     let mut renderer = CpuRenderer::new(900, 120);
     let mut paint = PaintArena::new();
     let mut list = paint.begin_frame(1.0);
@@ -40,18 +40,26 @@ fn measure(text: &str, size: f32, weight: FontWeight, fg: Color) -> (f64, u64) {
             .weight(weight)
             .frame(Size::new(890.0, 110.0)),
     );
-    let _ = renderer.render(&list, &DirtyRegions::new(), BG);
+    let _ = renderer.render(&list, &DirtyRegions::new(), bg);
     let surface = renderer.surface();
+    let dark_ink = fg.relative_luminance() < bg.relative_luminance();
     let (mut ink, mut solid) = (0.0_f64, 0_u64);
     for y in 0..surface.height() {
         for x in 0..surface.width() {
             let Some(px) = surface.pixel_at(x, y) else {
                 continue;
             };
-            assert!(
-                px.r >= fg.r && px.g >= fg.g && px.b >= fg.b,
-                "pixel ({x},{y})={px:?} is darker than the text colour {fg:?}"
-            );
+            if dark_ink {
+                assert!(
+                    px.r >= fg.r && px.g >= fg.g && px.b >= fg.b,
+                    "pixel ({x},{y})={px:?} is darker than the text colour {fg:?}"
+                );
+            } else {
+                assert!(
+                    px.r <= fg.r && px.g <= fg.g && px.b <= fg.b,
+                    "pixel ({x},{y})={px:?} is lighter than the text colour {fg:?}"
+                );
+            }
             let c = coverage(px, fg);
             ink += c;
             if c >= 0.9 {
@@ -60,6 +68,10 @@ fn measure(text: &str, size: f32, weight: FontWeight, fg: Color) -> (f64, u64) {
         }
     }
     (ink, solid)
+}
+
+fn measure(text: &str, size: f32, weight: FontWeight, fg: Color) -> (f64, u64) {
+    measure_on(BG, text, size, weight, fg)
 }
 
 #[test]
@@ -117,4 +129,24 @@ fn heading_ink_matches_the_chrome_twin() {
             "22px near-solid >= 70% of Chrome (560): {solid}"
         );
     }
+}
+
+#[test]
+fn dark_ink_is_lifted_but_light_ink_is_not_bloated() {
+    // The same glyphs on inverted surfaces: dark ink gets the gamma lift,
+    // light ink stays raw. Applying the dark curve to light ink would add
+    // ~20% ink mass to dark-mode text, which the polarity gate forbids.
+    let dark_ink = measure_on(BG, BODY, 13.0, FontWeight::Regular, BODY_FG).0;
+    let dark_bg = Color::rgb(12, 14, 18);
+    let light_fg = Color::rgb(241, 243, 247);
+    let light_ink = measure_on(dark_bg, BODY, 13.0, FontWeight::Regular, light_fg).0;
+    assert!(
+        dark_ink > 0.0 && light_ink > 0.0,
+        "both polarities paint ink"
+    );
+    // Every partial-coverage pixel of light ink uses the unboosted LUT.
+    let raw = super::contrast::coverage_alpha(128, light_fg);
+    let boosted = super::contrast::coverage_alpha(128, BODY_FG);
+    assert_eq!(raw, 128, "light ink keeps raw coverage");
+    assert_eq!(boosted, 181, "dark ink is lifted");
 }

@@ -230,8 +230,8 @@ pub(super) fn cursor_at(arena: &Arena, root: NodeId, point: Point) -> CursorIcon
             break;
         };
         if node.disabled {
-            cursor = node.parent;
-            continue;
+            // A hovered disabled control must not look pressable.
+            return CursorIcon::NotAllowed;
         }
         if node.role == SemanticRole::TextInput {
             return CursorIcon::Text;

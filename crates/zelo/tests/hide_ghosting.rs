@@ -56,6 +56,7 @@ impl App for ShadowCard {
                             blur: 20.0,
                             spread: 0.0,
                             color: Color::BLACK,
+                            inset: false,
                         }),
                 ),
             )

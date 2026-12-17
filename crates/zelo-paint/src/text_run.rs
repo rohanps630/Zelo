@@ -18,6 +18,8 @@ pub struct TextRunSpec<'a> {
     /// Run font style (T33d); backends use a real italic face when one
     /// shaped the run and synthesize the slant otherwise.
     pub font_style: FontStyle,
+    /// OpenType tabular figures (`tnum`) for aligned numeric columns.
+    pub tabular_nums: bool,
     pub color: Color,
     /// Content box the text is laid out inside (logical pixels).
     pub frame: Size,
@@ -50,6 +52,7 @@ impl<'a> TextRunSpec<'a> {
             weight: FontWeight::Regular,
             family: FontFamily::Sans,
             font_style: FontStyle::Normal,
+            tabular_nums: false,
             color,
             frame: Size::ZERO,
             wrap: false,
@@ -125,6 +128,13 @@ impl<'a> TextRunSpec<'a> {
     #[must_use]
     pub const fn caret_color(mut self, color: Color) -> Self {
         self.caret_color = Some(color);
+        self
+    }
+
+    /// Enables OpenType tabular figures for this run.
+    #[must_use]
+    pub const fn tabular_nums(mut self, enabled: bool) -> Self {
+        self.tabular_nums = enabled;
         self
     }
 

@@ -58,7 +58,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
     }
 }
 
-/// Sortable columns, row selection, and a scrolling, striped body.
+/// Sortable columns, row selection, and a scrolling body with hairline rows.
 fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     // The table pads itself by `scroll_pad` on each side now (C5).
     let inner = (m.content_w - theme.space_lg * 2.0 - theme.scroll_pad * 2.0).max(120.0);
@@ -130,6 +130,19 @@ fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -
         &mut catalog.copy_snippet,
         &mut catalog.code_panel,
     )
+}
+
+/// Groups a count in threes so the live readout matches the 99,999 caption.
+fn comma_count(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// One hundred thousand rows, of which only the viewport is ever mounted.
@@ -222,8 +235,8 @@ fn list_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) ->
             "Rows",
             &format!(
                 "{} of {}",
-                catalog.list.mounted_count(),
-                catalog.list.item_count()
+                comma_count(catalog.list.mounted_count()),
+                comma_count(catalog.list.item_count())
             ),
         ))
         .child(stage::prop(

@@ -175,6 +175,10 @@ pub fn map_cursor(icon: CursorIcon) -> WinitCursorIcon {
         CursorIcon::Text => WinitCursorIcon::Text,
         CursorIcon::ResizeHorizontal => WinitCursorIcon::EwResize,
         CursorIcon::ResizeVertical => WinitCursorIcon::NsResize,
+        CursorIcon::NotAllowed => WinitCursorIcon::NotAllowed,
+        CursorIcon::Grab => WinitCursorIcon::Grab,
+        CursorIcon::Grabbing => WinitCursorIcon::Grabbing,
+        CursorIcon::Move => WinitCursorIcon::Move,
     }
 }
 

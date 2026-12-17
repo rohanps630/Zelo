@@ -43,8 +43,8 @@ fn full_name_field_keeps_full_height_at_every_dpr() -> Result<(), Box<dyn std::e
         let helper = helper.ok_or("helper text node")?;
 
         assert!(
-            (field.height - 34.0).abs() < 0.01,
-            "at {scale}x the Full name field must keep its full 34px height, got {}",
+            (field.height - 32.0).abs() < 0.01,
+            "at {scale}x the Full name field must keep its full 32px height, got {}",
             field.height
         );
         assert!(

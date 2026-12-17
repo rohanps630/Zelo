@@ -137,13 +137,13 @@ fn split_handle_and_scrollbar_thumb_declare_styles() -> Result<(), PhaseError> {
     let strong = theme.border_strong;
     assert_eq!(
         thumb.bg_color,
-        Some(Color::rgba(strong.r, strong.g, strong.b, 110)),
+        Some(Color::rgba(strong.r, strong.g, strong.b, 90)),
         "resting thumb"
     );
     let muted = theme.text_muted;
     assert_eq!(
         styles(&thumb).hover_bg,
-        Some(Color::rgba(muted.r, muted.g, muted.b, 205))
+        Some(Color::rgba(muted.r, muted.g, muted.b, 180))
     );
     assert_eq!(styles(&thumb).active_bg, Some(theme.accent));
     Ok(())

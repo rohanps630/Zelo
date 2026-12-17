@@ -157,8 +157,8 @@ mod tests {
             assert!(!pair.1.is_empty(), "empty value for {}", pair.0);
             assert!(!pair.1.ends_with(';'), "stray semicolon in {:?}", pair.1);
         }
-        // Dark bg rgb(14, 17, 22) is the second declaration.
-        assert_eq!(pairs[1].1, "#0e1116");
+        // Dark bg rgb(12, 14, 18) is the second declaration.
+        assert_eq!(pairs[1].1, "#0c0e12");
     }
 
     #[test]

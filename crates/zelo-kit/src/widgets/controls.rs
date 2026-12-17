@@ -1,9 +1,9 @@
 //! Compact, theme-aware control widgets with hover, press, focus, and disabled
 //! states resolved from an [`InteractionState`] the app builds while it renders.
 
-use zelo_core::{Color, FontWeight, SemanticRole};
+use zelo_core::{BoxShadow, Color, Edges, FontWeight, LinearGradient, SemanticRole};
 
-use crate::{El, InteractionState, Theme};
+use crate::{ControlSize, El, InteractionState, Theme};
 
 // Row heights come from the shared metric scale (Phase 4, H11):
 // the toggle pill is `theme.row_h`; checkbox/radio/switch rows and
@@ -24,6 +24,9 @@ pub(super) const KNOB_INSET: f32 = 3.0;
 pub(super) const THUMB_SIZE: f32 = 16.0;
 /// Thickness of a slider track and of a progress bar.
 pub(super) const TRACK_THICKNESS: f32 = 5.0;
+/// Vertical padding that keeps a button's content box taller than its text
+/// line box, so glyphs are centred instead of clamped to the content top.
+const BUTTON_PAD_Y: f32 = 6.0;
 
 /// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,17 @@ pub enum ButtonVariant {
     Primary,
     Secondary,
     Ghost,
+    /// Tinted, low-emphasis action (accent wash rather than a solid fill).
+    Tonal,
+    /// Destructive action (danger fill).
+    Destructive,
+}
+
+/// Mixes `color` toward white by `amount` (0.06 for a 6% lift).
+fn lift(color: Color, amount: f32) -> Color {
+    let t = amount.clamp(0.0, 1.0);
+    let mix = |channel: u8| (f32::from(channel) + (255.0 - f32::from(channel)) * t).round() as u8;
+    Color::rgb(mix(color.r), mix(color.g), mix(color.b))
 }
 
 /// Knob colour that stays crisp on its track in both themes.
@@ -89,7 +103,11 @@ pub(crate) fn button_core(
             theme.accent_text,
         ),
         ButtonVariant::Secondary => (
-            theme.surface,
+            if theme.dark {
+                theme.surface_elevated
+            } else {
+                theme.surface
+            },
             theme.surface_hover,
             theme.surface_active,
             theme.text,
@@ -99,6 +117,18 @@ pub(crate) fn button_core(
             theme.surface_hover,
             theme.surface_active,
             theme.text_secondary,
+        ),
+        ButtonVariant::Tonal => (
+            theme.accent_subtle,
+            theme.accent_subtle.over(theme.surface_hover),
+            theme.accent_subtle.over(theme.surface_active),
+            theme.accent_on_subtle(),
+        ),
+        ButtonVariant::Destructive => (
+            theme.danger,
+            theme.danger_hover,
+            theme.danger,
+            theme.accent_text,
         ),
     };
     let live_fg = if matches!(variant, ButtonVariant::Ghost) {
@@ -110,38 +140,45 @@ pub(crate) fn button_core(
     // fill-only — no thick border, so neither can be mistaken for focus.
     // Focus is the outer ring in `focus_ring` past a `focus_gap` of page,
     // on every variant including primary (the gap separates the ring from
-    // the accent fill it would otherwise match). Ghost rests with a
-    // hairline `border_strong` border (B7) so tertiary actions still read
-    // as controls, distinct from secondary's filled surface.
+    // the accent fill it would otherwise match). Ghost now rests as plain
+    // text on the canvas — its hover/press fill and focus ring carry the
+    // affordance, with no wireframe border at rest.
     let enabled = mode.enabled();
+    // A disabled Ghost keeps a faint, borderless pill so it still reads as a
+    // button next to enabled ones; only its ink dims. Other variants keep the
+    // recessed disabled fill and hairline.
+    let (disabled_bg, disabled_border) = if matches!(variant, ButtonVariant::Ghost) {
+        (theme.surface_hover, None)
+    } else {
+        (theme.surface, Some((theme.border_hairline, theme.border)))
+    };
     let (bg, fg) = match mode.baked() {
-        Some(state) if !state.is_enabled() => (theme.surface, theme.text_muted),
+        Some(state) if !state.is_enabled() => (disabled_bg, theme.text_muted),
         Some(state) if state.is_pressed() => (active, live_fg),
         Some(state) if state.is_hovered() => (hover, live_fg),
         Some(_) => (rest, rest_fg),
         None if enabled => (rest, rest_fg),
-        None => (theme.surface, theme.text_muted),
+        None => (disabled_bg, theme.text_muted),
     };
     let border = match mode.baked() {
-        Some(state) if !state.is_enabled() => Some((theme.border_hairline, theme.border)),
+        Some(state) if !state.is_enabled() => disabled_border,
         Some(_) => match variant {
-            ButtonVariant::Primary => None,
-            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border)),
-            ButtonVariant::Ghost => Some((theme.border_hairline, theme.border_strong)),
+            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border_strong)),
+            _ => None,
         },
-        None if matches!(variant, ButtonVariant::Primary) && enabled => None,
-        None if matches!(variant, ButtonVariant::Ghost) && enabled => {
-            Some((theme.border_hairline, theme.border_strong))
-        }
-        None => Some((theme.border_hairline, theme.border)),
+        None if !enabled => disabled_border,
+        None => match variant {
+            ButtonVariant::Secondary => Some((theme.border_hairline, theme.border_strong)),
+            _ => None,
+        },
     };
 
     let mut el = crate::button(label)
-        .px(theme.space_lg, theme.space_sm)
+        .px(theme.space_lg, BUTTON_PAD_Y)
         .h(theme.control_h)
         .bg(bg)
         .fg(fg)
-        .font_size(theme.font_md)
+        .font_size(theme.control_font_size(ControlSize::Md))
         .font_weight(FontWeight::SemiBold)
         .radius(theme.radius_sm)
         .focusable(enabled)
@@ -168,7 +205,50 @@ pub(crate) fn button_core(
     if let Some((width, color)) = border {
         el = el.border(width, color);
     }
+    if enabled {
+        match variant {
+            // Solid actions get a two-stop vertical wash, soft elevation,
+            // and a hairline top highlight so they read as raised surfaces.
+            ButtonVariant::Primary | ButtonVariant::Destructive => {
+                el = el
+                    .gradient(LinearGradient::two_stop(90.0, lift(bg, 0.06), bg))
+                    .shadow(theme.shadow_sm)
+                    .shadow_secondary(BoxShadow::inset(
+                        0.0,
+                        1.0,
+                        0.6,
+                        0.0,
+                        Color::rgba(255, 255, 255, 36),
+                    ));
+            }
+            ButtonVariant::Secondary => el = el.shadow(theme.shadow_sm),
+            ButtonVariant::Tonal | ButtonVariant::Ghost => {}
+        }
+    }
     el
+}
+
+/// Size-aware convenience wrapper: `Md` matches `button_auto` exactly.
+#[must_use]
+#[track_caller]
+pub fn button_sized(
+    theme: &Theme,
+    label: impl Into<String>,
+    variant: ButtonVariant,
+    size: ControlSize,
+    enabled: bool,
+) -> El {
+    // Keep the content box at least as tall as the text line box: otherwise
+    // vertical centering clamps to zero and the label sits ~2px low.
+    let vertical_pad = match size {
+        ControlSize::Xs => 4.0,
+        ControlSize::Sm => 5.0,
+        ControlSize::Md | ControlSize::Lg => BUTTON_PAD_Y,
+    };
+    button_auto(theme, label, variant, enabled)
+        .h(theme.control_height(size))
+        .padding(Edges::xy(theme.space_lg, vertical_pad))
+        .font_size(theme.control_font_size(size))
 }
 
 pub use super::selection::{checkbox, radio};

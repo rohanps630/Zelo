@@ -91,11 +91,23 @@ pub(crate) fn draw_box_shadow(
     let scale = ctx.scale.max(1.0);
     let blur = (shadow.blur * scale).max(0.5);
     let spread = shadow.spread * scale;
-    let x0 = (rect.x + shadow.offset_x) * scale - spread;
-    let y0 = (rect.y + shadow.offset_y) * scale - spread;
-    let x1 = (rect.right() + shadow.offset_x) * scale + spread;
-    let y1 = (rect.bottom() + shadow.offset_y) * scale + spread;
-    let radius = (radius * scale + spread).max(0.0);
+    // Inset shadows live inside the rounded box: spread shrinks it and the
+    // offset stays reserved for outer elevation (the inner rim is symmetric).
+    let sign = if shadow.inset { 1.0 } else { -1.0 };
+    let (ox, oy) = if shadow.inset {
+        (0.0, 0.0)
+    } else {
+        (shadow.offset_x, shadow.offset_y)
+    };
+    let x0 = (rect.x + ox) * scale + sign * spread;
+    let y0 = (rect.y + oy) * scale + sign * spread;
+    let x1 = (rect.right() + ox) * scale - sign * spread;
+    let y1 = (rect.bottom() + oy) * scale - sign * spread;
+    let radius = if shadow.inset {
+        (radius * scale - spread).max(0.0)
+    } else {
+        (radius * scale + spread).max(0.0)
+    };
 
     let px0 = ((x0 - blur).floor().max(0.0) as u32).max(ctx.clip[0]);
     let py0 = ((y0 - blur).floor().max(0.0) as u32).max(ctx.clip[1]);
@@ -111,7 +123,7 @@ pub(crate) fn draw_box_shadow(
     let inset = blur + radius;
     let deep_x0 = ((x0 + inset).ceil().max(0.0) as u32).max(px0);
     let deep_x1 = ((x1 - inset).floor().max(0.0) as u32).min(px1);
-    let band = deep_x1 > deep_x0;
+    let band = !shadow.inset && deep_x1 > deep_x0;
     let shape = ShadowShape {
         x0,
         y0,
@@ -175,9 +187,18 @@ fn shadow_pixel(
         shape.y1,
         shape.radius,
     );
-    let t = ((distance + shape.blur) / (2.0 * shape.blur)).clamp(0.0, 1.0);
-    let smooth = 1.0 - t;
-    let falloff = smooth * smooth * (3.0 - 2.0 * smooth);
+    let falloff = if shadow.inset {
+        if distance > 0.0 {
+            return; // an inset rim never paints outside its box
+        }
+        let t = (-distance / shape.blur).clamp(0.0, 1.0);
+        let smooth = 1.0 - t;
+        smooth * smooth * (3.0 - 2.0 * smooth)
+    } else {
+        let t = ((distance + shape.blur) / (2.0 * shape.blur)).clamp(0.0, 1.0);
+        let smooth = 1.0 - t;
+        smooth * smooth * (3.0 - 2.0 * smooth)
+    };
     let coverage = falloff * ctx.opacity * clipped;
     if coverage > 0.0 {
         surface.blend_pixel(x, y, shadow.color, coverage);

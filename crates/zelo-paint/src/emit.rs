@@ -6,8 +6,11 @@ use super::{DirtyRegions, PaintList, TextRunSpec};
 
 mod helpers;
 mod hidden;
+mod resolve;
+mod surface;
 
-use helpers::{dirty_bounds, focus_ring_of};
+use crate::TransitionCache;
+use helpers::{dirty_bounds, focus_ring_of, focus_ring_radius};
 use hidden::dirty_hidden_subtree;
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
@@ -48,6 +51,33 @@ pub fn emit_arena_with_caret(
     pressed: Option<NodeId>,
     caret_visible: bool,
 ) {
+    emit_arena_with_transitions(
+        arena,
+        root,
+        paint,
+        dirty,
+        hovered,
+        pressed,
+        caret_visible,
+        &mut TransitionCache::default(),
+        true,
+    );
+}
+
+/// Full entry point used by the runtime: samples the paint-only transition
+/// cache for every resolved colour. `reduced == true` snaps to the target.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_arena_with_transitions(
+    arena: &Arena,
+    root: NodeId,
+    paint: &mut PaintList<'_>,
+    dirty: &mut DirtyRegions,
+    hovered: Option<NodeId>,
+    pressed: Option<NodeId>,
+    caret_visible: bool,
+    transitions: &mut TransitionCache,
+    reduced: bool,
+) {
     let focused = arena.focused();
     emit_tree(
         arena,
@@ -75,86 +105,9 @@ pub fn emit_arena_with_caret(
             prev_clip: None,
             prev_child_clip: None,
         },
+        Some(transitions),
+        reduced,
     );
-}
-
-/// Effective `(bg, fg, border_width, border_color)` for one node under the
-/// current interaction state. Fills resolve active > hover > focus > base;
-/// borders resolve focus > active > hover, so a focused control under the
-/// pointer (or a press) keeps its focus colour instead of the hover grey
-/// (B3). Disabled nodes never override.
-fn resolve_paint(
-    node: &zelo_core::Node,
-    hovered: bool,
-    pressed: bool,
-    focused: bool,
-) -> (Option<Color>, Option<Color>, f32, Color) {
-    let base = (
-        node.bg_color,
-        node.fg_color,
-        node.border_width,
-        node.border_color,
-    );
-    if node.disabled {
-        return base;
-    }
-    let Some(styles) = node.interaction_styles.as_deref() else {
-        return base;
-    };
-    let pick = |active: Option<Color>, hover: Option<Color>, focus: Option<Color>| {
-        if pressed && let Some(color) = active {
-            return Some(color);
-        }
-        if hovered && let Some(color) = hover {
-            return Some(color);
-        }
-        if focused && let Some(color) = focus {
-            return Some(color);
-        }
-        None
-    };
-    // Borders are focus-first (B3): the ring colour wins over hover/active
-    // border colours whenever the control is focused, per property.
-    let pick_border_width = |active: Option<f32>, hover: Option<f32>, focus: Option<f32>| {
-        if focused && let Some(w) = focus {
-            return Some(w);
-        }
-        if pressed && let Some(w) = active {
-            return Some(w);
-        }
-        if hovered && let Some(w) = hover {
-            return Some(w);
-        }
-        None
-    };
-    let pick_border_color = |active: Option<Color>, hover: Option<Color>, focus: Option<Color>| {
-        if focused && let Some(color) = focus {
-            return Some(color);
-        }
-        if pressed && let Some(color) = active {
-            return Some(color);
-        }
-        if hovered && let Some(color) = hover {
-            return Some(color);
-        }
-        None
-    };
-    (
-        pick(styles.active_bg, styles.hover_bg, styles.focus_bg).or(base.0),
-        pick(styles.active_fg, styles.hover_fg, styles.focus_fg).or(base.1),
-        pick_border_width(
-            styles.active_border_width,
-            styles.hover_border_width,
-            styles.focus_border_width,
-        )
-        .unwrap_or(base.2),
-        pick_border_color(
-            styles.active_border_color,
-            styles.hover_border_color,
-            styles.focus_border_color,
-        )
-        .unwrap_or(base.3),
-    )
 }
 
 /// Emits one node and its subtree, with the screen-space ancestor clip and the
@@ -228,6 +181,8 @@ fn emit_tree(
     paint: &mut PaintList<'_>,
     dirty: &mut DirtyRegions,
     initial: EmitFrame,
+    mut transitions: Option<&mut TransitionCache>,
+    reduced: bool,
 ) {
     let mut stack = vec![initial];
     while !stack.is_empty() {
@@ -304,10 +259,8 @@ fn emit_tree(
             // Elevation paints behind the surface and outside its own
             // clip, so a clipped card still casts its shadow onto the
             // canvas below it.
-            if !node.bounds.is_empty()
-                && let Some(shadow) = node.shadow
-            {
-                paint.push_box_shadow(node.bounds, node.radius, shadow);
+            if !node.bounds.is_empty() {
+                surface::push_outer_shadows(paint, node);
             }
 
             // Effective state: this node is the target, or it is a part
@@ -323,8 +276,15 @@ fn emit_tree(
             let hovered = own_hovered || (stack[top].inherited.hovered && !boundary);
             let pressed = own_pressed || (stack[top].inherited.pressed && !boundary);
             let focused = own_focused || (stack[top].inherited.focused && !boundary);
-            let (bg, fg, border_width, border_color) =
-                resolve_paint(node, hovered, pressed, focused);
+            let (bg, fg, border_width, border_color) = resolve::resolve_paint(
+                node,
+                id,
+                hovered,
+                pressed,
+                focused,
+                transitions.as_deref_mut(),
+                reduced,
+            );
 
             // Outer focus ring (Phase 3): a stroked rounded rect past the
             // bounds, pushed *before* this node's own clip so `overflow`
@@ -345,7 +305,7 @@ fn emit_tree(
                 );
                 paint.push_rounded_rect(
                     ring_rect,
-                    node.radius + reach,
+                    focus_ring_radius(node.radius, node.bounds, reach),
                     Color::TRANSPARENT,
                     width,
                     color,
@@ -387,6 +347,13 @@ fn emit_tree(
                         border_color,
                     );
                 }
+            }
+
+            // Inset highlights and per-side hairlines sit on top of the
+            // fill; the rounded clip above keeps both inside its corners.
+            if !node.bounds.is_empty() {
+                surface::push_inset_shadows(paint, node);
+                surface::push_border_sides(paint, node, border_color);
             }
 
             if !node.bounds.is_empty()
@@ -431,6 +398,7 @@ fn emit_tree(
                     .selection(selection)
                     .spans(&node.text_spans);
                 spec.font_style = node.font_style;
+                spec.tabular_nums = node.tabular_nums;
                 spec.line_height = node.line_height;
                 spec.letter_spacing = node.letter_spacing;
                 spec.text_overflow = node.text_overflow;
