@@ -71,6 +71,6 @@ record.
 
 | Session | Host / OS | Build | By / date | Result |
 |---|---|---|---|---|
-| A. macOS native + IME | — | — | — | not run |
+| A. macOS native + IME | dev Mac, macOS | `7504c87`+ | agent (scripted AX/key events), 2026-12-17 | **partial PASS**: AX resize reflow, OS close → exit 0, IME M1 `é` once; corner-drag/hot-DPI/focus-loss/veto/dialogs/M2–M6/touch still open for a human run |
 | B. VoiceOver rows 1–18 | — | — | — | not run |
 | C. Web steps 10/11/16 | dev Mac, macOS | `7504c87` + host-check | agent, 2026-12-17 | **PASS** (scripted headless Chrome at DPR 1/1.5/2; run record in `WEB_CHECKLIST.md`) |

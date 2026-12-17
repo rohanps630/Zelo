@@ -9,9 +9,11 @@ a cell says exactly how far the evidence goes.
 - **PASS** — actually run, with host/date/command named. Anything less
   than a real run is not a PASS.
 - **BUILD/CI CONFIG** — configured in `.github/workflows/ci.yml` (or
-  built locally) but **not observed**: no remote run has been watched
-  (nothing is pushed in this programme) and/or no machine of that OS
-  was available. "CI configured" is not "tested".
+  built locally) but **not observed**: no successful remote run has
+  been watched and/or no machine of that OS was available. "CI
+  configured" is not "tested". (Remote runs began being observed in
+  Dec 2026 — see the build table: Linux cells upgraded to PASS,
+  Windows recorded as observed-failing.)
 - **NOT VERIFIED** — the named host/seam was not available to drive it;
   the reason is stated. A headless test of the pure mapping is called
   out separately and never upgrades a native cell.
@@ -20,16 +22,19 @@ a cell says exactly how far the evidence goes.
 **Evidence date/host for every PASS below:** Apple M4 Mac mini, macOS
 26.7.3 (25G342), 2026-12-11, rustc 1.100 (pinned) and `cargo +1.88`,
 scratch target outside the checkout. There is no Windows or Linux
-desktop on this host.
+desktop on this host. Exception: the Linux **PASS** cells below are
+remote-CI observations (ubuntu-latest Gates runs green 2026-12-15
+and 2026-12-17, PRs #18/#19), and the Windows cells record the
+observed 2026-12-17 failure — neither was driven on this host.
 
 ## Build and headless verification
 
 | OS | Build/check | Headless workspace suite | Reference `--headless` journeys |
 |---|---|---|---|
 | macOS | **PASS** — `cargo test/check` on this Mac, 2026-12-11 (1.100 + 1.88) | **PASS** — `cargo test --workspace --no-fail-fast`: **662 passed / 0 failed / 3 ignored** on both 1.100 and 1.88, 2026-12-11 | **PASS** — `cargo run --release -q -p zelo --example reference -- --headless all`: 5 journeys ok, 17 PNGs written, 2 viewed (Settings 1280 dark: filled form + Summary + saved toast; Records 320 dark: sorted selection + focus ring + toast) |
-| Windows 11 | **BUILD/CI CONFIG** — `windows-latest` in the CI matrix (fmt/clippy/check/test); not observed, no Windows host here | **BUILD/CI CONFIG** — same job runs `cargo test --workspace`; not observed | **BUILD/CI CONFIG** — Phase 9 added the `--headless all` step to the 3-OS matrix (PNGs on failure only); not observed |
-| Linux X11 | **BUILD/CI CONFIG** — `ubuntu-latest` job installs `pkg-config libfontconfig1-dev libgtk-3-dev libxdo-dev`; not observed, no Linux host here | **BUILD/CI CONFIG** — same job; the job is display-server agnostic (headless suite claims nothing about X11 vs Wayland) | **BUILD/CI CONFIG** — same Phase 9 step; not observed |
-| Linux Wayland | **BUILD/CI CONFIG** — same Ubuntu job as X11 (one job serves both rows; CI cannot tell them apart) | **BUILD/CI CONFIG** — same job | **BUILD/CI CONFIG** — same step; not observed |
+| Windows 11 | **BUILD/CI CONFIG (observed FAILING)** — `windows-latest` Gates job ran remotely 2026-12-17 and failed at the Test step; no Windows host here | **BUILD/CI CONFIG (observed FAILING)** — same run: `focus_topic_names_the_focused_node` failed on a test-only path-separator assert (`tests/inspect.rs` vs backslash `file!()` paths); fix on the verification branch, green rerun pending | **BUILD/CI CONFIG** — Phase 9 headless-journey step is in the same job (did not get a clean remote pass yet) |
+| Linux X11 | **PASS** (build/headless/journeys only, remote-observed) — `ubuntu-latest` Gates job green 2026-12-15 and 2026-12-17; no Linux host here, native cells below unchanged | **PASS** (remote-observed) — same green runs; the job is display-server agnostic (claims nothing about X11 vs Wayland natively) | **PASS** (remote-observed) — Phase 9 `--headless all` step inside the same green job |
+| Linux Wayland | **PASS** (build/headless/journeys only, remote-observed) — same Ubuntu job as X11 (one job serves both rows; CI cannot tell them apart) | **PASS** (remote-observed) — same job | **PASS** (remote-observed) — same step |
 
 ## Native window behaviour
 
@@ -104,6 +109,8 @@ implements this in `zelo-platform`'s pure `geometry` module:
 
 - A remote CI run actually observed → BUILD/CI CONFIG cells on
   Windows/Linux become PASS for build/headless/journeys only.
+  (Done for Linux 2026-12-17; Windows pending a green rerun after
+  the separator-assert fix.)
 - A manual session on a Windows 11 / Linux X11 / Linux Wayland
   desktop (launch, resize, DPI ladder, monitor move, close veto,
   clipboard, dialog, IME/AltGr, touch) recorded like the macOS smoke
