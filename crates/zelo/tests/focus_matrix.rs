@@ -260,11 +260,7 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 );
             }
             // Switch off track is mid-grey, knob visible against it (B4).
-            let off_track = if dark {
-                Color::rgb(130, 136, 150)
-            } else {
-                Color::rgb(120, 130, 145)
-            };
+            let off_track = theme.switch_off;
             let sw = bounds_of(&agent, "Sw off idle");
             assert_eq!(
                 pixel(&agent, sw.x + sw.width - 6.0, sw.y + sw.height * 0.5),
