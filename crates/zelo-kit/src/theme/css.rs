@@ -111,7 +111,7 @@ pub fn css_color(color: Color) -> String {
     if color.a == 255 {
         format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
     } else {
-        let thousandths = (u16::from(color.a) * 1000 + 127) / 255;
+        let thousandths = (u32::from(color.a) * 1000 + 127) / 255;
         format!(
             "rgba({}, {}, {}, {}.{:03})",
             color.r,
