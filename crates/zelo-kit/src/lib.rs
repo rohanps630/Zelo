@@ -18,7 +18,7 @@ pub use overlay::{OverlayHost, OverlayKind};
 pub use scroll::{ScrollState, ScrollThumbMetrics};
 pub use style::Style;
 pub use text_edit::{ClipboardText, EditOutcome, TextEdit};
-pub use theme::{TextRole, TextStyle, Theme};
+pub use theme::{ControlSize, TextRole, TextStyle, Theme};
 pub use virtual_list::VirtualList;
 pub use widgets::*;
 pub use zelo_core::{GridTrack, ImageFit, ImageId};

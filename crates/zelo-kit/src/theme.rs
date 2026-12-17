@@ -191,6 +191,18 @@ pub struct TextStyle {
     pub letter_spacing: Option<f32>,
 }
 
+/// Adaptive height/font variant for a control. Themes own the mapping so
+/// `Xs..Lg` stay in lockstep with the surrounding token scale; `Md` is the
+/// default and resolves to the theme's standard `control_h`/`font_sm`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ControlSize {
+    Xs,
+    Sm,
+    #[default]
+    Md,
+    Lg,
+}
+
 impl Theme {
     /// Style for `role`: the per-role override when set, else the
     /// default derived from this theme's font scale (defaults reproduce
@@ -296,6 +308,29 @@ impl Theme {
         self
     }
 
+    /// Height of a control at `size`. `Md` follows the theme's `control_h`;
+    /// the other steps are fixed points on the same scale.
+    #[must_use]
+    pub const fn control_height(&self, size: ControlSize) -> f32 {
+        match size {
+            ControlSize::Xs => 24.0,
+            ControlSize::Sm => 28.0,
+            ControlSize::Md => self.control_h,
+            ControlSize::Lg => 38.0,
+        }
+    }
+
+    /// Label font size at `size`. `Md` follows the theme's `font_sm`.
+    #[must_use]
+    pub fn control_font_size(&self, size: ControlSize) -> f32 {
+        match size {
+            ControlSize::Xs => 11.0,
+            ControlSize::Sm => 12.0,
+            ControlSize::Md => self.font_sm,
+            ControlSize::Lg => self.font_md,
+        }
+    }
+
     /// Scales the type ramp (Phase 7/J7). macOS exposes no global UI
     /// text-scale API, so this app-level scale is the documented hook:
     /// `theme.with_text_scale(1.25)` for larger-text modes.
@@ -321,37 +356,39 @@ impl Theme {
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            bg: Color::rgb(14, 17, 22),
-            surface: Color::rgb(27, 32, 41),
-            surface_elevated: Color::rgb(45, 52, 66),
-            surface_hover: Color::rgb(53, 60, 75),
-            surface_active: Color::rgb(63, 71, 88),
-            input_bg: Color::rgb(37, 43, 54),
-            border: Color::rgb(74, 82, 96),
-            border_strong: Color::rgb(140, 148, 164),
-            focus_ring: Color::rgb(110, 168, 254),
+            bg: Color::rgb(12, 14, 18),
+            surface: Color::rgb(19, 22, 28),
+            surface_elevated: Color::rgb(28, 32, 41),
+            surface_hover: Color::rgb(37, 42, 54),
+            surface_active: Color::rgb(46, 52, 66),
+            input_bg: Color::rgb(15, 18, 23),
+            border: Color::rgba(255, 255, 255, 20),
+            border_strong: Color::rgba(255, 255, 255, 42),
+            focus_ring: Color::rgb(96, 152, 255),
             focus_gap: 1.0,
-            switch_off: Color::rgb(132, 140, 154),
-            switch_off_hover: Color::rgb(118, 126, 140),
-            text: Color::rgb(243, 245, 248),
-            text_secondary: Color::rgb(194, 201, 214),
-            text_muted: Color::rgb(176, 184, 198),
-            accent: Color::rgb(110, 168, 254),
-            accent_hover: Color::rgb(125, 179, 255),
-            accent_active: Color::rgb(92, 151, 236),
-            accent_subtle: Color::rgba(110, 168, 254, 40),
+            switch_off: Color::rgb(68, 76, 92),
+            switch_off_hover: Color::rgb(82, 92, 110),
+            text: Color::rgb(241, 243, 247),
+            text_secondary: Color::rgb(176, 184, 198),
+            text_muted: Color::rgb(156, 165, 182),
+            // Darkened from the nominal 59/118/246 ramp: white labels must
+            // clear WCAG 4.5:1 on every fill (see theme/tests.rs).
+            accent: Color::rgb(48, 104, 232),
+            accent_hover: Color::rgb(52, 108, 236),
+            accent_active: Color::rgb(43, 102, 228),
+            accent_subtle: Color::rgba(96, 152, 255, 34),
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
-            accent_text: Color::rgb(10, 16, 28),
+            accent_text: Color::rgb(255, 255, 255),
             danger: Color::rgb(248, 113, 113),
             danger_hover: Color::rgb(252, 165, 165),
             success: Color::rgb(74, 222, 128),
-            disabled_fg: Color::rgb(140, 148, 162),
-            disabled_bg: Color::rgb(45, 52, 66),
+            disabled_fg: Color::rgb(112, 120, 136),
+            disabled_bg: Color::rgb(26, 30, 38),
             warning: Color::rgb(251, 191, 36),
             info: Color::rgb(147, 197, 253),
-            selection: Color::rgba(110, 168, 254, 140),
-            caret: Color::rgb(110, 168, 254),
+            selection: Color::rgba(96, 152, 255, 140),
+            caret: Color::rgb(96, 152, 255),
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
@@ -364,24 +401,24 @@ impl Theme {
             space_lg: 16.0,
             space_xl: 20.0,
             space_2xl: 24.0,
-            font_xs: 12.0,
+            font_xs: 11.0,
             font_sm: 13.0,
             font_md: 14.0,
-            font_lg: 15.0,
-            font_title: 17.0,
-            font_heading: 22.0,
-            control_h: 34.0,
+            font_lg: 16.0,
+            font_title: 18.0,
+            font_heading: 24.0,
+            control_h: 32.0,
             row_h: 28.0,
             row_h_compact: 24.0,
             header_h: 32.0,
             option_h: 30.0,
-            toast_h: 38.0,
+            toast_h: 36.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 90)),
-            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(0, 0, 0, 115)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 110)),
+            shadow_md: BoxShadow::new(0.0, 6.0, 20.0, 0.0, Color::rgba(0, 0, 0, 145)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(0, 0, 0, 135)),
+            shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 180)),
         }
     }
 
@@ -395,37 +432,39 @@ impl Theme {
     pub const fn light() -> Self {
         Self {
             dark: false,
-            bg: Color::rgb(210, 214, 224),
-            surface: Color::rgb(228, 230, 238),
-            surface_elevated: Color::rgb(240, 242, 247),
-            surface_hover: Color::rgb(212, 215, 226),
-            surface_active: Color::rgb(192, 197, 210),
+            bg: Color::rgb(248, 249, 251),
+            surface: Color::rgb(255, 255, 255),
+            surface_elevated: Color::rgb(255, 255, 255),
+            surface_hover: Color::rgb(241, 243, 247),
+            surface_active: Color::rgb(232, 235, 241),
             input_bg: Color::rgb(255, 255, 255),
-            border: Color::rgb(164, 172, 186),
-            border_strong: Color::rgb(102, 112, 130),
-            focus_ring: Color::rgb(22, 78, 196),
+            border: Color::rgba(15, 23, 42, 22),
+            border_strong: Color::rgba(15, 23, 42, 48),
+            focus_ring: Color::rgb(37, 99, 235),
             focus_gap: 1.0,
-            switch_off: Color::rgb(108, 118, 134),
-            switch_off_hover: Color::rgb(96, 106, 122),
-            text: Color::rgb(20, 22, 26),
-            text_secondary: Color::rgb(58, 66, 82),
-            text_muted: Color::rgb(70, 78, 92),
-            accent: Color::rgb(22, 78, 196),
-            accent_hover: Color::rgb(38, 102, 230),
-            accent_active: Color::rgb(20, 72, 180),
-            accent_subtle: Color::rgba(22, 78, 196, 26),
+            // Nudged from 184/192/204 so the off knob still clears a
+            // visible 2:1 against the white knob while staying a light grey.
+            switch_off: Color::rgb(172, 180, 192),
+            switch_off_hover: Color::rgb(160, 170, 184),
+            text: Color::rgb(17, 24, 39),
+            text_secondary: Color::rgb(71, 85, 105),
+            text_muted: Color::rgb(87, 98, 117),
+            accent: Color::rgb(37, 99, 235),
+            accent_hover: Color::rgb(29, 78, 216),
+            accent_active: Color::rgb(30, 64, 175),
+            accent_subtle: Color::rgba(37, 99, 235, 24),
             scrim: Color::rgba(0, 0, 0, 90),
             scrim_strong: Color::rgba(0, 0, 0, 145),
             accent_text: Color::rgb(255, 255, 255),
             danger: Color::rgb(176, 30, 30),
             danger_hover: Color::rgb(198, 36, 36),
             success: Color::rgb(16, 105, 58),
-            disabled_fg: Color::rgb(112, 120, 135),
-            disabled_bg: Color::rgb(221, 225, 233),
+            disabled_fg: Color::rgb(132, 140, 154),
+            disabled_bg: Color::rgb(241, 243, 247),
             warning: Color::rgb(180, 83, 9),
             info: Color::rgb(37, 99, 235),
-            selection: Color::rgba(22, 78, 196, 140),
-            caret: Color::rgb(22, 78, 196),
+            selection: Color::rgba(37, 99, 235, 140),
+            caret: Color::rgb(37, 99, 235),
             radius_sm: 6.0,
             radius_md: 10.0,
             radius_lg: 14.0,
@@ -438,24 +477,24 @@ impl Theme {
             space_lg: 16.0,
             space_xl: 20.0,
             space_2xl: 24.0,
-            font_xs: 12.0,
+            font_xs: 11.0,
             font_sm: 13.0,
             font_md: 14.0,
-            font_lg: 15.0,
-            font_title: 17.0,
-            font_heading: 22.0,
-            control_h: 34.0,
+            font_lg: 16.0,
+            font_title: 18.0,
+            font_heading: 24.0,
+            control_h: 32.0,
             row_h: 28.0,
             row_h_compact: 24.0,
             header_h: 32.0,
             option_h: 30.0,
-            toast_h: 38.0,
+            toast_h: 36.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 18)),
-            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(16, 20, 30, 26)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(15, 23, 42, 16)),
+            shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(15, 23, 42, 24)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(16, 20, 30, 34)),
+            shadow_lg: BoxShadow::new(0.0, 14.0, 34.0, 0.0, Color::rgba(15, 23, 42, 34)),
         }
     }
 

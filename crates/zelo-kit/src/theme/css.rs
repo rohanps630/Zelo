@@ -162,8 +162,8 @@ mod tests {
         assert!(css.starts_with(":root {\n"), "block shape: {css}");
         assert!(css.contains("color-scheme: light;"), "{css}");
         assert!(css.contains("--zelo-dark: 0;"), "{css}");
-        // Light bg rgb(210, 214, 224).
-        assert!(css.contains("--zelo-bg: #d2d6e0;"), "{css}");
+        // Light bg rgb(248, 249, 251).
+        assert!(css.contains("--zelo-bg: #f8f9fb;"), "{css}");
         assert!(css.contains("--zelo-radius-full: 999px;"), "{css}");
         assert!(css.contains("--zelo-space-2xl: 24px;"), "{css}");
         assert!(css.ends_with("}\n"), "{css}");
@@ -174,8 +174,8 @@ mod tests {
         let css = Theme::dark().to_css_vars();
         assert!(css.contains("color-scheme: dark;"), "{css}");
         assert!(css.contains("--zelo-dark: 1;"), "{css}");
-        // Dark bg rgb(14, 17, 22).
-        assert!(css.contains("--zelo-bg: #0e1116;"), "{css}");
+        // Dark bg rgb(12, 14, 18).
+        assert!(css.contains("--zelo-bg: #0c0e12;"), "{css}");
         // Translucent tokens render rgba() with a stable alpha.
         assert!(css.contains("--zelo-scrim: rgba(0, 0, 0, 0.353);"), "{css}");
     }
@@ -195,14 +195,14 @@ mod tests {
         let css = Theme::css_vars_light_and_dark();
         assert!(css.contains(":root {\n"), "{css}");
         assert!(css.contains(":root[data-zelo-theme=\"dark\"] {\n"), "{css}");
-        assert!(css.contains("--zelo-bg: #0e1116;"), "{css}");
+        assert!(css.contains("--zelo-bg: #0c0e12;"), "{css}");
     }
 
     #[test]
     fn shadows_render_as_box_shadow_values() {
         let css = Theme::light().to_css_vars();
         assert!(
-            css.contains("--zelo-shadow-sm: 0px 1px 2px 0px rgba(16, 20, 30, 0.071);"),
+            css.contains("--zelo-shadow-sm: 0px 1px 2px 0px rgba(15, 23, 42, 0.063);"),
             "{css}"
         );
     }

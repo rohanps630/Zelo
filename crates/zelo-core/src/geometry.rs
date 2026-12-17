@@ -421,4 +421,64 @@ impl Color {
         let (lighter, darker) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
         (lighter + 0.05) / (darker + 0.05)
     }
+
+    /// APCA-W3 perceptual contrast, as a polarity-aware `Lc` value.
+    ///
+    /// Positive for dark ink on a light backdrop, negative for light ink
+    /// on a dark backdrop, and zero for a dead zone or identical colours.
+    /// The result is soft-clamped to `[-108.0, 108.0]`. Unlike WCAG's
+    /// ratio, `Lc` is sensitive to which surface carries the text, so it
+    /// catches low-emphasis greys that a symmetric ratio can hide.
+    #[must_use]
+    pub fn apca_lc(self, bg: Self) -> f32 {
+        let mut txt_y = self.relative_luminance();
+        let mut bg_y = bg.relative_luminance();
+        // Soft-clamp near-black levels so the curve stays smooth through zero.
+        if txt_y < 0.022 {
+            txt_y += (0.022 - txt_y).powf(1.414);
+        }
+        if bg_y < 0.022 {
+            bg_y += (0.022 - bg_y).powf(1.414);
+        }
+        let lc = if bg_y > txt_y {
+            // Normal polarity: dark ink on a light surface.
+            let sapc = bg_y.powf(0.56) - txt_y.powf(0.57);
+            if sapc < 0.027 {
+                0.0
+            } else {
+                (sapc - 0.027) * 1.14
+            }
+        } else {
+            // Reverse polarity: light ink on a dark surface.
+            let sapc = bg_y.powf(0.65) - txt_y.powf(0.62);
+            if sapc > -0.027 {
+                0.0
+            } else {
+                (sapc + 0.027) * 1.14
+            }
+        };
+        (lc * 100.0).clamp(-108.0, 108.0)
+    }
+}
+
+#[cfg(test)]
+mod apca_tests {
+    use super::*;
+
+    #[test]
+    fn apca_lc_is_polarity_aware_and_bounded() {
+        assert!(
+            Color::BLACK.apca_lc(Color::WHITE) > 75.0,
+            "dark ink on a light surface is strongly positive"
+        );
+        assert!(
+            Color::WHITE.apca_lc(Color::BLACK) < -75.0,
+            "light ink on a dark surface is strongly negative"
+        );
+        assert_eq!(
+            Color::rgb(120, 120, 120).apca_lc(Color::rgb(120, 120, 120)),
+            0.0
+        );
+        assert_eq!(Color::BLACK.apca_lc(Color::BLACK), 0.0);
+    }
 }

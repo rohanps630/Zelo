@@ -70,7 +70,7 @@ pub mod prelude {
     pub use zelo_cpu::{RenderBackend, RenderResources};
     pub use zelo_kit::{
         AccordionState, ButtonVariant, CollapsibleState, ColorPickerState, ComboboxState,
-        ContextMenuState, DrawerState, El, FieldResult, InteractionState, MenuItem,
+        ContextMenuState, ControlSize, DrawerState, El, FieldResult, InteractionState, MenuItem,
         NumberInputState, OverlayHost, OverlayKind, PopoverState, RangeSliderState, ScrollState,
         ScrollThumbMetrics, SortOrder, SplitOrientation, SplitState, Style, TableColumn,
         TableState, TextEdit, Theme, TreeNode, TreeState, VirtualList, accordion_auto, badge,
