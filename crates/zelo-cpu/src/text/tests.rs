@@ -65,20 +65,6 @@ fn bold_runs_fill_their_own_glyph_cache_entries() {
 }
 
 #[test]
-fn tracking_and_line_height_follow_the_type_scale() {
-    assert!(TextEngine::tracking(24.0) < 0.0, "headings tighten");
-    assert_eq!(
-        TextEngine::tracking(14.0),
-        0.0,
-        "body copy keeps default tracking"
-    );
-    assert!(TextEngine::tracking(11.0) > 0.0, "captions open up");
-
-    assert!(TextEngine::line_height(24.0) < TextEngine::line_height(14.0));
-    assert!(TextEngine::line_height(14.0) < TextEngine::line_height(11.0));
-}
-
-#[test]
 fn hit_test_index_lands_on_the_character_under_the_point() {
     let mut engine = TextEngine::new();
     let origin = Point::new(10.0, 10.0);
@@ -148,6 +134,7 @@ fn run<'a>(origin: Point, text: &'a str, frame: Size, wrap: bool) -> TextDraw<'a
         weight: FontWeight::Regular,
         family: TextFamily::Sans,
         font_style: FontStyle::Normal,
+        tabular_nums: false,
         color: Color::WHITE,
         frame,
         wrap,
@@ -303,6 +290,7 @@ fn ellipsis_truncates_paint_and_measure_to_the_frame() {
             weight: FontWeight::Regular,
             family: TextFamily::Sans,
             font_style: FontStyle::Normal,
+            tabular_nums: false,
             spans: &[],
             line_height: None,
             letter_spacing: None,

@@ -285,6 +285,7 @@ fn mixed_script_run_and_rtl_selection_geometry() {
         weight: FontWeight::Regular,
         family: TextFamily::Sans,
         font_style: FontStyle::Normal,
+        tabular_nums: false,
         color: Color::WHITE,
         frame: Size::new(600.0, 32.0),
         wrap: false,

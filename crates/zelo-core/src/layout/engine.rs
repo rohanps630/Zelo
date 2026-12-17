@@ -210,6 +210,7 @@ impl LayoutEngine {
                         weight: node.font_weight,
                         family: node.font_family,
                         font_style: node.font_style,
+                        tabular_nums: node.tabular_nums,
                         spans: &node.text_spans,
                         style: crate::text::TextStyle {
                             line_height: node.line_height,

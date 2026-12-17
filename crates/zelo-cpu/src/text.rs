@@ -11,6 +11,7 @@ mod ellipsis;
 mod fallback;
 mod measure;
 
+pub use contrast::boost_for_dark_ink;
 pub use fallback::{FallbackScript, FontPolicy};
 pub use measure::EngineMeasure;
 #[cfg(test)]
@@ -37,6 +38,8 @@ mod tests_span;
 mod tests_subpixel;
 #[cfg(test)]
 mod tests_t21;
+#[cfg(test)]
+mod tests_typography;
 #[cfg(test)]
 mod tests_weights;
 
@@ -66,6 +69,8 @@ pub struct MeasureStyle<'a> {
     pub family: TextFamily,
     /// Run font style (T33d), shaped exactly as paint shapes it.
     pub font_style: FontStyle,
+    /// OpenType tabular figures (`tnum`) for aligned numeric columns.
+    pub tabular_nums: bool,
     pub spans: &'a [TextSpan],
     pub line_height: Option<f32>,
     pub letter_spacing: Option<f32>,
@@ -82,6 +87,8 @@ pub struct TextDraw<'a> {
     pub family: TextFamily,
     /// Run font style (T33d); synthesis slant comes from the run itself.
     pub font_style: FontStyle,
+    /// OpenType tabular figures (`tnum`) for aligned numeric columns.
+    pub tabular_nums: bool,
     pub color: Color,
     /// Content box in logical pixels (used for alignment and vertical centering).
     pub frame: Size,
@@ -207,6 +214,7 @@ impl TextEngine {
         weight: FontWeight,
         family: TextFamily,
         font_style: FontStyle,
+        tabular_nums: bool,
         scale: f32,
         max_width: Option<f32>,
         spans: &[TextSpan],
@@ -231,6 +239,7 @@ impl TextEngine {
             weight,
             family,
             font_style,
+            tabular_nums,
             scale: scale.max(1.0),
             max_width,
             spans,
@@ -253,6 +262,15 @@ impl TextEngine {
         builder.push_default(StyleProperty::FontSize(font_size));
         builder.push_default(StyleProperty::FontWeight(ParleyWeight::new(weight.value())));
         builder.push_default(StyleProperty::FontStyle(parley_style(font_style)));
+        // Inter geometric alternates on sans; `tnum` only when a numeric
+        // column asks for it. Monospace already has uniform advances.
+        let features: parley::style::FontFeatures<'_> = match (family, tabular_nums) {
+            (TextFamily::Sans, true) => "cv01 1, ss03 1, tnum 1".into(),
+            (TextFamily::Sans, false) => "cv01 1, ss03 1".into(),
+            (TextFamily::Monospace, true) => "tnum 1".into(),
+            (TextFamily::Monospace, false) => parley::style::FontFeatures::empty(),
+        };
+        builder.push_default(StyleProperty::FontFeatures(features));
         builder.push_default(StyleProperty::LetterSpacing(spacing));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(
             height_multiple,
@@ -438,9 +456,10 @@ impl TextEngine {
                             if alpha_u8 == 0 {
                                 continue;
                             }
-                            let coverage = (f32::from(alpha_u8) / 255.0)
-                                * ctx.opacity
-                                * ctx.clip_coverage(px as u32, py as u32);
+                            let coverage =
+                                (f32::from(contrast::coverage_alpha(alpha_u8, run_color)) / 255.0)
+                                    * ctx.opacity
+                                    * ctx.clip_coverage(px as u32, py as u32);
                             surface.blend_pixel(px as u32, py as u32, run_color, coverage);
                         }
                     }

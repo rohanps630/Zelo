@@ -363,12 +363,9 @@ impl GlyphAtlas {
         } else {
             (mask, placement)
         };
-        // Text contrast (fix-batch P1/A3): boost partial coverage
-        // once, at rasterize time, so the CPU blit and the GPU
-        // texture upload of this mask stay in parity. Stored masks
-        // are display-ready alpha, not linear coverage.
-        let (mut mask, placement) = (mask, placement);
-        super::contrast::apply(&mut mask);
+        // Masks store raw linear coverage. The gamma lift is polarity-aware
+        // now: the CPU blend and the GPU mask upload apply it only for dark
+        // ink, so light-on-dark text stays crisp instead of bloating.
 
         if !self.evict_until_fits(mask.len()) {
             return None;

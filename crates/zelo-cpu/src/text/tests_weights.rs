@@ -64,6 +64,7 @@ fn bundled_weights_resolve_to_real_faces_without_synthesis() {
             weight,
             TextFamily::Sans,
             FontStyle::Normal,
+            false,
             1.0,
             None,
             &[],

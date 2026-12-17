@@ -57,6 +57,7 @@ pub enum PaintCommand<'a> {
         weight: FontWeight,
         family: zelo_core::FontFamily,
         font_style: FontStyle,
+        tabular_nums: bool,
         color: Color,
         /// Content-box size used for wrapping, alignment, and vertical centering.
         frame: Size,
@@ -208,6 +209,7 @@ impl<'a> PaintList<'a> {
             weight: run.weight,
             family: run.family,
             font_style: run.font_style,
+            tabular_nums: run.tabular_nums,
             color: run.color,
             frame: Size::new(run.frame.width.max(0.0), run.frame.height.max(0.0)),
             wrap: run.wrap,

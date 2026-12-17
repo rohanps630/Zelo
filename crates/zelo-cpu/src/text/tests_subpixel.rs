@@ -164,6 +164,7 @@ fn shaped_glyph_advances_carry_subpixel_phases() {
         FontWeight::Regular,
         TextFamily::Sans,
         FontStyle::Normal,
+        false,
         1.0,
         None,
         &[],

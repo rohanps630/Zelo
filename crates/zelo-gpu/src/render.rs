@@ -4,6 +4,11 @@ use super::masks::{path_bounds, shifted_path};
 use super::*;
 use crate::helpers::{command_key, text_mask_and_tint, text_run_needs_work};
 
+mod shadow;
+mod text;
+use shadow::push_box_shadow;
+use text::{TextPaint, push_text_decorations};
+
 impl GpuRenderer {
     pub(crate) fn render_inner(
         &mut self,
@@ -144,33 +149,7 @@ impl GpuRenderer {
                     radius,
                     shadow,
                 } => {
-                    let expanded = Rect::new(
-                        rect.x + offset.x + shadow.offset_x - shadow.spread,
-                        rect.y + offset.y + shadow.offset_y - shadow.spread,
-                        rect.width + shadow.spread * 2.0,
-                        rect.height + shadow.spread * 2.0,
-                    );
-                    base.rect = [
-                        expanded.x * scale,
-                        expanded.y * scale,
-                        expanded.width * scale,
-                        expanded.height * scale,
-                    ];
-                    // CPU parity (`shadow.rs`): the spread-adjusted shadow
-                    // radius clamps at 0 when a negative spread exceeds it.
-                    base.radius = (radius * scale + shadow.spread * scale).max(0.0);
-                    base.kind = 2.0;
-                    base.angle = shadow.blur * scale;
-                    base.fill = rgba(shadow.color);
-                    // Geometry quad covers the blur falloff beyond the SDF rect.
-                    let blur_px = (shadow.blur * scale).max(0.5);
-                    base.quad = [
-                        base.rect[0] - blur_px,
-                        base.rect[1] - blur_px,
-                        base.rect[2] + blur_px * 2.0,
-                        base.rect[3] + blur_px * 2.0,
-                    ];
-                    draws.push(Draw::Shaded(base));
+                    push_box_shadow(&mut draws, base, rect, radius, shadow, offset, scale);
                 }
                 PaintCommand::PushClip { rect, radius } => {
                     let translated = Rect::new(
@@ -222,6 +201,7 @@ impl GpuRenderer {
                     weight,
                     family,
                     font_style,
+                    tabular_nums,
                     color,
                     frame,
                     wrap,
@@ -236,6 +216,9 @@ impl GpuRenderer {
                     caret_color,
                 } => {
                     let has_colored_spans = spans.iter().any(|span| span.color.is_some());
+                    // Dark ink gets the contrast lift at upload so the GPU
+                    // matches the CPU blend; light ink stays raw and crisp.
+                    let dark_ink = color.relative_luminance() < 0.35;
                     let (mask_color, fill) = text_mask_and_tint(color, has_colored_spans);
                     // Keep transparent text when it has decorations or spans.
                     if !text_run_needs_work(color, has_colored_spans, selection.is_some()) {
@@ -255,6 +238,8 @@ impl GpuRenderer {
                         weight.value().to_bits().hash(hasher);
                         family.hash(hasher);
                         font_style.hash(hasher);
+                        tabular_nums.hash(hasher);
+                        dark_ink.hash(hasher);
                         // Coloured masks depend on the base colour (T21).
                         if has_colored_spans {
                             (color.r, color.g, color.b, color.a).hash(hasher);
@@ -296,6 +281,7 @@ impl GpuRenderer {
                                     weight,
                                     family,
                                     font_style,
+                                    tabular_nums,
                                     spans,
                                     line_height,
                                     letter_spacing,
@@ -339,6 +325,10 @@ impl GpuRenderer {
                                 },
                                 scale,
                             );
+                            let mut mask = mask;
+                            if dark_ink {
+                                zelo_cpu::boost_for_dark_ink(mask.pixels_mut());
+                            }
                             let view =
                                 self.mask_texture(key, mask.pixels(), mask.width(), mask.height());
                             (
@@ -351,17 +341,20 @@ impl GpuRenderer {
                     if let Some(view) = view {
                         // T21: selection/caret are separate shaded rects
                         // behind the glyph mask, so a blink or a colour
-                        // change never re-rasterizes or re-uploads the
-                        // mask. Geometry comes from the same parley
-                        // layout the CPU painter uses (T35b).
-                        let decorations = self.resources.text_engine_mut().selection_rects(
-                            &zelo_cpu::TextDraw {
+                        // change never re-rasterizes or re-uploads the mask.
+                        push_text_decorations(
+                            self,
+                            &mut draws,
+                            base,
+                            &TextPaint {
                                 origin,
+                                offset,
                                 text,
                                 font_size,
                                 weight,
                                 family,
                                 font_style,
+                                tabular_nums,
                                 color,
                                 frame,
                                 wrap,
@@ -377,20 +370,6 @@ impl GpuRenderer {
                             },
                             scale,
                         );
-                        for decoration in decorations {
-                            let mut rect_uniforms = base;
-                            let rect = decoration.rect;
-                            rect_uniforms.rect = physical(Rect::new(
-                                origin.x + rect.x,
-                                origin.y + rect.y,
-                                rect.width,
-                                rect.height,
-                            ));
-                            rect_uniforms.radius = 0.0;
-                            rect_uniforms.kind = 0.0;
-                            rect_uniforms.fill = rgba(decoration.color);
-                            draws.push(Draw::Shaded(rect_uniforms));
-                        }
                         // Decorations stay even when glyphs are transparent.
                         if fill[3] > 0.0 {
                             base.rect = [

@@ -139,6 +139,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
     for dark in [false, true] {
         for scale in [1.0f32, 2.0] {
             let theme = theme(dark);
+            // Translucent hairlines are sampled as painted over the canvas.
+            let border = theme.border_strong.over(theme.bg);
             let mut agent = Agent::new(
                 Runtime::new(Specimens { dark }, Size::new(900.0, 2560.0)),
                 scale,
@@ -199,8 +201,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     "{hover_label}: hover paints a focus ring (dark={dark}, scale={scale})"
                 );
                 assert_eq!(
-                    perimeter_count(&agent, bounds, theme.border_strong),
-                    perimeter_count(&agent, idle_bounds, theme.border_strong),
+                    perimeter_count(&agent, bounds, border),
+                    perimeter_count(&agent, idle_bounds, border),
                     "{hover_label}: hover thickens the border (dark={dark}, scale={scale})"
                 );
                 if idle_label == "P idle" {
@@ -225,8 +227,8 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     "{hover_label}: hover paints a focus ring (dark={dark}, scale={scale})"
                 );
                 assert_eq!(
-                    perimeter_count(&agent, bounds, theme.border_strong),
-                    perimeter_count(&agent, bounds_of(&agent, idle_label), theme.border_strong),
+                    perimeter_count(&agent, bounds, border),
+                    perimeter_count(&agent, bounds_of(&agent, idle_label), border),
                     "{hover_label}: hover thickens the border (dark={dark}, scale={scale})"
                 );
             }
@@ -238,13 +240,13 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                 "focused+hovered specimen lost its ring (dark={dark}, scale={scale})"
             );
             assert_eq!(
-                perimeter_count(&agent, field, theme.border_strong),
-                perimeter_count(&agent, bounds_of(&agent, "In idle"), theme.border_strong),
+                perimeter_count(&agent, field, border),
+                perimeter_count(&agent, bounds_of(&agent, "In idle"), border),
                 "focused+hovered specimen thickened the border (dark={dark}, scale={scale})"
             );
             // Ghost rests as a bordered pill, not bare text (B7).
             assert!(
-                perimeter_count(&agent, bounds_of(&agent, "G idle"), theme.border_strong) >= 16,
+                perimeter_count(&agent, bounds_of(&agent, "G idle"), border) >= 16,
                 "ghost idle has no resting border (dark={dark}, scale={scale})"
             );
             // Pressed differs from idle by fill (sampled left of the label).
@@ -270,7 +272,7 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
             // Disabled checkbox keeps its box; checked keeps a filled box (B5).
             let dis_box = child_bounds(&agent, "Cb off disabled", 0);
             assert!(
-                perimeter_count(&agent, dis_box, theme.border_strong) >= 12,
+                perimeter_count(&agent, dis_box, border) >= 12,
                 "disabled unchecked box has no strong border (dark={dark}, scale={scale})"
             );
             let dis_on_box = child_bounds(&agent, "Cb on disabled", 0);

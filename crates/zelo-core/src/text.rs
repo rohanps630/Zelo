@@ -186,6 +186,8 @@ pub struct MeasureSpec<'a> {
     pub family: FontFamily,
     /// Run font style (T33d); shaping backends apply it as paint does.
     pub font_style: FontStyle,
+    /// OpenType tabular figures (`tnum`) for numeric columns.
+    pub tabular_nums: bool,
     pub spans: &'a [TextSpan],
     pub style: TextStyle,
 }

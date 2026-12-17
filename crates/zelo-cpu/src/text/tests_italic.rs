@@ -102,6 +102,7 @@ fn italic_measures_through_the_style_plumbing() {
     let style = |font_style| MeasureStyle {
         weight: FontWeight::Regular,
         family: TextFamily::Sans,
+        tabular_nums: false,
         spans: &[],
         line_height: None,
         letter_spacing: None,

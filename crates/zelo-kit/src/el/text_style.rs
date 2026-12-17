@@ -53,6 +53,14 @@ impl El {
         self
     }
 
+    /// OpenType tabular figures (`tnum`) for aligned numeric columns.
+    /// Layout, paint, and hit-testing shape with the same feature flag.
+    #[must_use]
+    pub fn tabular_nums(mut self, enabled: bool) -> Self {
+        self.node.tabular_nums = enabled;
+        self
+    }
+
     /// Line-height multiple for this element's text (T33a); non-positive
     /// or NaN values are ignored (engine default applies).
     #[must_use]
@@ -99,6 +107,53 @@ impl El {
     #[must_use]
     pub fn shadow(mut self, shadow: BoxShadow) -> Self {
         self.node.shadow = Some(shadow);
+        self
+    }
+
+    /// Second elevation layer. An `inset` shadow paints inside the rounded
+    /// clip after the fill (a top highlight); any other shadow is a second
+    /// outer layer under `shadow`.
+    #[must_use]
+    pub fn shadow_secondary(mut self, shadow: BoxShadow) -> Self {
+        self.node.shadow_secondary = Some(shadow);
+        self
+    }
+
+    /// Hairline on one side only. Widths accumulate; the colour of the most
+    /// recent `border_*` call is shared by all sides (`Edges` holds widths).
+    #[must_use]
+    pub fn border_top(mut self, width: f32, color: Color) -> Self {
+        let mut edges = self.node.border_sides.unwrap_or_default();
+        edges.top = width;
+        self.node.border_sides = Some(edges);
+        self.node.border_color = color;
+        self
+    }
+
+    #[must_use]
+    pub fn border_bottom(mut self, width: f32, color: Color) -> Self {
+        let mut edges = self.node.border_sides.unwrap_or_default();
+        edges.bottom = width;
+        self.node.border_sides = Some(edges);
+        self.node.border_color = color;
+        self
+    }
+
+    #[must_use]
+    pub fn border_left(mut self, width: f32, color: Color) -> Self {
+        let mut edges = self.node.border_sides.unwrap_or_default();
+        edges.left = width;
+        self.node.border_sides = Some(edges);
+        self.node.border_color = color;
+        self
+    }
+
+    #[must_use]
+    pub fn border_right(mut self, width: f32, color: Color) -> Self {
+        let mut edges = self.node.border_sides.unwrap_or_default();
+        edges.right = width;
+        self.node.border_sides = Some(edges);
+        self.node.border_color = color;
         self
     }
 

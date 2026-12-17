@@ -101,6 +101,9 @@ pub struct BoxShadow {
     pub blur: f32,
     pub spread: f32,
     pub color: Color,
+    /// Inset shadows shade the inside of the rounded box (a top highlight)
+    /// instead of projecting outside it.
+    pub inset: bool,
 }
 
 impl BoxShadow {
@@ -115,6 +118,16 @@ impl BoxShadow {
             blur,
             spread,
             color,
+            inset: false,
+        }
+    }
+
+    /// Inner shadow painted inside the node's rounded clip.
+    #[must_use]
+    pub const fn inset(offset_x: f32, offset_y: f32, blur: f32, spread: f32, color: Color) -> Self {
+        Self {
+            inset: true,
+            ..Self::new(offset_x, offset_y, blur, spread, color)
         }
     }
 

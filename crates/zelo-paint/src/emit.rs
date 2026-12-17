@@ -6,8 +6,9 @@ use super::{DirtyRegions, PaintList, TextRunSpec};
 
 mod helpers;
 mod hidden;
+mod surface;
 
-use helpers::{dirty_bounds, focus_ring_of};
+use helpers::{dirty_bounds, focus_ring_of, focus_ring_radius};
 use hidden::dirty_hidden_subtree;
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
@@ -304,10 +305,8 @@ fn emit_tree(
             // Elevation paints behind the surface and outside its own
             // clip, so a clipped card still casts its shadow onto the
             // canvas below it.
-            if !node.bounds.is_empty()
-                && let Some(shadow) = node.shadow
-            {
-                paint.push_box_shadow(node.bounds, node.radius, shadow);
+            if !node.bounds.is_empty() {
+                surface::push_outer_shadows(paint, node);
             }
 
             // Effective state: this node is the target, or it is a part
@@ -345,7 +344,7 @@ fn emit_tree(
                 );
                 paint.push_rounded_rect(
                     ring_rect,
-                    node.radius + reach,
+                    focus_ring_radius(node.radius, node.bounds, reach),
                     Color::TRANSPARENT,
                     width,
                     color,
@@ -387,6 +386,13 @@ fn emit_tree(
                         border_color,
                     );
                 }
+            }
+
+            // Inset highlights and per-side hairlines sit on top of the
+            // fill; the rounded clip above keeps both inside its corners.
+            if !node.bounds.is_empty() {
+                surface::push_inset_shadows(paint, node);
+                surface::push_border_sides(paint, node, border_color);
             }
 
             if !node.bounds.is_empty()
@@ -431,6 +437,7 @@ fn emit_tree(
                     .selection(selection)
                     .spans(&node.text_spans);
                 spec.font_style = node.font_style;
+                spec.tabular_nums = node.tabular_nums;
                 spec.line_height = node.line_height;
                 spec.letter_spacing = node.letter_spacing;
                 spec.text_overflow = node.text_overflow;

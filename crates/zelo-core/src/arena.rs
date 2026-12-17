@@ -4,7 +4,7 @@ use slotmap::{Key as _, SlotMap, new_key_type};
 use smallvec::SmallVec;
 
 use crate::action::ActionId;
-use crate::geometry::{BoxShadow, Color, Point, Rect, Size};
+use crate::geometry::{BoxShadow, Color, Edges, Point, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
 use crate::layout::LayoutStyle;
@@ -137,6 +137,8 @@ pub struct Node {
     pub line_height: Option<f32>,
     /// Extra letter-spacing in logical pixels; `None` = engine default (T33b).
     pub letter_spacing: Option<f32>,
+    /// Enables OpenType tabular figures (`tnum`) so numeric columns align.
+    pub tabular_nums: bool,
     /// Overflow behaviour for unwrapped text wider than the box (T33c).
     pub text_overflow: Option<crate::text::TextOverflow>,
     /// Measured text extent filled by layout and reused by paint for alignment.
@@ -162,70 +164,16 @@ pub struct Node {
     pub radius: f32,
     /// Soft elevation painted behind the node's surface, if any.
     pub shadow: Option<BoxShadow>,
+    /// Second shadow layer. With `inset == true` it paints inside the
+    /// node's rounded clip (the top highlight); otherwise it is another
+    /// outer layer under `shadow`.
+    pub shadow_secondary: Option<BoxShadow>,
+    /// Per-side border widths. When set, thin filled edge rects replace the
+    /// uniform `border_width`/`border_color` stroke identically on every backend.
+    pub border_sides: Option<Edges>,
 }
 
-impl Default for Node {
-    fn default() -> Self {
-        Self {
-            parent: None,
-            key: None,
-            children: SmallVec::new(),
-            dirty: DirtyFlags::ALL,
-            layout: LayoutStyle::default(),
-            bounds: Rect::ZERO,
-            prev_bounds: Rect::ZERO,
-            offset: Point::ZERO,
-            prev_offset: Point::ZERO,
-            opacity: 1.0,
-            visible: true,
-            pointer_events: true,
-            focusable: false,
-            focused: false,
-            paint_focus_ring: false,
-            disabled: false,
-            role: SemanticRole::Container,
-            checked: None,
-            numeric: None,
-            expanded: None,
-            level: None,
-            invalid: false,
-            required: false,
-            description: None,
-            live: None,
-            interaction_styles: None,
-            action: None,
-            extras: None,
-            label: None,
-            text: None,
-            font_size: 14.0,
-            font_weight: FontWeight::Regular,
-            font_family: FontFamily::Sans,
-            font_style: FontStyle::Normal,
-            text_align: TextAlign::Start,
-            center_vertical: false,
-            wrap: true,
-            line_height: None,
-            letter_spacing: None,
-            text_overflow: None,
-            text_size: Size::ZERO,
-            selection: None,
-            selection_color: None,
-            caret_color: None,
-            icon: None,
-            gradient: None,
-            path: None,
-            text_spans: SmallVec::new(),
-            image: None,
-            image_fit: ImageFit::Contain,
-            bg_color: None,
-            fg_color: None,
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            radius: 0.0,
-            shadow: None,
-        }
-    }
-}
+mod node_default;
 
 /// Error returned when violating phase-locked arena invariants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

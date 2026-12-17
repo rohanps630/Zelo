@@ -21,6 +21,7 @@ fn distinct_glyphs(engine: &mut TextEngine, scale: f32) -> (usize, usize) {
         FontWeight::Regular,
         TextFamily::Sans,
         FontStyle::Normal,
+        false,
         scale,
         None,
         &[],

@@ -68,6 +68,7 @@ impl TextMeasure for EngineMeasure<'_> {
                 weight,
                 family,
                 font_style: FontStyle::Normal,
+                tabular_nums: false,
                 spans,
                 line_height: None,
                 letter_spacing: None,
@@ -92,6 +93,7 @@ impl TextMeasure for EngineMeasure<'_> {
                 weight: spec.weight,
                 family: spec.family,
                 font_style: spec.font_style,
+                tabular_nums: spec.tabular_nums,
                 spans: spec.spans,
                 line_height: spec.style.line_height,
                 letter_spacing: spec.style.letter_spacing,
@@ -106,11 +108,13 @@ impl TextEngine {
     #[must_use]
     pub fn tracking(font_size: f32) -> f32 {
         if font_size >= 20.0 {
-            -0.2
-        } else if font_size <= 12.0 {
-            0.2
-        } else {
+            -0.02 * font_size
+        } else if font_size >= 16.0 {
+            -0.012 * font_size
+        } else if font_size > 12.0 {
             0.0
+        } else {
+            0.15
         }
     }
 
@@ -176,6 +180,7 @@ impl TextEngine {
                 weight,
                 family,
                 font_style: FontStyle::Normal,
+                tabular_nums: false,
                 spans: &[],
                 line_height: None,
                 letter_spacing: None,
@@ -211,6 +216,7 @@ impl TextEngine {
                 style.weight,
                 style.family,
                 style.font_style,
+                style.tabular_nums,
                 scale,
                 None,
                 style.spans,
@@ -225,6 +231,7 @@ impl TextEngine {
                     style.weight,
                     style.family,
                     style.font_style,
+                    style.tabular_nums,
                     scale,
                     max * scale,
                     style.spans,
@@ -238,6 +245,7 @@ impl TextEngine {
                     style.weight,
                     style.family,
                     style.font_style,
+                    style.tabular_nums,
                     scale,
                     Some(max),
                     style.spans,
@@ -254,6 +262,7 @@ impl TextEngine {
             style.weight,
             style.family,
             style.font_style,
+            style.tabular_nums,
             scale,
             max_width,
             style.spans,
