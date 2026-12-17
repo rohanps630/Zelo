@@ -112,7 +112,13 @@ fn pass_timer_resolves_after_opt_in() {
     if !saw_ok_render {
         return; // every frame timed out under load: inconclusive
     }
-    let ms = resolved.expect("pass duration resolves within 64 frames");
+    assert!(
+        resolved.is_some(),
+        "pass duration resolves within 64 frames"
+    );
+    let Some(ms) = resolved else {
+        return; // unreachable: the assert above fired first
+    };
     assert!(ms.is_finite() && ms >= 0.0, "duration is sane: {ms} ms");
 }
 
