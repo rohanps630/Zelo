@@ -378,10 +378,10 @@ impl Theme {
             toast_h: 38.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 120)),
-            shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(0, 0, 0, 150)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(0, 0, 0, 90)),
+            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(0, 0, 0, 115)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(0, 0, 0, 170)),
+            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(0, 0, 0, 135)),
         }
     }
 
@@ -452,10 +452,10 @@ impl Theme {
             toast_h: 38.0,
             scroll_pad: 8.0,
             field_max_w: 480.0,
-            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 26)),
-            shadow_md: BoxShadow::new(0.0, 6.0, 18.0, 0.0, Color::rgba(16, 20, 30, 34)),
+            shadow_sm: BoxShadow::new(0.0, 1.0, 2.0, 0.0, Color::rgba(16, 20, 30, 18)),
+            shadow_md: BoxShadow::new(0.0, 4.0, 14.0, 0.0, Color::rgba(16, 20, 30, 26)),
             text_role_overrides: [None; 7],
-            shadow_lg: BoxShadow::new(0.0, 14.0, 36.0, 0.0, Color::rgba(16, 20, 30, 44)),
+            shadow_lg: BoxShadow::new(0.0, 10.0, 28.0, 0.0, Color::rgba(16, 20, 30, 34)),
         }
     }
 

@@ -202,7 +202,7 @@ mod tests {
     fn shadows_render_as_box_shadow_values() {
         let css = Theme::light().to_css_vars();
         assert!(
-            css.contains("--zelo-shadow-sm: 0px 1px 2px 0px rgba(16, 20, 30, 0.102);"),
+            css.contains("--zelo-shadow-sm: 0px 1px 2px 0px rgba(16, 20, 30, 0.071);"),
             "{css}"
         );
     }
