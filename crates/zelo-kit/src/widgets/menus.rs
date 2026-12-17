@@ -338,13 +338,7 @@ fn menu_row_core(theme: &Theme, item: MenuItem<'_>, mode: super::PaintMode) -> E
         }
     }
     if let Some(shortcut) = item.shortcut {
-        row = row.child(
-            crate::text(shortcut)
-                .font_size(theme.font_xs)
-                .font_weight(FontWeight::Regular)
-                .fg(theme.text_muted)
-                .text_wrap(false),
-        );
+        row = row.child(super::chrome::kbd(theme, shortcut));
     }
     row
 }

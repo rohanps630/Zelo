@@ -67,6 +67,39 @@ pub fn count_color<A: App>(agent: &Agent<Runtime<A>>, rect: Rect, color: Color) 
     count
 }
 
+/// Pixels within `tolerance` per channel of `color` (for antialiased glyphs
+/// whose thinner strokes never land on a fully-opaque pixel).
+pub fn count_near_color<A: App>(
+    agent: &Agent<Runtime<A>>,
+    rect: Rect,
+    color: Color,
+    tolerance: i32,
+) -> usize {
+    let scale = agent.scale_factor();
+    let surface = agent.target().surface();
+    let width = surface.width() as i32;
+    let pixels = surface.pixels();
+    let x0 = ((rect.x * scale).floor() as i32).max(0);
+    let y0 = ((rect.y * scale).floor() as i32).max(0);
+    let x1 = (((rect.x + rect.width) * scale).ceil() as i32).min(width);
+    let y1 = (((rect.y + rect.height) * scale).ceil() as i32).min(surface.height() as i32);
+    let mut count = 0usize;
+    for y in y0..y1.max(y0) {
+        for x in x0..x1.max(x0) {
+            let at = ((y * width + x) * 4) as usize;
+            let near = |index: usize, channel: u8| {
+                pixels
+                    .get(at + index)
+                    .is_some_and(|v| (i32::from(*v) - i32::from(channel)).abs() <= tolerance)
+            };
+            if near(0, color.r) && near(1, color.g) && near(2, color.b) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// Colour pixels in the band *outside* `bounds` (the outer-ring band).
 pub fn band_count<A: App>(agent: &Agent<Runtime<A>>, bounds: Rect, color: Color) -> usize {
     let grown = Rect::new(

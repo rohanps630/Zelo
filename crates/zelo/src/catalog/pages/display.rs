@@ -1,10 +1,13 @@
 //! Display pages: Text, Badge, Progress, Image, and Divider, each on the
 //! shared template with a live preview and a prop-driving playground.
 
-use zelo_core::{AlignItems, FlexWrap, FontStyle, FontWeight, ImageFit, Overflow, TextAlign};
+use zelo_core::{
+    AlignItems, FlexWrap, FontStyle, FontWeight, IconKind, ImageFit, Overflow, TextAlign,
+};
 use zelo_kit::{
-    ButtonVariant, El, Theme, badge, button_auto, button_styled, checkbox_auto, col, divider,
-    divider_vertical, image, progress, row, text,
+    ButtonVariant, CalloutTone, ControlSize, El, Theme, badge, button_auto, button_styled, callout,
+    checkbox_auto, col, divider, divider_vertical, empty_state, icon_button, image, kbd, progress,
+    row, segmented_control, spinner, text,
 };
 
 use super::super::Catalog;
@@ -332,6 +335,51 @@ fn image_page(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, _m: &Metrics) -
 }
 
 /// Hairlines that stay one physical pixel wide; orientation is a prop.
+/// Desktop chrome primitives shown together: icon buttons, keycaps,
+/// segmented control, spinner, callout, and empty state.
+fn chrome_gallery(theme: &Theme) -> El {
+    col()
+        .gap(theme.space_md)
+        .child(stage::label(theme, "Desktop chrome"))
+        .child(
+            row()
+                .gap(theme.space_sm)
+                .align(AlignItems::Center)
+                .wrap(FlexWrap::Wrap)
+                .children([
+                    icon_button(
+                        theme,
+                        IconKind::Settings,
+                        "Settings",
+                        ButtonVariant::Secondary,
+                        ControlSize::Md,
+                        true,
+                    ),
+                    kbd(theme, "⌘K"),
+                    spinner(theme, 0.25, 16.0),
+                ]),
+        )
+        .child(segmented_control(
+            theme,
+            &["D", "W", "M"],
+            1,
+            ControlSize::Sm,
+        ))
+        .child(callout(
+            theme,
+            CalloutTone::Info,
+            "Tip",
+            "Hover and focus stay paint-only.",
+        ))
+        .child(empty_state(
+            theme,
+            IconKind::Info,
+            "Nothing here",
+            "Add an item to begin.",
+            None,
+        ))
+}
+
 fn divider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     let (preview, preview_label, snippet) = if catalog.divider_vertical {
         (
@@ -376,7 +424,10 @@ fn divider_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>) -> El {
     if catalog.divider_vertical {
         vertical = vertical.border(theme.border_thick, theme.focus_ring);
     }
-    let playground = stage::chip_row(vec![horizontal, vertical]);
+    let playground = col()
+        .gap(theme.space_md)
+        .child(stage::chip_row(vec![horizontal, vertical]))
+        .child(chrome_gallery(theme));
     template::page(
         theme,
         PageId::Divider,

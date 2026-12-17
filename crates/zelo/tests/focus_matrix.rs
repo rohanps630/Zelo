@@ -320,7 +320,7 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
             );
             // Stepper paints the Minus icon, not an ASCII hyphen (B8).
             let stepper = bounds_of(&agent, "Qty decrease");
-            let minus_ink = count_color(
+            let minus_ink = count_near_color(
                 &agent,
                 Rect::new(
                     stepper.x + 9.0,
@@ -329,10 +329,12 @@ fn interaction_state_matrix_reads_at_1x() -> Result<(), Box<dyn std::error::Erro
                     stepper.height - 18.0,
                 ),
                 theme.text,
+                80,
             );
             assert!(
+                // Crisper 0.095 stroke is antialiased; count near-ink pixels.
                 minus_ink >= 6,
-                "stepper minus glyph missing (dark={dark}, scale={scale})"
+                "stepper minus glyph missing (dark={dark}, scale={scale}, ink={minus_ink})"
             );
             let arena = agent.arena();
             let minus_icon = arena.iter().any(|(_, node)| {
