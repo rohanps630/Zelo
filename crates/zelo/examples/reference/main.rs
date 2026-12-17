@@ -92,6 +92,12 @@ pub fn main() -> ExitCode {
     }
 
     // Windowed entry (manual smoke path; not exercised by CI).
+    // Opt-in power observer: the 1 Hz sampler thread feeds the atomic
+    // snapshot the winit runner already reads every frame, so spring
+    // pacing relaxes on battery / low-power without the UI thread ever
+    // probing the OS. The handle lives until `run` returns; the
+    // headless journeys above never start it (thread-free).
+    let _power_monitor = zelo::platform::start_power_monitor();
     let options = WindowOptions {
         app_name: Some("Zelo Reference".to_owned()),
         min_size: Some(Size::new(480.0, 360.0)),
