@@ -33,6 +33,7 @@ mod render;
 mod shader;
 mod shared_gpu;
 mod staging;
+pub mod timing;
 
 #[cfg(test)]
 mod staging_tests;
@@ -55,6 +56,7 @@ use encode::{DrawUniforms, rgba};
 
 pub use presenter::WgpuPresenter;
 pub use shared_gpu::SharedGpu;
+pub use timing::GpuPassTimer;
 
 use device::{build_gpu_device, build_pipeline, create_device, make_target};
 
