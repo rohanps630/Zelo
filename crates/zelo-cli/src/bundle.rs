@@ -147,6 +147,22 @@ fn xml_escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// The ten standard macOS `.iconset` entries and their exact pixel sizes.
+/// Passing one raw PNG to all ten makes macOS scale it itself and produces
+/// blurry/mis-sized variants; resizing per entry keeps every raster crisp.
+const ICONSET_ENTRIES: [(&str, u32); 10] = [
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024),
+];
+
 /// Converts `icon` (any PNG) to `Resources/AppIcon.icns` via the platform
 /// `iconutil`, when present. Returns whether an icon file was written.
 fn convert_icon(icon: &Path, resources: &Path) -> bool {
@@ -166,19 +182,21 @@ fn convert_icon(icon: &Path, resources: &Path) -> bool {
         eprintln!("cannot create {}; skipping icon", iconset.display());
         return false;
     }
-    for name in [
-        "icon_16x16.png",
-        "icon_16x16@2x.png",
-        "icon_32x32.png",
-        "icon_32x32@2x.png",
-        "icon_128x128.png",
-        "icon_128x128@2x.png",
-        "icon_256x256.png",
-        "icon_256x256@2x.png",
-        "icon_512x512.png",
-        "icon_512x512@2x.png",
-    ] {
-        let _ = std::fs::copy(icon, iconset.join(name));
+    for (name, pixels) in ICONSET_ENTRIES {
+        let dest = iconset.join(name);
+        let resized = std::process::Command::new("sips")
+            .arg("-z")
+            .arg(pixels.to_string())
+            .arg(pixels.to_string())
+            .arg(icon)
+            .arg("--out")
+            .arg(&dest)
+            .output()
+            .is_ok_and(|output| output.status.success() && dest.exists());
+        if !resized {
+            // `sips` is macOS-only; keep the previous behaviour elsewhere.
+            let _ = std::fs::copy(icon, &dest);
+        }
     }
     let dest = resources.join("AppIcon.icns");
     let converted = std::process::Command::new("iconutil")
@@ -197,4 +215,37 @@ fn convert_icon(icon: &Path, resources: &Path) -> bool {
         );
     }
     converted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iconset_entries_cover_all_ten_standard_sizes() {
+        assert_eq!(ICONSET_ENTRIES.len(), 10);
+        let expected = [
+            ("icon_16x16.png", 16),
+            ("icon_16x16@2x.png", 32),
+            ("icon_32x32.png", 32),
+            ("icon_32x32@2x.png", 64),
+            ("icon_128x128.png", 128),
+            ("icon_128x128@2x.png", 256),
+            ("icon_256x256.png", 256),
+            ("icon_256x256@2x.png", 512),
+            ("icon_512x512.png", 512),
+            ("icon_512x512@2x.png", 1024),
+        ];
+        assert_eq!(ICONSET_ENTRIES, expected);
+        for (index, (name, pixels)) in ICONSET_ENTRIES.iter().enumerate() {
+            assert!(name.starts_with("icon_") && name.ends_with(".png"));
+            assert!(*pixels > 0, "{name} has a real raster size");
+            assert!(
+                ICONSET_ENTRIES[index + 1..]
+                    .iter()
+                    .all(|(other, _)| other != name),
+                "{name} is listed once"
+            );
+        }
+    }
 }

@@ -358,10 +358,10 @@ fn has_name(node: &zelo_core::Node) -> bool {
     labelled || text
 }
 
-fn check_names(arena: &zelo_core::Arena, out: &mut Vec<Diagnostic>) {
+pub(crate) fn check_names(arena: &zelo_core::Arena, out: &mut Vec<Diagnostic>) {
     for (id, node) in arena.iter() {
         let interactive = node.focusable || node.role.is_control();
-        if interactive && node.visible && !node.disabled && !has_name(node) {
+        if interactive && zelo_core::is_effectively_visible(arena, id) && !has_name(node) {
             out.push(issue(
                 "a11y.missing_name",
                 Severity::Error,

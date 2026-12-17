@@ -52,3 +52,43 @@ fn full_three_phase_pipeline_passes_invariants_across_dprs()
     arena.transition_phase(FramePhase::InputMutation)?;
     Ok(())
 }
+
+#[test]
+fn inert_ancestors_suppress_zero_size_and_missing_name_findings()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (visible, disabled) in [(false, false), (true, true)] {
+        let mut arena = Arena::new();
+        let root = arena.insert(Node {
+            bg_color: Some(Color::WHITE),
+            ..Node::default()
+        })?;
+        let wrapper = arena.insert(Node {
+            visible,
+            disabled,
+            ..Node::default()
+        })?;
+        arena.append_child(root, wrapper)?;
+        // An unlabelled, zero-sized focusable button would violate both
+        // ZeroSizedVisible and a11y.missing_name if its own flags were all
+        // that mattered.
+        let button = arena.insert(Node {
+            role: SemanticRole::Button,
+            focusable: true,
+            ..Node::default()
+        })?;
+        arena.append_child(wrapper, button)?;
+
+        let violations = check_invariants_located(&arena, Rect::new(0.0, 0.0, 300.0, 200.0));
+        assert!(
+            violations.is_empty(),
+            "an inert ancestor must suppress findings: {violations:?}"
+        );
+        let mut diagnostics = Vec::new();
+        crate::verify::check_names(&arena, &mut diagnostics);
+        assert!(
+            diagnostics.is_empty(),
+            "an inert control needs no accessible name: {diagnostics:?}"
+        );
+    }
+    Ok(())
+}

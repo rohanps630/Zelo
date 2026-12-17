@@ -35,7 +35,9 @@ pub fn check_invariants_located(arena: &Arena, viewport: Rect) -> Vec<Located> {
     let mut interactive = Vec::new();
 
     for (id, node) in arena.iter() {
-        if !node.visible {
+        // Match hit-testing and focus: a hidden/disabled ancestor makes the
+        // whole subtree inert, so it paints and announces nothing.
+        if !zelo_core::is_effectively_visible(arena, id) {
             continue;
         }
         if node.bounds.is_empty() && (node.focusable || node.label.is_some()) {

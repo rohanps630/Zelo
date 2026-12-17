@@ -105,7 +105,7 @@ const PROBE_VIEWPORT: Size = Size::new(320.0, 800.0);
 const SETTLE_FRAMES: u32 = 3;
 
 /// Opens each 320px overlay in turn and returns their located violations.
-fn probe_narrow_overlays(dpr: f32) -> Result<Vec<Located>, Box<dyn std::error::Error>> {
+fn probe_narrow_overlays(dpr: f32, dark: bool) -> Result<Vec<Located>, Box<dyn std::error::Error>> {
     let mut located: Vec<Located> = Vec::new();
     let size = Size::new(320.0, SWEEP_HEIGHT);
     for (page, trigger) in [
@@ -113,7 +113,7 @@ fn probe_narrow_overlays(dpr: f32) -> Result<Vec<Located>, Box<dyn std::error::E
         (PageId::Menu, "Open menu"),
         (PageId::Select, "Choose an option"),
     ] {
-        let mut agent = Agent::new(Runtime::new(Catalog::with_page(page, true), size), dpr);
+        let mut agent = Agent::new(Runtime::new(Catalog::with_page(page, dark), size), dpr);
         // Mount, one height-convergence rebuild, then two clean frames.
         agent.wait_until_quiescent(SETTLE_FRAMES + 2)?;
         agent.click_label_nth(trigger, 0)?;
@@ -197,7 +197,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
     let mut all_located: Vec<Located> = Vec::new();
     for (theme_name, dark) in [("dark", true), ("light", false)] {
         for &dpr in dprs {
-            let overlay = probe_narrow_overlays(dpr)?;
+            let overlay = probe_narrow_overlays(dpr, dark)?;
             violations_total += overlay.len();
             all_located.extend(overlay);
             if let Some(dir) = png_dir {
