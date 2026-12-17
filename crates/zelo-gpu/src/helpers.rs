@@ -476,3 +476,13 @@ pub(crate) fn text_mask_and_tint(color: Color, has_colored_spans: bool) -> (Colo
         (Color::WHITE, crate::encode::rgba(color))
     }
 }
+
+/// Transparent text still carries a visible selection or caret: those rects
+/// are separate shaded draws and must not be dropped with the glyph quad.
+pub(crate) fn text_run_needs_work(
+    color: Color,
+    has_colored_spans: bool,
+    has_selection: bool,
+) -> bool {
+    has_selection || color.a != 0 || has_colored_spans
+}

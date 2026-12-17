@@ -2,7 +2,7 @@
 
 use super::masks::{path_bounds, shifted_path};
 use super::*;
-use crate::helpers::{command_key, text_mask_and_tint};
+use crate::helpers::{command_key, text_mask_and_tint, text_run_needs_work};
 
 impl GpuRenderer {
     pub(crate) fn render_inner(
@@ -237,8 +237,8 @@ impl GpuRenderer {
                 } => {
                     let has_colored_spans = spans.iter().any(|span| span.color.is_some());
                     let (mask_color, fill) = text_mask_and_tint(color, has_colored_spans);
-                    // No glyphs to draw and no span colour to inherit.
-                    if color.a == 0 && !has_colored_spans {
+                    // Keep transparent text when it has decorations or spans.
+                    if !text_run_needs_work(color, has_colored_spans, selection.is_some()) {
                         continue;
                     }
                     // CPU parity (`text.rs`): key on the rounded row phase,
@@ -391,20 +391,23 @@ impl GpuRenderer {
                             rect_uniforms.fill = rgba(decoration.color);
                             draws.push(Draw::Shaded(rect_uniforms));
                         }
-                        base.rect = [
-                            (origin.x + offset.x) * scale,
-                            row_px,
-                            est_w * scale,
-                            est_h * scale,
-                        ];
-                        base.kind = 3.0;
-                        base.fill = fill;
-                        draws.push(Draw::Textured {
-                            uniforms: base,
-                            view,
-                            id: key,
-                            linear: false,
-                        });
+                        // Decorations stay even when glyphs are transparent.
+                        if fill[3] > 0.0 {
+                            base.rect = [
+                                (origin.x + offset.x) * scale,
+                                row_px,
+                                est_w * scale,
+                                est_h * scale,
+                            ];
+                            base.kind = 3.0;
+                            base.fill = fill;
+                            draws.push(Draw::Textured {
+                                uniforms: base,
+                                view,
+                                id: key,
+                                linear: false,
+                            });
+                        }
                     }
                 }
                 PaintCommand::Icon { rect, kind, color } => {

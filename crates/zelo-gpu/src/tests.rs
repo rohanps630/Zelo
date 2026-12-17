@@ -3,7 +3,10 @@
 //! anti-aliased edges).
 
 use super::*;
-use crate::{encode::finalize_uniforms, helpers::text_mask_and_tint};
+use crate::{
+    encode::finalize_uniforms,
+    helpers::{text_mask_and_tint, text_run_needs_work},
+};
 use zelo_core::{
     Color, GradientStop, LinearGradient, PathData, PathSegment, PathStyle, Point, Rect,
 };
@@ -328,6 +331,24 @@ fn colored_spans_are_not_multiplied_by_the_base_text_tint() {
     let (mask, tint) = text_mask_and_tint(base, false);
     assert_eq!(mask, Color::WHITE, "uncolored runs share one white mask");
     assert_eq!(tint, rgba(base), "uncolored runs tint at draw time");
+}
+
+#[test]
+fn transparent_text_keeps_its_selection_and_caret_draws() {
+    let transparent = Color::TRANSPARENT;
+    assert!(
+        !text_run_needs_work(transparent, false, false),
+        "invisible text with no decoration does no work"
+    );
+    assert!(
+        text_run_needs_work(transparent, false, true),
+        "a transparent input still draws its selection/caret"
+    );
+    assert!(
+        text_run_needs_work(transparent, true, false),
+        "coloured spans paint even with a transparent base tint"
+    );
+    assert!(text_run_needs_work(Color::WHITE, false, false));
 }
 
 #[test]

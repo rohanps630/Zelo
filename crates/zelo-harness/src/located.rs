@@ -29,15 +29,40 @@ pub const DEFAULT_REPORT_CAP: usize = 20;
 /// Codes are `ZELO-017`…`ZELO-022` by kind (see `docs/ERRORS.md`); severity
 /// ranks blocking problems (offscreen focus, overlaps, clipping) as errors
 /// and polish problems (zero size, contrast, text overflow) as warnings.
+/// `(visible, disabled)` for `id` and its ancestors. Visibility gates the
+/// paint walk; disabled nodes still paint, so they stay in layout/paint
+/// checks — only contrast is WCAG-exempt for them.
+fn paint_state(arena: &Arena, id: NodeId) -> (bool, bool) {
+    let mut cursor = Some(id);
+    let mut steps = 0usize;
+    let mut disabled = false;
+    while let Some(current) = cursor {
+        steps += 1;
+        if steps > arena.len() {
+            return (false, disabled);
+        }
+        let Some(node) = arena.get(current) else {
+            return (false, disabled);
+        };
+        if !node.visible {
+            return (false, disabled);
+        }
+        disabled |= node.disabled;
+        cursor = node.parent;
+    }
+    (true, disabled)
+}
+
 #[must_use]
 pub fn check_invariants_located(arena: &Arena, viewport: Rect) -> Vec<Located> {
     let mut found: Vec<(InvariantViolation, NodeId)> = Vec::new();
     let mut interactive = Vec::new();
 
     for (id, node) in arena.iter() {
-        // Match hit-testing and focus: a hidden/disabled ancestor makes the
-        // whole subtree inert, so it paints and announces nothing.
-        if !zelo_core::is_effectively_visible(arena, id) {
+        // A hidden subtree paints nothing. A disabled one still does, so
+        // only the WCAG contrast checks below skip it.
+        let (visible, disabled) = paint_state(arena, id);
+        if !visible {
             continue;
         }
         if node.bounds.is_empty() && (node.focusable || node.label.is_some()) {
@@ -82,7 +107,8 @@ pub fn check_invariants_located(arena: &Arena, viewport: Rect) -> Vec<Located> {
         // composited over its ancestors' (the usual pattern — muted text in
         // a bare child of a card — used to escape this check entirely).
         // Large text (WCAG: >= 18px, or >= 14px bold) requires only 3:1.
-        if let Some(fg) = node.fg_color
+        if !disabled
+            && let Some(fg) = node.fg_color
             && let Some(bg) = effective_background(arena, Some(id))
         {
             let large = node.font_size >= 18.0
@@ -100,7 +126,9 @@ pub fn check_invariants_located(arena: &Arena, viewport: Rect) -> Vec<Located> {
                 ));
             }
         }
-        contrast::check_state_contrast(arena, id, node, &mut found);
+        if !disabled {
+            contrast::check_state_contrast(arena, id, node, &mut found);
+        }
         if let Some(parent_id) = node.parent
             && let Some(parent) = arena.get(parent_id)
             && !parent.bounds.is_empty()
