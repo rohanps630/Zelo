@@ -3,7 +3,9 @@
 //! styles the styled form would compute from a hovered/pressed/focused
 //! `InteractionState`.
 
-use zelo_core::{Arena, FlexDirection, FontFamily, NodeId, PhaseError, SemanticRole, TextAlign};
+use zelo_core::{
+    Arena, Color, FlexDirection, FontFamily, NodeId, PhaseError, SemanticRole, TextAlign,
+};
 use zelo_kit::{
     AccordionState, CollapsibleState, ColorPickerState, ComboboxState, ContextMenuState, El,
     MenuItem, NumberInputState, RangeSliderState, ScrollState, SplitOrientation, SplitState,
@@ -130,8 +132,19 @@ fn split_handle_and_scrollbar_thumb_declare_styles() -> Result<(), PhaseError> {
     scroll.set_viewport_height(200.0);
     let (arena, root) = mount(scrollbar_interactive_auto(&theme, 200.0, &scroll, "Page"))?;
     let thumb = node_at(&arena, child(&arena, root, 1));
-    assert_eq!(thumb.bg_color, Some(theme.border_strong), "resting thumb");
-    assert_eq!(styles(&thumb).hover_bg, Some(theme.text_muted));
+    // Resting thumb is translucent border_strong (recedes on dark
+    // surfaces); hover strengthens to translucent text_muted.
+    let strong = theme.border_strong;
+    assert_eq!(
+        thumb.bg_color,
+        Some(Color::rgba(strong.r, strong.g, strong.b, 110)),
+        "resting thumb"
+    );
+    let muted = theme.text_muted;
+    assert_eq!(
+        styles(&thumb).hover_bg,
+        Some(Color::rgba(muted.r, muted.g, muted.b, 205))
+    );
     assert_eq!(styles(&thumb).active_bg, Some(theme.accent));
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! Desktop data and layout widgets: resizable `SplitPane` and sortable `Table`.
 
-use zelo_core::{AlignItems, FontWeight, Overflow, Rect, SemanticRole, TextAlign};
+use zelo_core::{AlignItems, Color, FontWeight, Overflow, Rect, SemanticRole, TextAlign};
 
 use super::containers::scroll_view_stateful_padded;
 use crate::{El, InteractionState, ScrollState, Theme, divider};
@@ -333,15 +333,25 @@ pub(crate) fn scrollbar_core(
 ) -> El {
     let track_rect = Rect::new(0.0, 0.0, 12.0, height);
     let metrics = state.thumb_metrics(track_rect);
+    // Translucent at rest (a solid bar glares on dark surfaces);
+    // hover strengthens, drag goes full accent.
+    let rest = {
+        let c = theme.border_strong;
+        Color::rgba(c.r, c.g, c.b, 110)
+    };
+    let hovered = {
+        let c = theme.text_muted;
+        Color::rgba(c.r, c.g, c.b, 205)
+    };
     let (thumb_color, thumb_width) = match mode.baked() {
         Some(interaction) => {
             let active = state.is_dragging() || interaction.is_pressed();
             let color = if active {
                 theme.accent
             } else if interaction.is_hovered() {
-                theme.text_muted
+                hovered
             } else {
-                theme.border_strong
+                rest
             };
             let width = if active || interaction.is_hovered() {
                 6.0
@@ -351,12 +361,12 @@ pub(crate) fn scrollbar_core(
             (color, width)
         }
         None => {
-            let rest = if state.is_dragging() {
+            let color = if state.is_dragging() {
                 theme.accent
             } else {
-                theme.border_strong
+                rest
             };
-            (rest, 4.0)
+            (color, 4.0)
         }
     };
     let top = (metrics.thumb_top - metrics.track_top).max(0.0);
@@ -367,7 +377,7 @@ pub(crate) fn scrollbar_core(
         .radius(theme.radius_full);
     let thumb = match mode.baked() {
         Some(_) => thumb,
-        None => thumb.hover_bg(theme.text_muted).active_bg(theme.accent),
+        None => thumb.hover_bg(hovered).active_bg(theme.accent),
     };
     crate::col()
         .role(SemanticRole::Slider)
