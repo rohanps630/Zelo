@@ -170,9 +170,7 @@ impl ReferenceApp {
             .child(
                 // toggle_auto (not switch_auto): the pill paints its
                 // label where sighted users can see it.
-                toggle_auto(&theme, "Notifications", self.notify, true)
-                    .key("notify-switch")
-                    .w(200.0),
+                toggle_auto(&theme, "Notifications", self.notify, true).key("notify-switch"),
             )
             .child(
                 row().key("settings-actions").gap(8.0).child(

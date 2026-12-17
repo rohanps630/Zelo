@@ -2,7 +2,7 @@
 //! state on/off beyond the fill colour alone. Extracted from
 //! `controls` for the per-file LOC ratchet (pure move, Phase 3).
 
-use zelo_core::{AlignItems, Color, FontWeight, IconKind, SemanticRole};
+use zelo_core::{AlignItems, AlignSelf, Color, FontWeight, IconKind, SemanticRole};
 
 use crate::{El, InteractionState, Theme};
 
@@ -119,6 +119,10 @@ pub(crate) fn toggle_core(theme: &Theme, label: &str, on: bool, mode: super::Pai
 
     let mut el = crate::row()
         .role(SemanticRole::Switch)
+        // Hug-content chip: without this a stretch-aligned column pulls
+        // the pill to full width (dead space after the knob), unlike
+        // leaf buttons whose intrinsic text width hugs naturally.
+        .align_self(AlignSelf::Start)
         .focusable(enabled)
         .disabled(!enabled)
         .checked(on)
