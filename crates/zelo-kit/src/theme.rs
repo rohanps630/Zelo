@@ -480,5 +480,7 @@ impl Theme {
     }
 }
 
+mod css;
+
 #[cfg(test)]
 mod tests;
