@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod dialogs;
 pub mod input_map;
 pub mod menu_bar;
+pub mod power;
 pub mod presenter;
 pub mod winit_backend;
 
@@ -22,6 +23,10 @@ pub use access::AccessBridge;
 pub use clipboard::{Clipboard, primary_modifier, system_clipboard_available};
 pub use dialogs::{open_file_dialog, save_file_dialog};
 pub use menu_bar::{MenuBarSpec, MenuItemSpec, MenuSpec};
+pub use power::{
+    PowerMonitor, PowerSnapshot, PowerState, power_snapshot, recommended_frame_interval,
+    start_power_monitor,
+};
 pub use presenter::{Presenter, SoftbufferPresenter};
 #[cfg(not(target_arch = "wasm32"))]
 pub use winit_backend::{run_winit_app, run_winit_app_with_presenter};

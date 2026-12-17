@@ -446,7 +446,10 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
 
         let mut wake: Option<std::time::Instant> = None;
         if self.app.wants_animation() {
-            wake = Some(now + ANIMATION_FRAME);
+            // Relaxed on battery / in low-power mode when the opt-in
+            // power monitor is running; the normal tick otherwise.
+            let frame = crate::power::recommended_frame_interval(crate::power::power_snapshot());
+            wake = Some(now + frame.max(ANIMATION_FRAME));
             if let Some(active) = self.active.as_mut() {
                 active.request_redraw();
             }
