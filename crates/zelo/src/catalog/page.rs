@@ -215,7 +215,9 @@ impl PageId {
             Self::Select => "An anchored dropdown that announces its expanded state.",
             Self::Combobox => "A select field with an in-flow option panel and a chosen value.",
             Self::ColorPicker => "Hue, saturation, and value editing with a live swatch.",
-            Self::Table => "Sortable columns, row selection, and a scrolling, striped body.",
+            Self::Table => {
+                "Sortable columns, row selection, and a scrolling body with hairline rows."
+            }
             Self::VirtualList => {
                 "One hundred thousand rows, of which only the viewport is mounted."
             }

@@ -58,7 +58,7 @@ pub(super) fn build(catalog: &mut Catalog, theme: &Theme, cx: &Cx<'_>, m: &Metri
     }
 }
 
-/// Sortable columns, row selection, and a scrolling, striped body.
+/// Sortable columns, row selection, and a scrolling body with hairline rows.
 fn table_page(catalog: &mut Catalog, theme: &Theme, _cx: &Cx<'_>, m: &Metrics) -> El {
     // The table pads itself by `scroll_pad` on each side now (C5).
     let inner = (m.content_w - theme.space_lg * 2.0 - theme.scroll_pad * 2.0).max(120.0);

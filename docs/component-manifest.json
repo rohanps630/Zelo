@@ -56,7 +56,7 @@
     {"id": "Select", "title": "Select", "category": "Inputs & Controls", "description": "An anchored dropdown that announces its expanded state.", "access_badges": ["menu", "expanded", "selected"]},
     {"id": "Combobox", "title": "Combobox", "category": "Inputs & Controls", "description": "A select field with an in-flow option panel and a chosen value.", "access_badges": ["combo-box", "expanded", "selected"]},
     {"id": "ColorPicker", "title": "Colour Picker", "category": "Inputs & Controls", "description": "Hue, saturation, and value editing with a live swatch.", "access_badges": ["slider", "numeric", "hue"]},
-    {"id": "Table", "title": "Table", "category": "Data", "description": "Sortable columns, row selection, and a scrolling, striped body.", "access_badges": ["button", "checked", "sortable"]},
+    {"id": "Table", "title": "Table", "category": "Data", "description": "Sortable columns, row selection, and a scrolling body with hairline rows.", "access_badges": ["button", "checked", "sortable"]},
     {"id": "VirtualList", "title": "VirtualList", "category": "Data", "description": "One hundred thousand rows, of which only the viewport is mounted.", "access_badges": ["scroll-view", "virtual"]},
     {"id": "Tree", "title": "Tree", "category": "Data", "description": "Expandable branches with arrow-key navigation between rows.", "access_badges": ["tree-item", "expanded", "selected"]},
     {"id": "Dialog", "title": "Dialog", "category": "Overlays & Menus", "description": "A modal scrim that traps focus and dismisses on Escape.", "access_badges": ["dialog", "modal"]},
