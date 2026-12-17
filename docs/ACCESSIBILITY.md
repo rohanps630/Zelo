@@ -17,7 +17,8 @@ machine-checked (semantic JSON state, one name per labelled control,
 per-page role/name/state assertions, and a keyboard-only journey).
 The web semantic mirror has landed (below) with its pure mapping
 host-tested; browser steps 13–15 **pass** in Chromium (recorded in
-`docs/WEB_CHECKLIST.md`), step 16 remains NOT VERIFIED, and
+`docs/WEB_CHECKLIST.md`), step 16 (unmount removes the mirror)
+**passes** in the scripted host-check run (2026-12-17), and
 screen-reader focus announcement is still NOT VERIFIED.
 
 ## What is machine-checked (run these)
@@ -132,7 +133,8 @@ Scope, exactly:
   `docs/WEB_CHECKLIST.md` **pass** (in-app Chromium, macOS,
   2026-12-11, main session: pruned snapshot, focus marking with
   DOM focus staying on the canvas, mirror click activation);
-  step 16 is **NOT VERIFIED** (host-app limitation), and
+  step 16 **passes** (scripted host-check, headless Chrome,
+  2026-12-17: `#zelo-a11y` is `null` after unmount), and
   screen-reader focus announcement remains NOT VERIFIED.
 - **Not a full ARIA widget implementation:** no roving-tabindex
   pattern, composite-widget keyboard handling, or live-region

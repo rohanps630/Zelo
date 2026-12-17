@@ -13,6 +13,12 @@ use zelo::app::App;
 
 mod access;
 mod font_loader;
+#[cfg(all(
+    target_arch = "wasm32",
+    feature = "host-check",
+    not(feature = "catalog")
+))]
+mod host_check;
 mod listeners;
 mod mount;
 mod presenter;

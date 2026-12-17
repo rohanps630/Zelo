@@ -19,6 +19,11 @@ crate-type = ["cdylib", "rlib"]
 # link the demo catalog. The browser demo opts in with `--features catalog`.
 default = []
 catalog = ["zelo/catalog"]
+# Browser-checklist host app (docs/WEB_CHECKLIST.md steps 10/11/16):
+# retains its WebHandle and exports `zeloUnmount` so a scripted page
+# can drive a real unmount. Build without `catalog` (the two `start`
+# entry points are mutually exclusive); never in default builds.
+host-check = []
 
 [lints]
 workspace = true

@@ -5,7 +5,8 @@ The exact browser pass that decides whether `zelo-web` may be called
 `docs/LIMITATIONS.md`) regardless — the run record at the bottom shows
 exactly which steps were verified in which browser, and two steps
 (10, 11) remain unverified. Rendering in a browser is not, by itself,
-a support claim (`prompts/ZELO_VISION.md` §14).
+a support claim (`prompts/ZELO_VISION.md` §14). Steps 10/11/16 were
+then closed by the scripted host-check run (2026-12-17, below).
 
 ## Status of this document
 
@@ -13,12 +14,18 @@ a support claim (`prompts/ZELO_VISION.md` §14).
   browser available** and ran only step 12 (bundle size) plus the
   native tests below. The main session then ran the browser pass in
   the in-app Chromium (macOS, 1056×971, dpr 1, 2026-12-11): steps
-  1–9, 3b and 12 **pass**; steps 10 and 11 are **NOT VERIFIED** for
-  the exact reasons in their run-record rows. Web remains
-  experimental — this pass is no production-readiness claim. The
-  Phase 4b semantic mirror steps 13–15 then **passed** in the same
-  in-app Chromium (2026-12-11, after the pruning/plain-text fix);
-  step 16 remains **NOT VERIFIED** (host-app limitation).
+  1–9, 3b and 12 **pass**. Web remains experimental — this pass is
+  no production-readiness claim. The Phase 4b semantic mirror
+  steps 13–15 then **passed** in the same in-app Chromium
+  (2026-12-11, after the pruning/plain-text fix). Steps 10, 11 and
+  16 **pass** as of the scripted host-check run (2026-12-17,
+  headless Chrome on the dev Mac — see Setup): the minimal host
+  page the steps always required now exists
+  (`scripts/build_web_host.sh`), DPR comes from
+  `--force-device-scale-factor` (the in-app Chromium offers no
+  emulation), and the unmount assertions are the page's own
+  `HOSTCHECK` lines, fault-proven by a no-op-unmount rebuild going
+  red on exactly those checks.
 - Native equivalents that *were* run (`cargo test -p zelo-web`, plus
   the workspace gate): the context-menu target resolution, the
   focus-loss conjunction tracker, lowercase ASCII chords, and wheel
@@ -40,6 +47,19 @@ Record the browser name/version and OS in the run record. The demo
 page is `crates/zelo-web/www/index.html` (canvas `#zelo-canvas`,
 100vw × 100vh) and mounts the component catalog through the
 `catalog` feature.
+
+Scripted host-check (steps 10/11/16, no DevTools needed):
+
+```bash
+./scripts/build_web_host.sh     # minimal host app (no catalog) into www-host
+./scripts/run_web_host_check.sh # headless Chrome at DPR 1 / 1.5 / 2.0
+```
+
+The host page (`crates/zelo-web/www-host/host.html`) keeps its
+`WebHandle`, drives clicks through the mirror and through canvas
+coordinates, unmounts via the exported `zeloUnmount`, and prints
+one `HOSTCHECK PASS|FAIL <name> <detail>` line per assertion into
+the DOM for the runner to grep.
 
 ## Steps
 
@@ -170,7 +190,11 @@ page is `crates/zelo-web/www/index.html` (canvas `#zelo-canvas`,
 The catalog page's `start` entry intentionally forgets its handle,
 so unmount cannot be exercised there. Use a minimal host page/app
 built on `zelo_web::mount` **without** the `catalog` feature, keeping
-the returned `WebHandle`:
+the returned `WebHandle` — `crates/zelo-web/www-host/host.html`
+(built by `scripts/build_web_host.sh`, driven by
+`scripts/run_web_host_check.sh`) is exactly that page, and the
+scripted run is the recorded step-11 evidence. The manual
+DevTools variant:
 
 - **Do:** mount, confirm interaction works, then call
   `handle.unmount()` (or drop the handle). In the DevTools console:
@@ -267,7 +291,8 @@ the returned `WebHandle`:
   `document.getElementById('zelo-a11y')`.
 - **Expect:** `null` — the container is removed on drop, with the
   listeners. The catalog `start()` forgets its handle, so this
-  step shares step 11's host-app limitation.
+  step shares step 11's host-app limitation — discharged by the
+  same scripted host-check run (step 16 PASS in the run record).
   (Native equivalent: `AccessMirror`'s `Drop` removes the
   container; only the registry drop is host-tested.)
 
@@ -287,10 +312,10 @@ Filled by whoever actually runs the steps. "—" = not run.
 | 7. Blur clears press/focus | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | window focus established first, then press-hold + window blur + outside release: no activation, focus ring remained on button |
 | 8. Wheel virtual list | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | line-mode `deltaY=3` moved Offset 0 → 72 px (24 px/line); 17 of 100000 mounted |
 | 9. CSS resize 700×520 | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | backing store 700×520, layout reflowed, fully painted, no errors |
-| 10. DPR 1.5 / 2.0 | **NOT VERIFIED** | in-app Chromium (reports dpr 1) | main session, 2026-12-11 | the in-app Chromium offers no DPR emulation; fractional-DPR rendering/hit accuracy unverified |
-| 11. Unmount cleanup | **NOT VERIFIED** | — | main session, 2026-12-11 | catalog `start()` forgets its handle and no minimal host page was built; native `MountListeners` tests cover the registry, not browser teardown |
+| 10. DPR 1.5 / 2.0 | **PASS** | headless Chrome, macOS (dev Mac) | verification sprint, 2026-12-17 | `--force-device-scale-factor=1.5/2`: `devicePixelRatio` reported 1.5/2, backing store exactly client×DPR (1200×900, 1600×1200 on an 800×600 canvas), centre canvas-coordinate click incremented the counter at both DPRs (oversized full-canvas button, so this pins the pointer/DPR mapping, not fine-grained hit boxes) |
+| 11. Unmount cleanup | **PASS** | headless Chrome, macOS (dev Mac) | verification sprint, 2026-12-17 | scripted host page (step-11 setup below): after `zeloUnmount()`, pointer/keyboard dispatch and a CSS resize change nothing — backing store frozen, no re-mount; a no-op-unmount rebuild fails exactly these checks |
 | 12. Bundle size | **PASS** | n/a (native build) | P3 implementer, 2026-12-11 | raw 3,401,790 B; gz 1,354,666 B ≤ 1.5 MiB budget |
 | 13. Mirror snapshot | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | Overview mirror 143 elements, generic 4 (all named), 0 `role="text"`, 0 unnamed generics; `#zelo-a11y` role=group + label; Volume slider role=slider, valuenow 0.62 (0..1), min 0, max 1; Checkbox role=checkbox aria-checked=true with no duplicate text child (plus two legitimate role-less "Checkbox" panel texts); Disabled role=button aria-disabled=true |
 | 14. Mirror focus sync | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | Tab from canvas: exactly one `data-zelo-focused="true"` ("Open command palette"), `activeElement` is the canvas, visual focus ring matches (SR focus announcement itself remains NOT VERIFIED — see step 14) |
 | 15. Mirror click activates | **PASS** | in-app Chromium, macOS, 1056×971, dpr 1 | main session, 2026-12-11 | `[aria-label="Open context menu"][role=button]` click opened the catalog menu, preview Open on; no console errors; keyboard still works |
-| 16. Unmount removes mirror | **NOT VERIFIED** | — | — | pending main-session run (shares step 11 host-app limitation) |
+| 16. Unmount removes mirror | **PASS** | headless Chrome, macOS (dev Mac) | verification sprint, 2026-12-17 | same scripted run as step 11: `document.getElementById('zelo-a11y') === null` after unmount at DPR 1/1.5/2 |

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zelo host-check (WEB_CHECKLIST steps 10/11/16)</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      /* CSS size is independent of the backing store (DPR): the canvas
+         element box is the client size, its width/height attributes
+         are the physical pixels. Step 10 checks the ratio. */
+      #zelo-canvas { display: block; width: 800px; height: 600px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="zelo-canvas"></canvas>
+    <pre id="result">HOSTCHECK RUNNING</pre>
+    <script type="module">
+      // Scripted evidence for WEB_CHECKLIST steps 10 (DPR), 11 (unmount
+      // removes listeners + observer) and 16 (unmount removes the
+      // mirror). Each check appends one `HOSTCHECK PASS|FAIL <name>
+      // <detail>` line to #result and finishes with HOSTCHECK DONE;
+      // run headless and grep the dumped DOM for the lines.
+      import init, { zeloUnmount } from "./host_check.js";
+
+      const lines = [];
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      function report(name, pass, detail) {
+        lines.push(`HOSTCHECK ${pass ? "PASS" : "FAIL"} ${name} ${detail}`);
+        document.getElementById("result").textContent = lines.join("\n");
+      }
+      async function waitFor(fn, tries = 200) {
+        for (let i = 0; i < tries; i++) {
+          if (fn()) return true;
+          await sleep(25);
+        }
+        return fn();
+      }
+      const label = () => {
+        const el = document.querySelector('#zelo-a11y [aria-label^="count"]');
+        return el ? el.getAttribute("aria-label") : null;
+      };
+      const canvas = document.getElementById("zelo-canvas");
+
+      try {
+        await init();
+
+        // Mounted: mirror exists with the count-0 button.
+        const mounted = await waitFor(() => label() === "count 0");
+        report("mounted", mounted, `label=${label()}`);
+
+        // Theme CSS sync (Z5g): --zelo-bg reached the root style.
+        const bg = getComputedStyle(document.documentElement)
+          .getPropertyValue("--zelo-bg")
+          .trim();
+        report("theme-css-var", bg.length > 0, `--zelo-bg=${bg}`);
+
+        // Step 10 geometry: backing store = client size x DPR.
+        const dpr = window.devicePixelRatio;
+        const expectW = Math.floor(canvas.clientWidth * dpr);
+        const expectH = Math.floor(canvas.clientHeight * dpr);
+        report(
+          "backing-store",
+          Math.abs(canvas.width - expectW) <= 1 &&
+            Math.abs(canvas.height - expectH) <= 1,
+          `dpr=${dpr} backing=${canvas.width}x${canvas.height} expect~${expectW}x${expectH}`,
+        );
+
+        // Mirror click increments (press/release at centre synthesis).
+        document
+          .querySelector('#zelo-a11y [aria-label="count 0"]')
+          ?.click();
+        report(
+          "mirror-click",
+          await waitFor(() => label() === "count 1"),
+          `label=${label()}`,
+        );
+
+        // Canvas-coordinate click at the centre increments too: hit
+        // accuracy at the current DPR (rerun with a forced DPR for
+        // step 10 at 1.5/2.0).
+        const rect = canvas.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const ptr = (type, buttons) =>
+          new PointerEvent(type, {
+            clientX: cx, clientY: cy, bubbles: true, composed: true,
+            pointerId: 1, isPrimary: true, pointerType: "mouse",
+            button: 0, buttons,
+          });
+        canvas.dispatchEvent(ptr("pointerdown", 1));
+        canvas.dispatchEvent(ptr("pointerup", 0));
+        report(
+          "canvas-click",
+          await waitFor(() => label() === "count 2"),
+          `label=${label()} at ${cx},${cy}`,
+        );
+
+        // Step 11/16: unmount removes the mirror container...
+        const beforeW = canvas.width;
+        const beforeH = canvas.height;
+        zeloUnmount();
+        await sleep(150);
+        report(
+          "unmount-removes-mirror",
+          document.getElementById("zelo-a11y") === null,
+          `mirror=${document.getElementById("zelo-a11y")}`,
+        );
+
+        // ...and every listener + the ResizeObserver: input and a CSS
+        // resize afterwards change nothing (no frame, no re-mount).
+        canvas.dispatchEvent(ptr("pointerdown", 1));
+        canvas.dispatchEvent(ptr("pointerup", 0));
+        canvas.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "x", bubbles: true }),
+        );
+        canvas.style.width = "320px";
+        canvas.style.height = "240px";
+        await sleep(400);
+        report(
+          "unmount-inert",
+          canvas.width === beforeW &&
+            canvas.height === beforeH &&
+            document.getElementById("zelo-a11y") === null,
+          `backing=${canvas.width}x${canvas.height} want ${beforeW}x${beforeH}`,
+        );
+      } catch (err) {
+        report("exception", false, String(err));
+      }
+      lines.push("HOSTCHECK DONE");
+      document.getElementById("result").textContent = lines.join("\n");
+      document.title = "HOSTCHECK-DONE";
+    </script>
+  </body>
+</html>
