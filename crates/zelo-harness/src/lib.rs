@@ -113,7 +113,7 @@ pub struct SemanticNode {
 }
 
 pub use audit::{SnapshotReport, ViewportSpec};
-pub use bench::{BenchOptions, BenchReport, bench_app};
+pub use bench::{BenchOptions, BenchReport, HOVER_SPARKLINE_BUDGET_MS, bench_app};
 pub use driver::{AccessActionKind, Agent, HarnessTarget};
 pub(crate) use geometry::{clipped_by_ancestor, effective_background};
 pub use inspect::{InspectTopic, inspect};

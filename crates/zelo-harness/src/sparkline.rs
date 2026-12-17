@@ -177,6 +177,27 @@ impl FrameRing {
         count
     }
 
+    /// One-line text sparkline of the newest `max_chars` samples
+    /// (oldest-first), each bar normalized by `budget_ms` (see
+    /// [`Self::bar_heights`]) and drawn with a block ramp. Empty ring
+    /// yields an empty string; `max_chars == 0` draws nothing.
+    #[must_use]
+    pub fn sparkline(&self, budget_ms: f32, max_chars: usize) -> String {
+        const RAMP: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        if max_chars == 0 || self.len == 0 {
+            return String::new();
+        }
+        let mut bars = [0.0f32; FRAME_RING_CAPACITY];
+        let count = self.bar_heights(budget_ms, &mut bars);
+        let skip = count.saturating_sub(max_chars);
+        let mut out = String::with_capacity((count - skip) * RAMP[0].len_utf8());
+        for value in &bars[skip..count] {
+            let index = (value * (RAMP.len() - 1) as f32).round() as usize;
+            out.push(RAMP[index.min(RAMP.len() - 1)]);
+        }
+        out
+    }
+
     /// Iterates live sample slots in storage order (internal stats).
     fn live(&self) -> impl Iterator<Item = f32> + '_ {
         let start = (self.next + FRAME_RING_CAPACITY - self.len) % FRAME_RING_CAPACITY;
@@ -262,6 +283,17 @@ mod tests {
         // Zero budget normalizes by ring max instead of dividing by zero.
         assert_eq!(ring.bar_heights(0.0, &mut out), 4);
         assert_eq!(out[..4], [8.0 / 48.0, 16.0 / 48.0, 32.0 / 48.0, 1.0]);
+    }
+
+    #[test]
+    fn sparkline_renders_ramp_and_clamps_width() {
+        let ring = ring_of(&[0.0, 8.0, 16.0, 32.0]);
+        assert_eq!(ring.sparkline(16.0, 60), "▁▅██");
+        assert_eq!(ring.sparkline(16.0, 2), "██", "newest samples win");
+        assert_eq!(ring.sparkline(16.0, 0), "");
+        assert_eq!(FrameRing::new().sparkline(16.0, 60), "");
+        // Zero budget normalizes by ring max, so the max bar is full height.
+        assert!(ring.sparkline(0.0, 60).ends_with('█'));
     }
 
     #[test]

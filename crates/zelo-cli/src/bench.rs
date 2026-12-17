@@ -7,7 +7,7 @@ use zelo::app::{App, AppEvent, Cx, Runtime, Update};
 use zelo::catalog::Catalog;
 use zelo::kit::{El, Theme, VirtualList, col, text};
 use zelo_core::{Color, Point, Size};
-use zelo_harness::{Agent, BenchOptions, HarnessTarget, bench_app};
+use zelo_harness::{Agent, BenchOptions, HOVER_SPARKLINE_BUDGET_MS, HarnessTarget, bench_app};
 
 use crate::{BENCH_ROW_HEIGHT, BENCH_ROWS, CATALOG_VIEWPORT};
 
@@ -101,6 +101,9 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
         "viewport": {"width": CATALOG_VIEWPORT.width, "height": CATALOG_VIEWPORT.height},
         "catalog_cold_frame_ms": catalog.cold_frame_ms,
         "catalog_hover_frame_ms": catalog.hover_frame_ms,
+        "catalog_hover_p50_ms": catalog.hover_ring.p50(),
+        "catalog_hover_p95_ms": catalog.hover_ring.p95(),
+        "catalog_hover_sparkline": catalog.hover_ring.sparkline(HOVER_SPARKLINE_BUDGET_MS, 60),
         "catalog_hover_dirty_percent": catalog.hover_dirty_percent,
         "virtual_list_100k_scroll_ms": list_report.scroll_frame_ms,
         "virtual_list_100k_nodes": list_report.nodes,
@@ -123,8 +126,14 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
     );
     println!("  catalog cold frame      {:8.3} ms", catalog.cold_frame_ms);
     println!(
-        "  catalog hover frame     {:8.3} ms  ({:.2}% dirty)",
-        catalog.hover_frame_ms, catalog.hover_dirty_percent
+        "  catalog hover frame     {:8.3} ms  ({:.2}% dirty, p95 {:.3} ms)",
+        catalog.hover_frame_ms,
+        catalog.hover_dirty_percent,
+        catalog.hover_ring.p95()
+    );
+    println!(
+        "  hover sparkline (16.7ms budget) {}",
+        catalog.hover_ring.sparkline(HOVER_SPARKLINE_BUDGET_MS, 60)
     );
     println!(
         "  virtual list 100k scroll{:8.3} ms  ({} mounted nodes)",
