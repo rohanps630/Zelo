@@ -37,7 +37,7 @@ example on that OS. Record host/OS/input-source in the run table.
 
 | # | Step | Expected | Status |
 | --- | --- | --- | --- |
-| M1 | US keyboard, Option+e then e | dead-key accent composes `é` once, caret after it | NOT VERIFIED — no native IME session run in this environment |
+| M1 | US keyboard, Option+e then e | dead-key accent composes `é` once, caret after it | **PASS** scripted-native 2026-12-17 (dev Mac): synthetic key events (Option+E, E) into the reference Name field composed `é` exactly once → `éZz9`, Summary mirrored; a human-finger session is still welcome but the IME pipeline itself is now evidenced |
 | M2 | Japanese input source: type `にほん`, candidate window shows preedit with selection | preedit paints in the field, buffer unchanged until commit | NOT VERIFIED — no native IME session run |
 | M3 | Commit with Enter/Space; then retype and press Escape | commit inserts once; Escape cancels without buffer change | NOT VERIFIED (model covered headlessly) |
 | M4 | Chinese (Pinyin): type syllables, navigate candidates with ↑/↓, commit | candidate selection replaces preedit range only | NOT VERIFIED |
@@ -74,3 +74,4 @@ example on that OS. Record host/OS/input-source in the run table.
 | Date | Host | Rows run | Result |
 | --- | --- | --- | --- |
 | 2026-12-11 | Apple M4, macOS (headless suites only) | all automated rows above + the ignored system-font row | PASS as recorded; every native IME/dead-key row NOT VERIFIED |
+| 2026-12-17 | Apple M4, macOS (scripted native session, synthetic key events) | M1 dead-key `é` in the reference app | **PASS** — `é` composed once (`éZz9`); M2–M6, W*, L*, B1/B2 still NOT VERIFIED |
