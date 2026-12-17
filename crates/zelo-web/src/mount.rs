@@ -8,10 +8,12 @@ use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Event, HtmlCanvasElement, KeyboardEvent};
 use web_time::Instant;
 use zelo::app::{App, AppEvent, Runtime};
-use zelo_core::{KeyChord, Size};
+use zelo_core::Size;
 use zelo_cpu::CpuRenderer;
 
-use crate::listeners::{MountListeners, map_key, register_pointer_bridge, target_belongs};
+use crate::listeners::{
+    MountListeners, key_chord, map_key, register_pointer_bridge, target_belongs,
+};
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{
     FocusTracker, WebState, apply_canvas_size, physical_dims, register_focus_bridge,
@@ -101,6 +103,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         font_tracker: crate::font_loader::FallbackTracker::default(),
         self_state: None,
         last_cursor: None,
+        last_theme_css: String::new(),
     }));
     // Self-handle for async font-fetch completions (P2).
     state.borrow_mut().self_state = Some(Rc::clone(&state));
@@ -189,19 +192,13 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                 }
                 let mut state = down.borrow_mut();
                 if let Some(key) = map_key(&key_name) {
-                    let mut chord = KeyChord::new(key);
-                    if event.ctrl_key() {
-                        chord.modifiers.ctrl = true;
-                    }
-                    if event.meta_key() {
-                        chord.modifiers.meta = true;
-                    }
-                    if event.shift_key() {
-                        chord.modifiers.shift = true;
-                    }
-                    if event.alt_key() {
-                        chord.modifiers.alt = true;
-                    }
+                    let chord = key_chord(
+                        key,
+                        event.ctrl_key(),
+                        event.meta_key(),
+                        event.shift_key(),
+                        event.alt_key(),
+                    );
                     state
                         .runtime
                         .handle_app_event(AppEvent::KeyDown { key: chord });
@@ -231,10 +228,20 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                 };
                 let mut state = up.borrow_mut();
                 if let Some(key) = map_key(&event.key()) {
-                    state.runtime.handle_app_event(AppEvent::KeyUp {
-                        key: KeyChord::new(key),
-                    });
+                    // Same modifier flags as keydown: release chords
+                    // must match their press chords.
+                    let chord = key_chord(
+                        key,
+                        event.ctrl_key(),
+                        event.meta_key(),
+                        event.shift_key(),
+                        event.alt_key(),
+                    );
+                    state
+                        .runtime
+                        .handle_app_event(AppEvent::KeyUp { key: chord });
                 }
+                state.frame_if_wanted();
             }) as Box<dyn FnMut(Event)>),
         );
     }

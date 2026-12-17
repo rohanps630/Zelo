@@ -10,7 +10,11 @@ pub(super) fn create_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         instance.request_adapter(&wgpu::RequestAdapterOptions::default()),
     )
     .ok()?;
-    futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+    let descriptor = wgpu::DeviceDescriptor {
+        required_features: crate::timing::timestamp_features_for(adapter.features()),
+        ..Default::default()
+    };
+    futures::executor::block_on(adapter.request_device(&descriptor)).ok()
 }
 
 pub(super) fn make_target(
@@ -192,6 +196,7 @@ pub(super) fn build_gpu_device(
         readback_buffer: None,
         device_error: error_sink,
         shared_generation,
+        pass_timer: crate::timing::GpuPassTimer::disabled(),
         target,
         target_size,
         target_format: format,

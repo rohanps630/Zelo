@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 use zelo_core::{Point, Size};
 
 use crate::driver::{Agent, HarnessTarget};
+use crate::sparkline::FrameRing;
+
+/// Frame budget (ms) the hover sparkline normalizes against (~60 fps).
+pub const HOVER_SPARKLINE_BUDGET_MS: f32 = 16.7;
 
 /// Measurement knobs for [`bench_app`].
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +72,8 @@ pub struct BenchReport {
     pub cold_frame_ms: f64,
     /// Mean frame time alternating the pointer over/under one control.
     pub hover_frame_ms: f64,
+    /// Per-frame hover samples (warmup excluded), oldest-first.
+    pub hover_ring: FrameRing,
     /// Share of viewport area repainted by the last hover frame, percent.
     pub hover_dirty_percent: f64,
     /// Mean frame time per wheel scroll step.
@@ -91,6 +97,10 @@ impl BenchReport {
         json!({
             "cold_frame_ms": self.cold_frame_ms,
             "hover_frame_ms": self.hover_frame_ms,
+            "hover_p50_ms": f64::from(self.hover_ring.p50()),
+            "hover_p95_ms": f64::from(self.hover_ring.p95()),
+            "hover_max_ms": f64::from(self.hover_ring.max()),
+            "hover_sparkline": self.hover_ring.sparkline(HOVER_SPARKLINE_BUDGET_MS, 60),
             "hover_dirty_percent": self.hover_dirty_percent,
             "scroll_frame_ms": self.scroll_frame_ms,
             "idle_frame_us": self.idle_frame_us,
@@ -157,14 +167,17 @@ where
         let _ = agent.frame();
     }
     let samples = options.hover_samples.max(1);
-    let start = Instant::now();
+    let mut hover_ring = FrameRing::new();
     for _ in 0..samples {
         agent.target_mut().pointer_move(hover_point);
+        let started = Instant::now();
         let _ = agent.frame();
+        hover_ring.push(millis(started.elapsed()) as f32);
         agent.target_mut().pointer_move(corner);
+        let started = Instant::now();
         let _ = agent.frame();
+        hover_ring.push(millis(started.elapsed()) as f32);
     }
-    let hover = start.elapsed() / (samples * 2);
     let hover_dirty = dirty_fraction(agent.target(), options.viewport);
 
     let steps = options.scroll_steps.max(1);
@@ -187,7 +200,8 @@ where
 
     BenchReport {
         cold_frame_ms: millis(cold),
-        hover_frame_ms: millis(hover),
+        hover_frame_ms: f64::from(hover_ring.mean()),
+        hover_ring,
         hover_dirty_percent: hover_dirty * 100.0,
         scroll_frame_ms: millis(scroll_frame),
         idle_frame_us: idle_frame.as_secs_f64() * 1.0e6,

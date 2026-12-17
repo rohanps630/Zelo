@@ -9,11 +9,25 @@ use zelo_core::{
 };
 
 /// Deterministic fake whose size depends on every measured property.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct FakeMeasure {
     calls: usize,
     last_spans: Vec<TextSpan>,
     last_family: Option<FontFamily>,
+    /// Simulates fractional-DPR shaping drift: advances grow by this
+    /// factor when a test flips the device pixel ratio.
+    width_scale: f32,
+}
+
+impl Default for FakeMeasure {
+    fn default() -> Self {
+        Self {
+            calls: 0,
+            last_spans: Vec::new(),
+            last_family: None,
+            width_scale: 1.0,
+        }
+    }
 }
 
 impl FakeMeasure {
@@ -24,9 +38,11 @@ impl FakeMeasure {
         family: FontFamily,
         spans: &[TextSpan],
         max_width: Option<f32>,
+        width_scale: f32,
     ) -> Size {
         let unit = font_size
             * 0.5
+            * width_scale
             * weight.advance_scale()
             * if family == FontFamily::Monospace {
                 1.7
@@ -60,6 +76,7 @@ impl TextMeasure for FakeMeasure {
             FontFamily::Sans,
             &[],
             max_width,
+            self.width_scale,
         )
     }
 
@@ -75,7 +92,15 @@ impl TextMeasure for FakeMeasure {
         self.calls += 1;
         self.last_spans = spans.to_vec();
         self.last_family = Some(family);
-        Self::size_for(text, font_size, weight, family, spans, max_width)
+        Self::size_for(
+            text,
+            font_size,
+            weight,
+            family,
+            spans,
+            max_width,
+            self.width_scale,
+        )
     }
 }
 
@@ -187,6 +212,76 @@ fn scale_change_remeasures_text() -> Result<(), PhaseError> {
     assert!(
         measure.calls > calls,
         "DPR-only change must re-measure (engine shapes at the DPR)"
+    );
+    Ok(())
+}
+
+/// Fractional-DPR stale-height repro (LIMITATIONS, "Sub-pixel text"):
+/// text that fits one line at 1.0x wraps at 1.5x when shaped advances
+/// drift over the break width. Every auto-height ancestor column must
+/// grow with the leaf on a scale-only change — no rebuild, no style
+/// edit in between.
+#[test]
+fn scale_change_regrows_nested_flex_columns() -> Result<(), PhaseError> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node {
+        layout: zelo_core::LayoutStyle {
+            width: Some(400.0),
+            height: Some(200.0),
+            ..zelo_core::LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let outer = arena.insert(Node::default())?;
+    let inner = arena.insert(Node {
+        layout: zelo_core::LayoutStyle {
+            width: Some(100.0),
+            ..zelo_core::LayoutStyle::default()
+        },
+        ..Node::default()
+    })?;
+    let leaf = arena.insert(Node {
+        text: Some("aaaa bbbb cccc dddd".to_owned()),
+        font_size: 10.0,
+        wrap: true,
+        ..Node::default()
+    })?;
+    arena.append_child(root, outer)?;
+    arena.append_child(outer, inner)?;
+    arena.append_child(inner, leaf)?;
+
+    let mut engine = LayoutEngine::new();
+    let mut measure = FakeMeasure::default();
+    compute(&mut arena, root, &mut engine, &mut measure, 1.0)?;
+    // 19 chars x 5px = 95px fits the 100px column: one 12.5px line.
+    assert!(
+        (bounds_of(&arena, leaf).height - 12.5).abs() < 0.01,
+        "one line at 1.0x: {:?}",
+        bounds_of(&arena, leaf)
+    );
+    assert!(
+        (bounds_of(&arena, outer).height - 12.5).abs() < 0.01,
+        "outer column wraps the leaf at 1.0x: {:?}",
+        bounds_of(&arena, outer)
+    );
+
+    // Fractional-DPR drift: advances grow 20%, the text wraps.
+    measure.width_scale = 1.2;
+    compute(&mut arena, root, &mut engine, &mut measure, 1.5)?;
+    let leaf_bounds = bounds_of(&arena, leaf);
+    assert!(
+        (leaf_bounds.height - 25.0).abs() < 0.01,
+        "leaf must re-wrap to two lines at 1.5x: {leaf_bounds:?}"
+    );
+    assert!(
+        (bounds_of(&arena, inner).height - 25.0).abs() < 0.01,
+        "inner column must grow with the wrapped leaf: {:?}",
+        bounds_of(&arena, inner)
+    );
+    assert!(
+        (bounds_of(&arena, outer).height - 25.0).abs() < 0.01,
+        "outer column must grow with the wrapped leaf: {:?}",
+        bounds_of(&arena, outer)
     );
     Ok(())
 }

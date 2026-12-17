@@ -100,6 +100,23 @@ impl<A: App> WebState<A> {
         self.frame();
     }
 
+    /// Mirrors the app's ambient theme onto the document root as
+    /// `--zelo-*` CSS custom properties (only when the rendered
+    /// token set changed), so page chrome around the canvas tracks
+    /// the exact tokens the widgets paint with.
+    pub(super) fn sync_theme_css(&mut self) {
+        let theme = self.runtime.ambient_theme();
+        let css = crate::theme_css_vars(&theme);
+        if css == self.last_theme_css {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = crate::theme_sync::sync_theme_css_vars(&theme) {
+            log_error("zelo-web theme CSS sync failed", &error);
+        }
+        self.last_theme_css = css;
+    }
+
     pub(crate) fn frame(&mut self) {
         if self.wakes_cancelled {
             return;
@@ -113,6 +130,7 @@ impl<A: App> WebState<A> {
         let (width, height) = self.physical_size();
         let dt_secs = dt.as_secs_f32();
         self.runtime.frame_with_dt(width, height, dt_secs);
+        self.sync_theme_css();
         self.sync_mirror();
         if let Err(error) = self.present_dirty() {
             log_error("zelo-web present failed", &error);

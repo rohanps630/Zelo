@@ -3,64 +3,11 @@
 //! it. The registry core is target-kind bookkeeping that compiles and
 //! tests natively; the wasm entry list lives alongside it.
 
+mod registry;
+
+pub(crate) use registry::{ListenerRegistry, event_target_belongs};
+
 use wasm_bindgen::JsCast;
-
-/// One registered listener (target label + event kind).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ListenerRecord {
-    pub target: String,
-    pub kind: String,
-}
-
-/// Records registered listeners; `remove_all` empties the registry and
-/// reports how many records were dropped (the wasm side removes each
-/// real DOM listener as its record clears).
-#[derive(Debug, Default)]
-pub(crate) struct ListenerRegistry {
-    records: Vec<ListenerRecord>,
-}
-
-impl ListenerRegistry {
-    pub(crate) fn register(&mut self, target: &str, kind: &str) {
-        self.records.push(ListenerRecord {
-            target: target.to_owned(),
-            kind: kind.to_owned(),
-        });
-    }
-
-    /// Drops every record, returning the count removed.
-    pub(crate) fn remove_all(&mut self) -> usize {
-        let count = self.records.len();
-        self.records.clear();
-        count
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn len(&self) -> usize {
-        self.records.len()
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.records.is_empty()
-    }
-
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn records(&self) -> &[ListenerRecord] {
-        &self.records
-    }
-}
-
-/// Whether a DOM event target belongs to this mount: the canvas itself
-/// or a descendant of it (T36a). Pure so the decision is testable
-/// without a browser; the wasm side feeds it real `contains()` results.
-#[must_use]
-pub(crate) const fn event_target_belongs(is_canvas: bool, is_descendant: bool) -> bool {
-    is_canvas || is_descendant
-}
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -68,7 +15,7 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Event, HtmlCanvasElement, PointerEvent, WheelEvent};
 use zelo::app::{App, AppEvent};
-use zelo_core::{Arena, Key, Point, PointerButton};
+use zelo_core::{Arena, Key, KeyChord, Modifiers, Point, PointerButton};
 
 use crate::state::WebState;
 
@@ -175,6 +122,29 @@ pub(crate) fn map_key(key: &str) -> Option<Key> {
             Key::Character(first.to_ascii_lowercase())
         }
     })
+}
+
+/// Builds a key chord from the DOM modifier flags of a keyboard
+/// event. Shared by the keydown and keyup bridges so a release
+/// reports the same modifier set as its press (keyup previously
+/// dropped modifiers entirely). Pure so both paths are host-tested.
+#[must_use]
+pub(crate) const fn key_chord(
+    key: Key,
+    ctrl: bool,
+    meta: bool,
+    shift: bool,
+    alt: bool,
+) -> KeyChord {
+    KeyChord {
+        key,
+        modifiers: Modifiers {
+            shift,
+            ctrl,
+            alt,
+            meta,
+        },
+    }
 }
 
 /// Whether `event`'s target is the canvas or inside it (T36a guard;
@@ -424,6 +394,30 @@ pub(crate) fn register_pointer_bridge<A: App>(
 mod tests {
     use super::*;
     use zelo_core::PhaseError;
+
+    #[test]
+    fn key_chord_carries_every_modifier_flag() {
+        let chord = key_chord(Key::Character('s'), true, false, true, false);
+        assert_eq!(chord.key, Key::Character('s'));
+        assert_eq!(
+            chord.modifiers,
+            Modifiers {
+                shift: true,
+                ctrl: true,
+                alt: false,
+                meta: false,
+            }
+        );
+        assert_eq!(
+            key_chord(Key::Escape, false, false, false, false).modifiers,
+            Modifiers::NONE
+        );
+        assert!(
+            key_chord(Key::Character('k'), false, true, false, true)
+                .modifiers
+                .meta
+        );
+    }
 
     #[test]
     fn registry_tracks_and_clears_every_record() {

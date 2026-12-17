@@ -103,9 +103,12 @@ impl WgpuPresenter {
                 ..Default::default()
             }))
             .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
-        let (device, queue) =
-            futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
+        let descriptor = wgpu::DeviceDescriptor {
+            required_features: crate::timing::timestamp_features_for(adapter.features()),
+            ..Default::default()
+        };
+        let (device, queue) = futures::executor::block_on(adapter.request_device(&descriptor))
+            .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
         let caps = surface.get_capabilities(&adapter);
         let format = negotiate_format(&caps.formats)
             .or_else(|| caps.formats.first().copied())

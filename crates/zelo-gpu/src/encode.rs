@@ -150,6 +150,9 @@ impl GpuRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("zelo-gpu frame"),
             });
+        // Opt-in pass timer: one predictable branch while disabled,
+        // and readback is only ever pumped by the caller.
+        gpu.pass_timer.begin_frame(&mut encoder);
         {
             let c = rgba(clear_color);
             let c = if srgb_output {
@@ -268,6 +271,7 @@ impl GpuRenderer {
                 pass.draw(0..6, 0..1);
             }
         }
+        gpu.pass_timer.end_frame(&mut encoder);
         gpu.queue.submit(Some(encoder.finish()));
         self.packed_pool = packed;
         // Direct-present mode (shared swapchain format registered): hand
