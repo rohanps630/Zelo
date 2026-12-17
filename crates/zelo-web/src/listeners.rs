@@ -68,7 +68,7 @@ use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Event, HtmlCanvasElement, PointerEvent, WheelEvent};
 use zelo::app::{App, AppEvent};
-use zelo_core::{Arena, Key, Point, PointerButton};
+use zelo_core::{Arena, Key, KeyChord, Modifiers, Point, PointerButton};
 
 use crate::state::WebState;
 
@@ -175,6 +175,29 @@ pub(crate) fn map_key(key: &str) -> Option<Key> {
             Key::Character(first.to_ascii_lowercase())
         }
     })
+}
+
+/// Builds a key chord from the DOM modifier flags of a keyboard
+/// event. Shared by the keydown and keyup bridges so a release
+/// reports the same modifier set as its press (keyup previously
+/// dropped modifiers entirely). Pure so both paths are host-tested.
+#[must_use]
+pub(crate) const fn key_chord(
+    key: Key,
+    ctrl: bool,
+    meta: bool,
+    shift: bool,
+    alt: bool,
+) -> KeyChord {
+    KeyChord {
+        key,
+        modifiers: Modifiers {
+            shift,
+            ctrl,
+            alt,
+            meta,
+        },
+    }
 }
 
 /// Whether `event`'s target is the canvas or inside it (T36a guard;
@@ -424,6 +447,30 @@ pub(crate) fn register_pointer_bridge<A: App>(
 mod tests {
     use super::*;
     use zelo_core::PhaseError;
+
+    #[test]
+    fn key_chord_carries_every_modifier_flag() {
+        let chord = key_chord(Key::Character('s'), true, false, true, false);
+        assert_eq!(chord.key, Key::Character('s'));
+        assert_eq!(
+            chord.modifiers,
+            Modifiers {
+                shift: true,
+                ctrl: true,
+                alt: false,
+                meta: false,
+            }
+        );
+        assert_eq!(
+            key_chord(Key::Escape, false, false, false, false).modifiers,
+            Modifiers::NONE
+        );
+        assert!(
+            key_chord(Key::Character('k'), false, true, false, true)
+                .modifiers
+                .meta
+        );
+    }
 
     #[test]
     fn registry_tracks_and_clears_every_record() {

@@ -271,10 +271,8 @@ updated in the same change.
   simultaneous touches are ignored. Back/Forward mouse buttons, multi-char
   `Character` keys beyond the first char, and the fixed 24px wheel line are
   documented platform-surface limits.
-- **Web input surface (remaining gaps):** `KeyUp` chords from the web
-  bridge carry no modifiers (the keydown path sets ctrl/meta/shift/alt;
-  keyup does not — found in Phase 3, outside its enumerated scope).
-  Right-click raises `ContextMenu` only on the keyed interactive target
+- **Web input surface (remaining gaps):** Right-click raises
+  `ContextMenu` only on the keyed interactive target
   under the pointer, matching native. During a pointer-captured drag
   the browser suppresses `pointerleave` until release, so hover clears
   on the outside `pointerup` rather than at the canvas boundary.
