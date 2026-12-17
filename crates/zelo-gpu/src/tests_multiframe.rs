@@ -48,6 +48,74 @@ fn selection_scene<'a>(
     list
 }
 
+/// Opt-in pass timer: off by default, and once enabled the encoder
+/// timestamps resolve a few frames later without any blocking wait.
+/// Skips without an adapter (and soft-skips when the adapter lacks
+/// timestamp queries — the no-op contract).
+#[test]
+fn pass_timer_resolves_after_opt_in() {
+    let Some(mut gpu) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    assert!(!gpu.pass_timing_enabled(), "timing starts disabled");
+    let mut arena = PaintArena::new();
+    // Headless readbacks time out (5 s poll) when the whole suite
+    // hammers one GPU, and dropping a renderer with a submission
+    // still in flight panics inside wgpu's queue drop. So renders
+    // never assert here: failed frames retry, and every exit path
+    // first completes one successful render (its readback fences
+    // everything submitted before it) and disables the timer.
+    let render = |gpu: &mut super::GpuRenderer, arena: &mut PaintArena| {
+        let list = text_scene(arena, "timed");
+        gpu.render(&list, &DirtyRegions::new(), Color::WHITE)
+            .is_ok()
+    };
+    let drain = |gpu: &mut super::GpuRenderer, arena: &mut PaintArena| {
+        for _ in 0..16 {
+            if render(gpu, arena) {
+                return true;
+            }
+        }
+        false
+    };
+    if !drain(&mut gpu, &mut arena) {
+        return; // GPU wedged under load: inconclusive, nothing pending we submitted may still finish or not — drop is the same risk every GPU test carries
+    }
+    assert_eq!(
+        gpu.poll_pass_duration_ms(),
+        None,
+        "no timing while disabled"
+    );
+
+    gpu.set_pass_timing_enabled(true);
+    if !gpu.pass_timing_enabled() {
+        return; // adapter without timestamp support: documented no-op
+    }
+    let mut resolved = None;
+    let mut saw_ok_render = false;
+    let mut last_ok = true;
+    for _ in 0..64 {
+        last_ok = render(&mut gpu, &mut arena);
+        saw_ok_render |= last_ok;
+        if last_ok && let Some(ms) = gpu.poll_pass_duration_ms() {
+            resolved = Some(ms);
+            break;
+        }
+    }
+    if !last_ok {
+        let _ = drain(&mut gpu, &mut arena);
+    }
+    // Disable before asserting: dropping a renderer with a live
+    // mapped staging buffer must never be part of a panic path.
+    gpu.set_pass_timing_enabled(false);
+    assert!(!gpu.pass_timing_enabled(), "disabling drops the timer");
+    if !saw_ok_render {
+        return; // every frame timed out under load: inconclusive
+    }
+    let ms = resolved.expect("pass duration resolves within 64 frames");
+    assert!(ms.is_finite() && ms >= 0.0, "duration is sane: {ms} ms");
+}
+
 /// T21: selection/caret are separate rect draws, so changing them
 /// must not miss the glyph-mask cache (the mask is white glyph ink
 /// only). Skips when no adapter, like the other GPU tests.

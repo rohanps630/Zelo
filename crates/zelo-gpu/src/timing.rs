@@ -33,6 +33,16 @@ pub fn timestamp_queries_supported(features: wgpu::Features) -> bool {
     features.contains(REQUIRED_TIMESTAMP_FEATURES)
 }
 
+/// The timestamp features to request from an adapter: exactly the
+/// required subset the adapter actually supports (requesting more
+/// than the adapter has fails device creation). Devices created with
+/// this keep [`GpuPassTimer`] a real timer instead of a permanent
+/// no-op on capable adapters.
+#[must_use]
+pub fn timestamp_features_for(adapter_features: wgpu::Features) -> wgpu::Features {
+    adapter_features.intersection(REQUIRED_TIMESTAMP_FEATURES)
+}
+
 /// Converts a start/end GPU timestamp pair into nanoseconds.
 /// Timestamps may wrap around `u64`; the wrapping difference is the
 /// elapsed hardware time. Returns `None` for a nonsensical period.
@@ -340,6 +350,25 @@ mod tests {
         assert!(timestamp_queries_supported(
             REQUIRED_TIMESTAMP_FEATURES.union(wgpu::Features::DEPTH_CLIP_CONTROL)
         ));
+    }
+
+    #[test]
+    fn features_for_requests_only_supported_bits() {
+        assert_eq!(
+            timestamp_features_for(wgpu::Features::empty()),
+            wgpu::Features::empty()
+        );
+        assert_eq!(
+            timestamp_features_for(wgpu::Features::TIMESTAMP_QUERY),
+            wgpu::Features::TIMESTAMP_QUERY
+        );
+        assert_eq!(
+            timestamp_features_for(
+                REQUIRED_TIMESTAMP_FEATURES.union(wgpu::Features::DEPTH_CLIP_CONTROL)
+            ),
+            REQUIRED_TIMESTAMP_FEATURES,
+            "extra adapter bits are not requested"
+        );
     }
 
     #[test]

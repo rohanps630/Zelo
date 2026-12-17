@@ -163,6 +163,9 @@ struct GpuDevice {
     /// headless device). A presenter rebuild bumps the generation; the
     /// renderer then drops this device and re-adopts (V6-14 recovery).
     shared_generation: u64,
+    /// Opt-in encoder pass timer (disabled by default; rebuilt with
+    /// the device, so loss recovery can never strand stale buffers).
+    pass_timer: timing::GpuPassTimer,
     target: wgpu::Texture,
     target_size: (u32, u32),
     target_format: wgpu::TextureFormat,
@@ -335,6 +338,45 @@ impl GpuRenderer {
     #[must_use]
     pub fn is_gpu(&self) -> bool {
         self.device.is_some()
+    }
+
+    /// Opts this renderer into GPU pass timing: every encoded frame
+    /// brackets its encoder work with timestamp queries and the
+    /// result resolves a few frames later (see
+    /// [`timing::GpuPassTimer`]). Off by default; enabling is a no-op
+    /// when the device lacks timestamp-query support. Read results
+    /// with [`Self::poll_pass_duration_ms`] — never on the present
+    /// path by surprise: the caller decides when to pump.
+    pub fn set_pass_timing_enabled(&mut self, enabled: bool) {
+        let Some(gpu) = self.device.as_mut() else {
+            return;
+        };
+        gpu.pass_timer = if enabled {
+            let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+            timing::GpuPassTimer::with_features(device.features(), &device, &queue)
+        } else {
+            timing::GpuPassTimer::disabled()
+        };
+    }
+
+    /// True when pass timing is on and supported by this device.
+    #[must_use]
+    pub fn pass_timing_enabled(&self) -> bool {
+        self.device
+            .as_ref()
+            .is_some_and(|gpu| gpu.pass_timer.is_enabled())
+    }
+
+    /// Non-blocking pass-duration pump: drives any pending timestamp
+    /// readback with `PollType::Poll` (never waits) and returns the
+    /// most recently resolved frame's GPU time in milliseconds, or
+    /// `None` until the first result lands (and always `None` while
+    /// timing is disabled/unsupported).
+    pub fn poll_pass_duration_ms(&mut self) -> Option<f32> {
+        let gpu = self.device.as_mut()?;
+        let device = gpu.device.clone();
+        gpu.pass_timer.poll_readback(&device);
+        gpu.pass_timer.last_duration_ms()
     }
 
     /// True when device-loss recovery has latched the permanent CPU
