@@ -84,9 +84,9 @@ impl ReferenceApp {
             header_cells.push(self.sort_cell(2, "Kind", SORT_KIND, Some(84.0)));
         }
         if self.list.is_scrollable() {
-            // Reserve the scrollbar lane (H6) so the header columns
-            // line up with the body rows beside the bar.
-            header_cells.push(El::new().w(12.0).flex_shrink(0.0));
+            // The interactive bar is a 6px lane with 4px padding on each
+            // side; the header reserves the same 14px so columns align.
+            header_cells.push(El::new().w(8.0).flex_shrink(0.0));
         }
         let header = row()
             .key("records-header")
@@ -161,9 +161,8 @@ impl ReferenceApp {
             );
         }
 
-        // Body row: the virtualized rows beside the interactive
-        // scrollbar (H6; no bar on short lists). In-flow, not an
-        // overlay, so the header reserves the same 12px lane above.
+        // Body row: virtualized rows with the interactive scrollbar
+        // overlaid on the right edge (no reserved gutter).
         let mut body = row().key("records-body").h(body_h).child(
             col()
                 .flex_grow(1.0)

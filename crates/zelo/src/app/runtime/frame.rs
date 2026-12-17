@@ -2,7 +2,7 @@
 
 use zelo_core::{FramePhase, Point};
 use zelo_cpu::{EngineMeasure, RenderBackend};
-use zelo_paint::{DirtyRegions, emit_arena_with_caret};
+use zelo_paint::{DirtyRegions, emit_arena_with_transitions};
 
 use super::{MAX_DT, RESUME_DT, Runtime};
 use crate::app::{App, Update};
@@ -59,6 +59,10 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         self.note_timer_overflow();
         let ticked = self.motion.tick(&mut self.arena, dt);
         let was_animating = self.note("motion.tick", ticked).unwrap_or(false);
+        // Paint-only interaction transitions tick here, in InputMutation:
+        // they may mark nodes PAINT, which is illegal during paint emission.
+        let reduced_motion = self.is_reduced_motion();
+        let transitions_active = self.transitions.tick(dt, &mut self.arena);
         let app_animating = {
             // App-owned springs animate here with the same step, and only while active.
             self.with_cx(|app, cx| app.on_tick(dt, cx)) == Update::Rebuild
@@ -155,7 +159,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             if let Some(root) = self.root {
                 let hovered = self.interaction.hovered().map(|target| target.node);
                 let pressed = self.interaction.pressed().map(|target| target.node);
-                emit_arena_with_caret(
+                emit_arena_with_transitions(
                     &self.arena,
                     root,
                     &mut list,
@@ -163,6 +167,8 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                     hovered,
                     pressed,
                     self.caret_visible,
+                    &mut self.transitions,
+                    reduced_motion,
                 );
                 // Debug hover inspector (Task 10): magenta 1px outline +
                 // role/key/size label on the hovered node, after app paint.
@@ -235,8 +241,11 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let cleared = self.arena.clear_all_dirty();
             let _ = self.note("clear_all_dirty", cleared);
         }
-        self.needs_redraw =
-            render_failed || was_animating || self.motion.is_active() || app_animating;
+        self.needs_redraw = render_failed
+            || was_animating
+            || self.motion.is_active()
+            || app_animating
+            || transitions_active;
         // D16: hand this frame's new diagnostics to the app, once each, after
         // paint (never during `view`).
         self.deliver_diagnostics();

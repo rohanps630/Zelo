@@ -39,15 +39,15 @@ fn toggle_auto_matches_toggle_palette() -> Result<(), PhaseError> {
     let theme = Theme::dark();
     let (arena, root) = mount(toggle_auto(&theme, "Wi-Fi", true, true))?;
     let node = node_at(&arena, root);
-    assert_eq!(node.bg_color, Some(theme.accent));
+    assert_eq!(node.bg_color, Some(theme.accent_subtle));
     assert_eq!(
         styles(&node).hover_bg,
-        Some(theme.accent_hover),
+        Some(theme.accent_subtle.over(theme.surface_hover)),
         "hover fill"
     );
     assert_eq!(
         styles(&node).active_bg,
-        Some(theme.accent_active),
+        Some(theme.accent_subtle.over(theme.surface_active)),
         "press fill"
     );
     assert_eq!(
@@ -59,19 +59,16 @@ fn toggle_auto_matches_toggle_palette() -> Result<(), PhaseError> {
     // B6: the knob is the trailing child when on, carrying a check.
     let knob = child(&arena, root, 1);
     assert_eq!(knob.icon, Some(zelo_core::IconKind::Check), "on knob glyph");
-    assert_eq!(knob.bg_color, Some(theme.accent_text), "on knob fill");
+    assert_eq!(knob.bg_color, Some(theme.accent), "on knob fill");
 
     let (arena, root) = mount(toggle_auto(&theme, "Wi-Fi", false, false))?;
     let node = node_at(&arena, root);
     assert!(node.disabled, "disabled toggle is disabled");
     assert_eq!(node.bg_color, Some(theme.surface), "disabled fill");
-    // Off: the knob leads, carrying a minus.
+    // Off: the knob leads as a hollow ring, no minus-circle glyph.
     let knob = child(&arena, root, 0);
-    assert_eq!(
-        knob.icon,
-        Some(zelo_core::IconKind::Minus),
-        "off knob glyph"
-    );
+    assert_eq!(knob.icon, None, "off knob is a hollow ring");
+    assert_eq!(knob.border_width, 1.0, "ring stroke");
     Ok(())
 }
 

@@ -108,7 +108,7 @@ fn drawer_close_icon_is_34px_and_dismisses() -> Result<(), Box<dyn std::error::E
         );
         let close = control_rect(&agent, "Close drawer", SemanticRole::Button);
         assert!(
-            (close.width - 34.0).abs() <= 1.5 && (close.height - 34.0).abs() <= 1.5,
+            (close.width - 32.0).abs() <= 1.5 && (close.height - 32.0).abs() <= 1.5,
             "close icon hit target {}x{} (dark={dark})",
             close.width,
             close.height

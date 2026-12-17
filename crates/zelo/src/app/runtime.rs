@@ -1,6 +1,7 @@
 //! The owned runtime: arena, springs, layout, paint pipeline, and frame loop.
 
 mod anchors;
+mod debug_impl;
 mod diagnostics;
 mod focus_restore;
 mod fonts;
@@ -14,7 +15,7 @@ type ClockInstant = web_time::Instant;
 
 use zelo_core::{Arena, Keymap, MotionRegistry, NodeId, NodeKey, Size};
 use zelo_cpu::{CpuRenderer, RenderBackend};
-use zelo_paint::{DirtyRegions, PaintArena};
+use zelo_paint::{DirtyRegions, PaintArena, TransitionCache};
 use zelo_platform::{Clipboard, CursorIcon};
 
 use super::interaction::Interaction;
@@ -100,6 +101,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) arena: Arena,
     pub(super) keymap: Keymap,
     pub(super) motion: MotionRegistry,
+    /// Paint-only interaction colour transitions (zero view rebuilds).
+    pub(super) transitions: TransitionCache,
     layout: zelo_core::LayoutEngine,
     paint: PaintArena,
     pub(super) renderer: R,
@@ -172,19 +175,6 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     last_layout: Option<(Size, f32, u64)>,
 }
 
-impl<A: App, R: RenderBackend> std::fmt::Debug for Runtime<A, R> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Runtime")
-            .field("nodes", &self.arena.len())
-            .field("viewport", &self.viewport)
-            .field("scale_factor", &self.scale_factor)
-            .field("hovered_label", &self.interaction.hovered_label())
-            .field("pressed_label", &self.interaction.pressed_label())
-            .field("last_error", &self.last_error)
-            .finish()
-    }
-}
-
 impl<A: App> Runtime<A, CpuRenderer> {
     /// Default-backend constructor: the CPU rasterizer at the viewport size.
     #[must_use]
@@ -210,6 +200,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             arena: Arena::new(),
             keymap: Keymap::new(),
             motion: MotionRegistry::new(),
+            transitions: TransitionCache::default(),
             layout: zelo_core::LayoutEngine::new(),
             paint: PaintArena::new(),
             renderer,
@@ -525,6 +516,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         }
         self.interaction.prune(&self.arena);
         self.motion.prune_dead(&self.arena);
+        self.transitions.prune_dead(&self.arena);
 
         self.needs_rebuild = false;
         self.needs_redraw = true;

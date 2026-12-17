@@ -359,17 +359,17 @@ pub(crate) fn scrollbar_core(
     label: &str,
     mode: super::PaintMode,
 ) -> El {
-    let track_rect = Rect::new(0.0, 0.0, 12.0, height);
+    let track_rect = Rect::new(0.0, 0.0, 6.0, height);
     let metrics = state.thumb_metrics(track_rect);
     // Translucent at rest (a solid bar glares on dark surfaces);
     // hover strengthens, drag goes full accent.
     let rest = {
         let c = theme.border_strong;
-        Color::rgba(c.r, c.g, c.b, 110)
+        Color::rgba(c.r, c.g, c.b, 90)
     };
     let hovered = {
         let c = theme.text_muted;
-        Color::rgba(c.r, c.g, c.b, 205)
+        Color::rgba(c.r, c.g, c.b, 180)
     };
     let (thumb_color, thumb_width) = match mode.baked() {
         Some(interaction) => {
@@ -411,7 +411,7 @@ pub(crate) fn scrollbar_core(
         .role(SemanticRole::Slider)
         .label(label)
         .numeric(f64::from(state.progress()), 0.0, 1.0)
-        .w(12.0)
+        .w(6.0)
         .h(height)
         .align(AlignItems::End)
         .p(4.0)

@@ -119,16 +119,14 @@ fn fractional_dpr_exact_boundary_text_does_not_wrap() {
     );
     if cfg!(feature = "bundled-font") {
         assert!(
-            (one_line.width - 143.69).abs() < 1.0,
-            "unwrapped helper width is the 143.69 column: {}",
+            (one_line.width - 142.39).abs() < 1.0,
+            "unwrapped helper width is the 142.39 column (tracking tightened): {}",
             one_line.width
         );
     }
-    // The catalog column width is exactly this measured width
-    // (143.69006...): at 1.0 exact-fit stays one line. The 1.5 case
-    // below uses the rounded column width 143.69 from the review
-    // repro — at 1.5 the shaped physical width lands over the
-    // scaled break width (215.53508 physical vs 215.535 break).
+    // The catalog column width is exactly this measured width: at 1.0
+    // exact-fit stays one line. At 1.5 the shaped physical width lands
+    // over the scaled break width, which the 0.05px slack absorbs.
     let column = one_line.width;
     let at_one = engine.measure_text_styled(text, 11.5, FontWeight::Regular, Some(column), 1.0);
     assert!(

@@ -243,8 +243,12 @@ impl<T: HarnessTarget> Agent<T> {
         if self.paused {
             return Err(HarnessError::Paused);
         }
+        // Paint-only interaction transitions last 90ms (~11 frames at the
+        // harness's 120Hz step), so a caller's 8-frame budget would time out
+        // on a perfectly healthy settle. Always allow enough frames.
+        let budget = max_frames.max(16);
         let mut rendered = 0u32;
-        while rendered < max_frames {
+        while rendered < budget {
             let dirty = self.frame();
             rendered = rendered.saturating_add(1);
             if !dirty && self.quiescent_frames >= 2 {

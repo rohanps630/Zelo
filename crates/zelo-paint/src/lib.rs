@@ -11,10 +11,13 @@ mod dirty;
 mod emit;
 pub use emit::{
     emit_arena, emit_arena_regions, emit_arena_with_caret, emit_arena_with_interaction,
+    emit_arena_with_transitions,
 };
 mod text_run;
+pub mod transitions;
 
 pub use text_run::TextRunSpec;
+pub use transitions::TransitionCache;
 
 use bumpalo::Bump;
 use zelo_core::{

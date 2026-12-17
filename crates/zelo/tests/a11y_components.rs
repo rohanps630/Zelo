@@ -276,7 +276,8 @@ fn notes_example_completes_with_keyboard_only() -> BoxResult<()> {
         Runtime::new(notes::NotesApp::new(), Size::new(560.0, 420.0)),
         1.0,
     );
-    agent.wait_until_quiescent(8)?;
+    // 90ms paint transitions need ~11 frames at the harness's 120Hz step.
+    agent.wait_until_quiescent(16)?;
 
     tab_until(&mut agent, "Note")?;
     agent.type_text("keyboard note")?;

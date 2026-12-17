@@ -19,7 +19,8 @@ const TOAST_DOT: f32 = 6.0;
 /// Width of a dialog card.
 const DIALOG_WIDTH: f32 = 360.0;
 /// Width of the scrollbar thumb lane.
-const SCROLLBAR_WIDTH: f32 = 4.0;
+/// Width of the overlay track (the thumb rests narrower and grows on hover).
+const SCROLLBAR_WIDTH: f32 = 6.0;
 /// Shortest scrollbar thumb, so it never disappears at a long range.
 const SCROLLBAR_MIN_THUMB: f32 = 20.0;
 
@@ -283,7 +284,7 @@ pub fn scrollbar(theme: &Theme, height: f32, offset: f32, max_scroll: f32) -> El
     // dark surfaces (and Q1 strengthened that token); at rest the
     // thumb should recede and let content carry the edge.
     let strong = theme.border_strong;
-    let thumb_color = Color::rgba(strong.r, strong.g, strong.b, 110);
+    let thumb_color = Color::rgba(strong.r, strong.g, strong.b, 90);
     crate::col()
         .overlay()
         .pointer_events(false)
