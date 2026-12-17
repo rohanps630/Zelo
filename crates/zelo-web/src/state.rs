@@ -64,6 +64,10 @@ pub(crate) struct WebState<A: App> {
     /// before the first sync. Compared so pointermove never churns
     /// the DOM style when the shape is unchanged.
     pub(super) last_cursor: Option<&'static str>,
+    /// Last rendered theme CSS pushed to the document root
+    /// (`--zelo-*` custom properties); compared per frame so an
+    /// unchanged theme never churns the DOM style.
+    pub(super) last_theme_css: String,
 }
 
 /// One focus-edge listener into the mount's [`FocusTracker`].

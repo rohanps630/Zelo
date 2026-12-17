@@ -19,10 +19,16 @@
       :root { color-scheme: light dark; }
       html, body {
         margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
-        background: #e8eaef; color: #1a1d24;
+        /* After the first frame the wasm mount syncs the app's theme
+           tokens onto :root as --zelo-* custom properties, so the
+           page chrome follows the catalog's own theme; the literal
+           fallbacks match the light theme until then. */
+        background: var(--zelo-bg, #e8eaef); color: var(--zelo-text, #1a1d24);
       }
       @media (prefers-color-scheme: dark) {
-        html, body { background: #111419; color: #e8eaef; }
+        html, body {
+          background: var(--zelo-bg, #111419); color: var(--zelo-text, #e8eaef);
+        }
       }
       #zelo-canvas {
         display: block; width: 100vw; height: 100vh; height: 100dvh;
@@ -49,8 +55,9 @@
         #zelo-loading .spinner { animation: none; }
       }
       #zelo-error button {
-        font: inherit; padding: 8px 18px; border-radius: 8px; cursor: pointer;
-        border: 1px solid currentColor; background: transparent; color: inherit;
+        font: inherit; padding: 8px 18px; border-radius: var(--zelo-radius-md, 8px);
+        cursor: pointer; border: 1px solid var(--zelo-border-strong, currentColor);
+        background: var(--zelo-surface, transparent); color: inherit;
       }
       noscript p { font: 15px system-ui, sans-serif; text-align: center; padding: 24px; }
     </style>

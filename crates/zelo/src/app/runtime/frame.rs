@@ -8,6 +8,16 @@ use super::{MAX_DT, RESUME_DT, Runtime};
 use crate::app::{App, Update};
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {
+    /// The app's ambient theme as of now: whatever `App::theme()`
+    /// returns at call time. Hosts use this to mirror the token set
+    /// outside the canvas (e.g. the web backend syncing
+    /// `--zelo-*` CSS custom properties per frame) without reaching
+    /// through [`Runtime::app`].
+    #[must_use]
+    pub fn ambient_theme(&self) -> zelo_kit::Theme {
+        self.app.theme()
+    }
+
     /// Runs one full three-phase frame with an explicit virtual time step.
     ///
     /// The headless harness calls this with a fixed `1.0 / 120.0` step so a

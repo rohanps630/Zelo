@@ -103,6 +103,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         font_tracker: crate::font_loader::FallbackTracker::default(),
         self_state: None,
         last_cursor: None,
+        last_theme_css: String::new(),
     }));
     // Self-handle for async font-fetch completions (P2).
     state.borrow_mut().self_state = Some(Rc::clone(&state));

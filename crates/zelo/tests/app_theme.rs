@@ -68,6 +68,24 @@ fn default_background_follows_the_overridden_theme() {
 }
 
 #[test]
+fn runtime_ambient_theme_tracks_the_app_without_a_rebuild() {
+    let mut rt = Runtime::new(
+        ThemedApp {
+            dark: false,
+            seen_in_view: None,
+        },
+        Size::new(320.0, 200.0),
+    );
+    assert_eq!(rt.ambient_theme(), Theme::light());
+    rt.app_mut().dark = true;
+    assert_eq!(
+        rt.ambient_theme(),
+        Theme::dark(),
+        "ambient_theme reads App::theme() live, no rebuild needed"
+    );
+}
+
+#[test]
 fn a_theme_change_is_seen_after_rebuild() {
     let mut rt = Runtime::new(
         ThemedApp {
