@@ -41,6 +41,7 @@ impl std::fmt::Debug for SoftbufferPresenter {
 
 /// Startup presenter choice (T19): decided once, before the first
 /// frame — never switched live.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartupPresenter {
     /// The factory-built presenter (e.g. GPU direct-present).
@@ -50,6 +51,7 @@ pub(crate) enum StartupPresenter {
 }
 
 #[must_use]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) const fn startup_presenter(factory_ok: bool) -> StartupPresenter {
     if factory_ok {
         StartupPresenter::Factory

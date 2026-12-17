@@ -109,11 +109,11 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) display: zelo_platform::DisplaySettings,
     /// Latest OS appearance from `ThemeChanged`; dark until reported (B1).
     pub(super) os_dark: bool,
-    /// Caret-blink state (Phase 7/J8): phase, toggle generation, timer id,
-    /// and the last focused node the blink was armed for.
+    /// Caret-blink state (Phase 7/J8): phase, generation, timer, armed node.
     pub(super) caret_visible: bool,
     pub(super) caret_gen: u64,
     pub(super) caret_timer: Option<super::timers::TimerId>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) caret_focus: Option<NodeId>,
     /// Window (OS) focus; blink pauses while inactive (Phase 7/J8).
     pub(super) window_focused: bool,

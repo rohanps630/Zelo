@@ -78,6 +78,8 @@ impl AccessBridge {
         }
     }
 
+    // Only the native runner wakes the loop; wasm has no sleeping loop.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn wake(&self) {
         let waker = self.waker.lock().ok().and_then(|slot| slot.clone());
         if let Some(waker) = waker {

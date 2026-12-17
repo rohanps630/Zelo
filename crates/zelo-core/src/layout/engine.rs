@@ -415,7 +415,8 @@ pub(super) fn finite_coordinate(value: f32) -> f32 {
 
 /// True when the tree under `root` exceeds `limit` depth (iterative DFS
 /// with early exit; used to keep taffy's recursive compute off small
-/// stacks — T10c).
+/// stacks — T10c). Only the non-wasm deep-layout dispatch calls this.
+#[cfg(not(target_arch = "wasm32"))]
 fn exceeds_depth(arena: &Arena, root: NodeId, limit: usize) -> bool {
     let mut stack = vec![(root, 0usize)];
     while let Some((id, depth)) = stack.pop() {

@@ -76,6 +76,7 @@ impl MenuBarSpec {
 /// Action ids of the default menu (Phase 7/J3). The runner intercepts
 /// the `window.*` ids itself; `edit.*` ids route to the runtime, which
 /// replays them as the same key chords the text-edit fallback handles.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) const DEFAULT_MENU_ACTIONS: &[ActionId] = &[
     ActionId::new("window.quit"),
     ActionId::new("window.minimize"),

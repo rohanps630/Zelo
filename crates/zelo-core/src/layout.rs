@@ -5,6 +5,10 @@ use crate::geometry::{Edges, Size};
 use crate::text::TextMeasure;
 
 mod convert;
+// Deep layout runs on a large-stack worker thread, which wasm has no
+// counterpart for; the shallow path serves wasm (callers are cfg-gated
+// the same way, so compiling `deep` there is only dead code).
+#[cfg(not(target_arch = "wasm32"))]
 mod deep;
 mod engine;
 

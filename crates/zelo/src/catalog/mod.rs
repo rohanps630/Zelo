@@ -125,6 +125,8 @@ pub struct Catalog {
     /// OS accessibility display settings (Phase 7/J7).
     display: zelo_platform::DisplaySettings,
     /// File currently hovered by a drag (Phase 7/J13), for the cue.
+    /// Read only by the native drag arms in `system_events`.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     drop_hover: Option<std::path::PathBuf>,
     /// Runtime primary modifier (from the keymap in `init`); labels read it.
     mac_primary: bool,
