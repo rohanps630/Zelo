@@ -263,3 +263,6 @@ fn generated_nested_web_crate_compiles_for_wasm() -> Result<(), Box<dyn std::err
         "generated WASM consumer",
     )
 }
+
+#[path = "new_project_contract/sysroot_names.rs"]
+mod sysroot_names;

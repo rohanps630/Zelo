@@ -280,7 +280,7 @@ edition = \"2024\"\n\
 crate-type = [\"cdylib\", \"rlib\"]\n\
 \n\
 [dependencies]\n\
-__NAME__ = { path = \"..\", default-features = false }\n\
+__APP_CRATE__ = { path = \"..\", package = \"__NAME__\", default-features = false }\n\
 __WEB_DEP_LINE__\n\
 wasm-bindgen = \"0.2.130\"\n\
 \n\

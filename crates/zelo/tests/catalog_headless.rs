@@ -12,6 +12,8 @@ mod journeys;
 mod overlays;
 #[path = "catalog_headless/widgets.rs"]
 mod widgets;
+#[path = "catalog_headless/worker.rs"]
+mod worker;
 
 use harness::*;
 

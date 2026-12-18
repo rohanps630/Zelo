@@ -149,18 +149,24 @@ pub fn run_new(
         (dir.join("rustfmt.toml"), RUSTFMT_TOML.to_owned()),
     ];
     if web {
+        // wasm-bindgen expands absolute ::core paths in the entry point.
+        // Keep that name for the sysroot without renaming the user's package.
+        let web_import = if lib_name == "core" {
+            "app_core"
+        } else {
+            &lib_name
+        };
         files.push((dir.join("src/lib.rs"), MAIN_RS.to_owned()));
         files.push((
             dir.join("web/Cargo.toml"),
             WEB_CARGO_TOML
+                .replace("__APP_CRATE__", web_import)
                 .replace("__NAME__", name)
                 .replace("__WEB_DEP_LINE__", &web_dep_line),
         ));
         files.push((
             dir.join("web/src/lib.rs"),
-            WEB_LIB_RS
-                .replace("__LIB__", &lib_name)
-                .replace("__WASM_PKG__", &format!("{lib_name}_web")),
+            WEB_LIB_RS.replace("__LIB__", web_import),
         ));
         files.push((
             dir.join("web/index.html"),

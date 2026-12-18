@@ -45,8 +45,6 @@ fn every_page_loads_via_palette_and_sidebar() -> Result<(), Box<dyn std::error::
 
 #[test]
 fn every_pages_playground_moves_its_preview() -> Result<(), Box<dyn std::error::Error>> {
-    use std::time::{Duration, Instant};
-
     for page in PageId::ALL {
         if page == PageId::Overview || page == PageId::Button {
             continue; // covered by their dedicated journeys above
@@ -305,13 +303,8 @@ fn every_pages_playground_moves_its_preview() -> Result<(), Box<dyn std::error::
                 assert_eq!(numeric_of(&agent, "Outer split"), Some(0.25_f64));
             }
             PageId::Worker => {
-                agent.click_label_nth("Start worker", 0)?;
-                let deadline = Instant::now() + Duration::from_secs(10);
-                while !agent.target().app().worker_finished() {
-                    assert!(Instant::now() < deadline, "worker finished in time");
-                    agent.frame();
-                    std::thread::sleep(Duration::from_millis(2));
-                }
+                super::worker::start(&mut agent)?;
+                super::worker::wait_for_completion(&mut agent, std::time::Duration::from_secs(10))?;
                 assert!(agent.target().app().worker_done() >= 5);
             }
             PageId::Collapsible => {

@@ -7,6 +7,11 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Generated web apps named `core` now build for WASM. The web entry point
+  imports the application as `app_core` so macros can use Rust's `core`.
+- Catalog worker journeys wait for background work to finish before checking
+  that the final button transition has settled.
+
 - Holding Enter or Space on a focused web button activates it once per press.
   Text fields accept Ctrl+Alt characters without running editing shortcuts.
 - `zelo new` rejects reserved Rust identifiers before creating a project.
