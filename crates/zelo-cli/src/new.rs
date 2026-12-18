@@ -41,6 +41,7 @@ pub fn run_new(
     web: bool,
 ) -> Result<PathBuf, String> {
     validate_name(name)?;
+    validate_generated_identifiers(name, web)?;
     let dir = match parent {
         Some(parent) => parent.join(name),
         None => PathBuf::from(name),
@@ -246,6 +247,83 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks names used as Rust crate identifiers after Cargo's hyphen
+/// normalization, and catches dependency-key collisions in the web crate.
+fn validate_generated_identifiers(name: &str, web: bool) -> Result<(), String> {
+    let crate_name = name.replace('-', "_");
+    if crate_name == "_" || rust_2024_keyword(&crate_name) {
+        return Err(format!(
+            "invalid project name {name:?}: normalized crate name {crate_name:?} is not a valid Rust 2024 identifier"
+        ));
+    }
+    if crate_name == "std"
+        || (web && ["zelo", "zelo_web", "wasm_bindgen"].contains(&crate_name.as_str()))
+    {
+        return Err(format!(
+            "invalid project name {name:?}: normalized crate name {crate_name:?} collides with a generated Rust dependency or standard library"
+        ));
+    }
+    Ok(())
+}
+
+fn rust_2024_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "abstract"
+            | "as"
+            | "async"
+            | "await"
+            | "become"
+            | "box"
+            | "break"
+            | "const"
+            | "continue"
+            | "crate"
+            | "do"
+            | "dyn"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "final"
+            | "fn"
+            | "for"
+            | "gen"
+            | "if"
+            | "impl"
+            | "in"
+            | "let"
+            | "loop"
+            | "macro"
+            | "match"
+            | "mod"
+            | "move"
+            | "mut"
+            | "override"
+            | "priv"
+            | "pub"
+            | "ref"
+            | "return"
+            | "self"
+            | "Self"
+            | "static"
+            | "struct"
+            | "super"
+            | "trait"
+            | "true"
+            | "try"
+            | "type"
+            | "typeof"
+            | "unsafe"
+            | "unsized"
+            | "use"
+            | "virtual"
+            | "where"
+            | "while"
+            | "yield"
+    )
+}
+
 /// This checkout's root, resolved from the CLI's compile-time manifest dir.
 fn checkout_root() -> PathBuf {
     let joined = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
@@ -310,6 +388,10 @@ fn head_rev(checkout: &Path) -> Result<String, String> {
 #[cfg(test)]
 #[path = "new/toml_tests.rs"]
 mod toml_tests;
+
+#[cfg(test)]
+#[path = "new/identifier_tests.rs"]
+mod identifier_tests;
 
 fn workflow(dep: DepMode, web: bool) -> String {
     let web_steps = if web {

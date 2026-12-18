@@ -96,6 +96,21 @@
           `label=${label()} at ${cx},${cy}`,
         );
 
+        // A held key must activate the focused button only on its first edge.
+        for (const [key, expected] of [["Enter", 3], [" ", 4]]) {
+          for (const repeat of [false, true, true]) {
+            canvas.dispatchEvent(new KeyboardEvent("keydown", {
+              key, repeat, bubbles: true, cancelable: true,
+            }));
+          }
+          canvas.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+          report(
+            key === "Enter" ? "held-enter" : "held-space",
+            await waitFor(() => label() === `count ${expected}`),
+            `label=${label()}`,
+          );
+        }
+
         // Step 11/16: unmount removes the mirror container...
         const beforeW = canvas.width;
         const beforeH = canvas.height;

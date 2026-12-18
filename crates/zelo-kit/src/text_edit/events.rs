@@ -81,7 +81,10 @@ impl TextEdit {
             changed: false,
             error: None,
         };
-        let primary = chord.modifiers.ctrl || chord.modifiers.meta;
+        // Ctrl+Alt is AltGr on many keyboard layouts. Keep Meta and plain
+        // Ctrl shortcuts, while allowing those printable characters through
+        // to the following Text event.
+        let primary = chord.modifiers.meta || (chord.modifiers.ctrl && !chord.modifiers.alt);
         let extend = chord.modifiers.shift;
         match chord.key {
             Key::Backspace => {

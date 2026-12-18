@@ -7,6 +7,11 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- Holding Enter or Space on a focused web button activates it once per press.
+  Text fields accept Ctrl+Alt characters without running editing shortcuts.
+- `zelo new` rejects reserved Rust identifiers before creating a project.
+  Generated web apps report startup failures on the page and in the console.
+
 - **Breaking in 0.11.0** — `bench_app` now returns `Result<BenchReport, HarnessError>`.
   Change `let report = bench_app(factory, &options);` to
   `let report = bench_app(factory, &options)?;` in fallible callers.

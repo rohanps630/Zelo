@@ -153,6 +153,18 @@ pub(crate) const fn key_chord(
     }
 }
 
+/// Maps a DOM keydown edge to the runtime event. Browsers mark held-key
+/// repeats explicitly; preserving that distinction prevents repeat presses
+/// from activating controls a second time.
+#[must_use]
+pub(crate) const fn keydown_event(key: KeyChord, repeat: bool) -> AppEvent {
+    if repeat {
+        AppEvent::KeyRepeat { key }
+    } else {
+        AppEvent::KeyDown { key }
+    }
+}
+
 /// Whether a browser `keydown` key value commits as typed text (A07).
 ///
 /// Mirrors native `should_commit_text`: a single printable character commits
@@ -487,6 +499,9 @@ pub(crate) fn register_pointer_bridge<A: App>(
     );
 }
 
+#[cfg(test)]
+#[path = "listeners/keyboard_repeat_tests.rs"]
+mod keyboard_repeat_tests;
 #[cfg(test)]
 #[path = "listeners/tests.rs"]
 mod tests;

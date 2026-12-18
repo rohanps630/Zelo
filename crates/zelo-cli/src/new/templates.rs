@@ -291,12 +291,13 @@ pub(super) const WEB_LIB_RS: &str = r##"use __LIB__::CounterApp;
 
 /// Browser entry point: mounts the app on `#zelo-canvas`.
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub fn start() {
+pub fn start() -> Result<(), wasm_bindgen::JsValue> {
     // The handle owns the frame loop; forgetting it keeps the app alive
     // for the page's lifetime.
-    if let Ok(handle) = zelo_web::mount(CounterApp::new()) {
-        std::mem::forget(handle);
-    }
+    let handle = zelo_web::mount(CounterApp::new())
+        .map_err(|error| wasm_bindgen::JsValue::from_str(&error))?;
+    std::mem::forget(handle);
+    Ok(())
 }
 "##;
 
@@ -316,8 +317,17 @@ pub(super) const INDEX_HTML: &str = r##"<!doctype html>
     <script type="module">
       // Build with ./build.sh (wasm-pack), then serve this directory:
       //   python3 -m http.server --directory . 8000
-      import init from "./pkg/__WASM_PKG__.js";
-      init();
+      try {
+        const { default: init } = await import("./pkg/__WASM_PKG__.js");
+        await init();
+      } catch (error) {
+        console.error("Zelo web app failed to start:", error);
+        const report = document.createElement("pre");
+        report.textContent = `Zelo web app failed to start: ${error}`;
+        report.setAttribute("role", "alert");
+        report.style.cssText = "margin: 2rem; padding: 1rem; color: #fff; background: #7f1d1d; white-space: pre-wrap";
+        document.body.replaceChildren(report);
+      }
     </script>
   </body>
 </html>

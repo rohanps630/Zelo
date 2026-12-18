@@ -43,6 +43,8 @@ HOSTCHECK PASS theme-css-var --zelo-bg=#123456
 HOSTCHECK PASS backing-store dpr=$dpr backing=800x600
 HOSTCHECK PASS mirror-click label=count 1
 HOSTCHECK PASS canvas-click label=count 2 at 400,300
+HOSTCHECK PASS held-enter label=count 3
+HOSTCHECK PASS held-space label=count 4
 HOSTCHECK PASS unmount-removes-mirror mirror=null
 HOSTCHECK PASS unmount-inert backing=800x600"
 case "$mode" in

@@ -12,8 +12,8 @@ use zelo_core::Size;
 use zelo_cpu::CpuRenderer;
 
 use crate::listeners::{
-    MountListeners, browser_commits_text, key_chord, map_key, register_pointer_bridge,
-    target_belongs,
+    MountListeners, browser_commits_text, key_chord, keydown_event, map_key,
+    register_pointer_bridge, target_belongs,
 };
 use crate::presenter::{CanvasPresenter, js_err, log_error};
 use crate::state::{
@@ -205,7 +205,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
                     );
                     state
                         .runtime
-                        .handle_app_event(AppEvent::KeyDown { key: chord });
+                        .handle_app_event(keydown_event(chord, event.repeat()));
                     if browser_commits_text(
                         &key_name,
                         event.ctrl_key(),

@@ -24,7 +24,7 @@ START_TIMEOUT="${START_TIMEOUT:-10}"
 
 # One PASS line per check the host page reports (host.html `report(..)`).
 REQUIRED=(mounted theme-css-var backing-store mirror-click canvas-click \
-  unmount-removes-mirror unmount-inert)
+  held-enter held-space unmount-removes-mirror unmount-inert)
 
 fail() {
   echo "host-check FAIL: $*" >&2

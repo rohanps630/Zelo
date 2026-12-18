@@ -13,6 +13,8 @@ mod viewport;
 mod words;
 
 #[cfg(test)]
+mod altgr_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_stress;

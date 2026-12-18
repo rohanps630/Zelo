@@ -59,34 +59,126 @@ fn release_docs_match_platform_verification_matrix() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-/// Dependencies of one workspace crate (direct, non-dev; optional included).
-fn crate_dependencies(name: &str, manifest: &str, known: &[&str]) -> Vec<String> {
-    let mut deps = Vec::new();
-    let mut in_deps = false;
-    for line in manifest.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            let section = trimmed.trim_start_matches('[').trim_end_matches(']');
-            in_deps = section == "dependencies";
-            continue;
-        }
-        if !in_deps {
-            continue;
-        }
-        let Some((key, rest)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let key = key.trim().split('.').next().unwrap_or_default();
-        if key == name || !known.contains(&key) {
-            continue;
-        }
-        // Workspace crates are declared inline (`key = { ... }`) or
-        // `key.workspace = true`; both are direct package dependencies.
-        if rest.trim_start().starts_with('{') || rest.trim().starts_with("workspace") {
-            deps.push(key.to_owned());
+#[derive(Debug)]
+struct PublishGraph {
+    members: Vec<String>,
+    edges: Vec<(String, String)>,
+}
+
+/// Read Cargo's normalized workspace graph, including inherited dependencies.
+fn publish_graph(root: &Path) -> Result<PublishGraph, Box<dyn std::error::Error>> {
+    let output = std::process::Command::new("cargo")
+        .args([
+            "metadata",
+            "--no-deps",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            "--manifest-path",
+        ])
+        .arg(root.join("Cargo.toml"))
+        .current_dir(root)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let workspace_ids: Vec<String> = metadata["workspace_members"]
+        .as_array()
+        .ok_or("cargo metadata omitted workspace_members")?
+        .iter()
+        .map(|id| {
+            id.as_str()
+                .map(str::to_owned)
+                .ok_or("invalid workspace member id")
+        })
+        .collect::<Result<_, _>>()?;
+    let package_list = metadata["packages"]
+        .as_array()
+        .ok_or("cargo metadata omitted packages")?;
+    let packages: Vec<_> = package_list
+        .iter()
+        .filter(|package| {
+            package["id"]
+                .as_str()
+                .is_some_and(|id| workspace_ids.iter().any(|member| member == id))
+        })
+        .collect();
+    if packages.len() != workspace_ids.len() {
+        return Err("incomplete Cargo workspace metadata".into());
+    }
+    let mut members = Vec::with_capacity(packages.len());
+    let mut edges = Vec::new();
+    for package in &packages {
+        let name = package["name"]
+            .as_str()
+            .ok_or("workspace package has no name")?;
+        members.push(name.to_owned());
+    }
+    for package in &packages {
+        let depender = package["name"]
+            .as_str()
+            .ok_or("workspace package has no name")?;
+        let dependencies = package["dependencies"]
+            .as_array()
+            .ok_or("workspace package has no dependencies array")?;
+        for dependency in dependencies {
+            let kind = dependency["kind"].as_str();
+            if !matches!(kind, None | Some("build")) {
+                continue;
+            }
+            // Cargo's name is the package name even when a dependency is renamed.
+            let dep_name = dependency["name"]
+                .as_str()
+                .ok_or("dependency has no name")?;
+            if members.iter().any(|member| member == dep_name) {
+                edges.push((dep_name.to_owned(), depender.to_owned()));
+            }
         }
     }
-    deps
+    Ok(PublishGraph { members, edges })
+}
+
+fn validate_publish_order(order: &[String], graph: &PublishGraph) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for name in order {
+        if !seen.insert(name) {
+            return Err(format!("duplicate workspace member {name}: {order:?}"));
+        }
+    }
+    let required: std::collections::HashSet<_> = graph.members.iter().collect();
+    let actual = seen;
+    if actual != required {
+        let missing: Vec<_> = required
+            .difference(&actual)
+            .map(|name| name.as_str())
+            .collect();
+        let extra: Vec<_> = actual
+            .difference(&required)
+            .map(|name| name.as_str())
+            .collect();
+        return Err(format!(
+            "workspace membership differs; missing {missing:?}, extra {extra:?}"
+        ));
+    }
+    let positions: std::collections::HashMap<_, _> = order
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index))
+        .collect();
+    for (dependency, depender) in &graph.edges {
+        if positions[dependency.as_str()] >= positions[depender.as_str()] {
+            return Err(format!(
+                "{dependency} must publish before {depender}: {order:?}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Expands a documented order line like
@@ -116,9 +208,7 @@ fn documented_order(text: &str) -> Option<Vec<String>> {
                     "cli" => "zelo-cli".to_owned(),
                     other => other.to_owned(),
                 };
-                if !order.contains(&name) {
-                    order.push(name);
-                }
+                order.push(name);
             }
         }
     }
@@ -129,45 +219,16 @@ fn documented_order(text: &str) -> Option<Vec<String>> {
 fn publish_order_respects_optional_workspace_dependencies() -> Result<(), Box<dyn std::error::Error>>
 {
     let root = workspace_root();
-    let known = [
-        "zelo-core",
-        "zelo-paint",
-        "zelo-cpu",
-        "zelo-platform",
-        "zelo-kit",
-        "zelo-harness",
-        "zelo-gpu",
-        "zelo",
-        "zelo-web",
-        "zelo-cli",
-    ];
-    let crates_dir = root.join("crates");
-    let mut edges: Vec<(String, String)> = Vec::new();
-    for entry in std::fs::read_dir(&crates_dir)? {
-        let entry = entry?;
-        let dir = entry.path();
-        let manifest_path = dir.join("Cargo.toml");
-        if !manifest_path.exists() {
-            continue;
-        }
-        let Some(crate_name) = dir.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        if !known.contains(&crate_name) {
-            continue;
-        }
-        let manifest = read(&manifest_path)?;
-        for dep in crate_dependencies(crate_name, &manifest, &known) {
-            edges.push((dep, crate_name.to_owned()));
-        }
-    }
+    let graph = publish_graph(&root)?;
     // The facade's optional GPU dependency is the edge that broke the old
     // documented order (`facade → gpu`): it must be present in the graph.
     assert!(
-        edges
+        graph
+            .edges
             .iter()
             .any(|(dep, crate_name)| dep == "zelo-gpu" && crate_name == "zelo"),
-        "facade optional zelo-gpu dependency must be discovered: {edges:?}"
+        "facade optional zelo-gpu dependency must be discovered: {:?}",
+        graph.edges
     );
 
     for doc in ["docs/PUBLISH.md", "docs/RELEASE.md"] {
@@ -180,26 +241,11 @@ fn publish_order_respects_optional_workspace_dependencies() -> Result<(), Box<dy
         let Some(order) = order else {
             continue;
         };
-        assert!(
-            order.len() >= 8 && order.contains(&"zelo-gpu".to_owned()),
-            "{doc}: documented order incomplete: {order:?}"
-        );
-        for (dep, crate_name) in &edges {
-            let dep_pos = order.iter().position(|name| name == dep);
-            let crate_pos = order.iter().position(|name| name == crate_name);
-            if let (Some(dep_pos), Some(crate_pos)) = (dep_pos, crate_pos) {
-                assert!(
-                    dep_pos < crate_pos,
-                    "{doc}: {dep} must publish before {crate_name}: {order:?}"
-                );
-            }
-        }
-        let gpu = order.iter().position(|name| name == "zelo-gpu");
-        let facade = order.iter().position(|name| name == "zelo");
-        assert!(
-            gpu.is_some() && facade.is_some() && gpu < facade,
-            "{doc}: zelo-gpu must precede zelo: {order:?}"
-        );
+        let validation = validate_publish_order(&order, &graph);
+        assert!(validation.is_ok(), "{doc}: {:?}", validation.err());
     }
     Ok(())
 }
+
+#[path = "release_docs/order_tests.rs"]
+mod order_tests;
