@@ -12,6 +12,7 @@ mod layout_retry;
 mod layout_retry_tests;
 mod messages;
 mod present_scope;
+mod recovery;
 mod root;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,6 +148,8 @@ pub struct Runtime<A: App, R: RenderBackend = CpuRenderer> {
     pub(super) layout_stalled: bool,
     /// Layout epoch associated with the most recent failed transaction.
     pub(super) failed_layout_epoch: Option<u64>,
+    /// Bounded render retries, commit visibility and startup failure (F04-F07).
+    pub(crate) recovery: recovery::RecoveryState,
 }
 
 impl<A: App> Runtime<A, CpuRenderer> {
@@ -226,6 +229,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             layout_retry: false,
             layout_stalled: false,
             failed_layout_epoch: None,
+            recovery: recovery::RecoveryState::default(),
         };
         // The bundled-font feature makes this backend register Inter (a
         // no-op otherwise), so a frontend that enables the feature gets
@@ -515,6 +519,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
 
         self.needs_rebuild = false;
         self.needs_redraw = true;
+        self.rearm_render_retry_for_new_work();
     }
 
     /// Runs one frame at the real elapsed time since the previous one.

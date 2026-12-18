@@ -179,10 +179,20 @@ impl TimerQueue {
     }
 
     /// Time until the earliest timer fires on the queue's single clock.
+    ///
+    /// F16: on the wall clock the time already elapsed since the last
+    /// sync (e.g. frame execution cost) counts against the remaining
+    /// delay, so the next wake is not scheduled late by that amount.
     #[must_use]
     pub(super) fn time_until_next(&self) -> Option<Duration> {
         let deadline = self.timers.iter().map(|timer| timer.deadline).min()?;
-        Some(deadline.saturating_sub(self.now))
+        let elapsed = if self.mode == ClockMode::Wall {
+            self.wall_anchor.elapsed()
+        } else {
+            Duration::ZERO
+        };
+        let now = self.now.saturating_add(elapsed);
+        Some(deadline.saturating_sub(now))
     }
 
     /// Extracts due timers in `(deadline, insertion)` order (T23b).

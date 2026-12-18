@@ -34,3 +34,22 @@ fn late_fallback_registration_rebuilds_layout_and_repaints() {
         "new face repaints text"
     );
 }
+
+#[test]
+fn late_bundled_font_registration_remeasures_text() {
+    let mut runtime = Runtime::new(FontApp, Size::new(240.0, 80.0));
+    runtime.frame(240, 80);
+    runtime.frame(240, 80);
+    let prior_passes = runtime.layout_passes();
+    runtime.use_bundled_font();
+    runtime.frame(240, 80);
+    assert!(
+        runtime.layout_passes() > prior_passes,
+        "late bundled font registration must invalidate layout"
+    );
+    assert_ne!(
+        runtime.last_present(),
+        super::super::PresentScope::None,
+        "late bundled font registration must repaint"
+    );
+}

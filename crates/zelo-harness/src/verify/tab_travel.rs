@@ -107,12 +107,14 @@ pub(super) fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut
         return;
     }
     let stops = tab_stops(arena);
+    // Disabled descendants (itself or an ancestor disabled) are excluded
+    // from unreachable false positives, matching runtime focus rules (F17).
     let hidden: Vec<NodeId> = arena
         .iter()
         .filter(|(id, node)| {
             node.focusable
                 && node.visible
-                && !node.disabled
+                && !zelo_core::is_effectively_disabled(arena, *id)
                 && !zelo_core::is_effectively_visible(arena, *id)
         })
         .map(|(id, _)| id)
@@ -137,10 +139,25 @@ pub(super) fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut
 
     let mut order: Vec<NodeId> = Vec::new();
     let mut cycle_closed = false;
+    let mut traversal_aborted = false;
     if travel {
         let presses = stops.len().saturating_add(2);
         for _ in 0..presses {
-            let _ = agent.press_key(Key::Tab);
+            if let Err(error) = agent.press_key(Key::Tab) {
+                // A Tab press that cannot settle is a verification failure,
+                // never a silently skipped visit (F11).
+                let arena = agent.arena();
+                out.push(issue(
+                    "focus.tab_failed",
+                    Severity::Error,
+                    format!("Tab traversal failed to settle: {error}"),
+                    "make Tab focus transitions settle cleanly (no stuck frame demand or animation)",
+                    arena,
+                    None,
+                ));
+                traversal_aborted = true;
+                break;
+            }
             let Some(focused) = agent.arena().focused() else {
                 break;
             };
@@ -165,7 +182,11 @@ pub(super) fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut
             first,
         ));
     }
-    let targets: Vec<NodeId> = if travel {
+    // V07: an aborted traversal established no reachability, so never
+    // conclude that unvisited controls are unreachable from it.
+    let targets: Vec<NodeId> = if traversal_aborted {
+        hidden.clone()
+    } else if travel {
         stops.iter().chain(hidden.iter()).copied().collect()
     } else {
         hidden.clone()

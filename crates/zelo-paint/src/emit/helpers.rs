@@ -1,7 +1,7 @@
 //! Focus-ring/shadow reach and dirty-region helpers for emission
 //! (pure-move extraction from `emit.rs` for the LOC ratchet).
 
-use zelo_core::{BoxShadow, Color, Node, Rect};
+use zelo_core::{BoxShadow, Color, InteractionStyles, Node, Rect};
 
 use crate::DirtyRegions;
 
@@ -12,7 +12,21 @@ use crate::DirtyRegions;
 /// focus system, `docs/INTERACTION.md`; tightened from 2px in the
 /// visual polish pass — a 2px moat read as a doubled sticker outline).
 pub(super) fn focus_ring_of(node: &Node) -> Option<(f32, f32, Color)> {
-    let styles = node.interaction_styles.as_deref()?;
+    focus_ring_of_styles(node.interaction_styles.as_deref())
+}
+
+/// The focus ring a node painted in the last committed frame (F09), so a
+/// removed or shrunk ring still erases its previous outer extent.
+pub(super) fn prev_focus_ring_reach(node: &Node) -> f32 {
+    focus_ring_of_styles(node.prev_interaction_styles.as_deref()).map_or(0.0, |(reach, _, _)| reach)
+}
+
+/// Computes an outer focus ring from declarative interaction styles, if
+/// declared and visible.
+pub(super) fn focus_ring_of_styles(
+    styles: Option<&InteractionStyles>,
+) -> Option<(f32, f32, Color)> {
+    let styles = styles?;
     let width = styles.focus_ring_width?;
     let color = styles.focus_ring_color?;
     if width <= 0.0 || color.a == 0 || !width.is_finite() {
@@ -39,19 +53,6 @@ pub(super) fn focus_ring_radius(radius: f32, bounds: Rect, reach: f32) -> f32 {
     } else {
         radius + reach
     }
-}
-
-/// How far a shadow paints past each surface edge, in logical pixels.
-/// The shadow box sits at `rect + offset` spread by `spread` and blurred by
-/// `blur`, so reach is asymmetric: it extends further on the offset side.
-fn shadow_reach(shadow: BoxShadow) -> (f32, f32, f32, f32) {
-    let base = shadow.blur.max(0.0) + shadow.spread;
-    (
-        (base - shadow.offset_x).max(0.0),
-        (base - shadow.offset_y).max(0.0),
-        (base + shadow.offset_x).max(0.0),
-        (base + shadow.offset_y).max(0.0),
-    )
 }
 
 /// The outer shadow layers a node paints this frame (primary and second;
@@ -100,7 +101,7 @@ pub(super) fn dirty_bounds(
     // Elevation paints outside the surface, so its reach repaints too —
     // every outer layer (primary and secondary), never only the first.
     for shadow in shadows.into_iter().flatten() {
-        let (left, top, right, bottom) = shadow_reach(shadow);
+        let (left, top, right, bottom) = shadow.reach();
         region = Rect::new(
             region.x - left,
             region.y - top,
@@ -119,6 +120,13 @@ pub(super) fn dirty_bounds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_shadow_reach_matches_core_geometry() {
+        // D02: emission uses the core reach calculation directly.
+        let shadow = BoxShadow::new(4.0, -2.0, 6.0, 1.0, Color::BLACK);
+        assert_eq!(shadow.reach(), (3.0, 9.0, 11.0, 5.0));
+    }
 
     #[test]
     fn a_focused_pill_ring_stays_a_capsule() {

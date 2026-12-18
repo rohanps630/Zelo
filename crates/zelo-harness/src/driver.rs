@@ -121,6 +121,18 @@ pub trait HarnessTarget {
     /// font-less targets). `Agent::new` calls this; it does not disable
     /// system fallback behind the primaries (P2 default policy).
     fn register_bundled_font(&mut self) {}
+
+    /// True while pending render recovery still demands another frame
+    /// (F06): the agent must not settle mid-recovery.
+    fn recovery_pending(&self) -> bool {
+        false
+    }
+
+    /// Terminal failure after recovery exhaustion (V02): settlement must
+    /// return an error instead of reporting a clean idle app.
+    fn terminal_frame_error(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Deterministic scripted driver that clicks, types, scrolls, and renders.
@@ -285,6 +297,9 @@ impl<T: HarnessTarget> Agent<T> {
         while rendered < budget {
             let dirty = self.frame();
             rendered = rendered.saturating_add(1);
+            if let Some(error) = self.target.terminal_frame_error() {
+                return Err(HarnessError::RuntimeFailure(error));
+            }
             if !dirty && self.quiescent_frames >= 2 {
                 return Ok(rendered);
             }

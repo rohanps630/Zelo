@@ -22,7 +22,7 @@ mod window_attrs;
 
 use pacing::animation_pacing;
 
-use present::theme_is_dark;
+use present::{theme_is_dark, unoccluded_requests_redraw};
 
 use crate::access::{AccessBridge, create_adapter};
 use crate::input_map::{map_button, map_cursor, map_key, map_modifiers, should_commit_text};
@@ -383,6 +383,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
         }
 
         let is_redraw = matches!(&event, WindowEvent::RedrawRequested);
+        let became_unoccluded = matches!(&event, WindowEvent::Occluded(occluded) if unoccluded_requests_redraw(*occluded));
         if is_redraw {
             self.present_frame();
             // Layout and caret geometry are now fresh; re-anchor the IME popup if moved.
@@ -396,8 +397,7 @@ impl<A: PlatformApp> ApplicationHandler<()> for WinitRunner<A> {
                 }
             }
         }
-
-        let mut request_redraw = false;
+        let mut request_redraw = became_unoccluded;
         for event in events {
             request_redraw |= self.app.on_event(event);
         }

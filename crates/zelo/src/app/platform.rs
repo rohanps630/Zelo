@@ -186,6 +186,10 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn ime_cursor_area(&mut self) -> Option<Rect> {
+        // F07/V05: publish IME state only from a committed, presented frame.
+        if !self.recovery.presentation_current() {
+            return None;
+        }
         let focused = self.arena.focused()?;
         // Snapshot the node's fields first: the shaping engine below is
         // borrowed mutably from the renderer, disjoint from the arena.
@@ -238,6 +242,10 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
     }
 
     fn access_tree(&self, scale_factor: f32) -> Option<accesskit::TreeUpdate> {
+        // F07/V05: never expose state the visual surface did not present.
+        if !self.recovery.presentation_current() {
+            return None;
+        }
         let root = self.root()?;
         Some(zelo_paint::access::build_tree_update(
             self.arena(),
@@ -245,6 +253,18 @@ impl<A: App, R: RenderBackend> PlatformApp for Runtime<A, R> {
             scale_factor,
             self.arena().focused(),
         ))
+    }
+
+    fn startup_failure(&self) -> Option<String> {
+        self.startup_failure_reason()
+    }
+
+    fn frame_committed(&self) -> bool {
+        self.recovery.is_committed()
+    }
+
+    fn frame_presented(&mut self) {
+        self.mark_frame_presented();
     }
 
     fn note_runtime_error(&mut self, message: &str) -> bool {

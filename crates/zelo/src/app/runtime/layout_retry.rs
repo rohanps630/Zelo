@@ -58,6 +58,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// so preserved dirt can never defeat the bound.
     pub(crate) fn has_dirty_nodes(&self) -> bool {
         self.arena.has_dirty()
+            && !self.render_is_stalled()
             && (!self.layout_stalled || self.failed_layout_epoch != Some(self.arena.layout_epoch()))
     }
 }

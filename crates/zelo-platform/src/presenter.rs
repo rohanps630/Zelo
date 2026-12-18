@@ -12,6 +12,24 @@ use winit::window::Window;
 
 use crate::PlatformError;
 
+/// Outcome of one presenter call (F01, V03): success does not always mean
+/// pixels reached the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PresentOutcome {
+    /// The frame reached the presentation surface.
+    #[default]
+    Presented,
+    /// Nothing was shown yet; request another redraw without new input
+    /// (device rebuild deferral or temporary acquisition timeout).
+    RetryRedraw,
+    /// Nothing was shown because the surface is occluded; stay
+    /// hidden/unpresented without spinning until occlusion ends.
+    Skipped,
+    /// Nothing was shown after acquisition retries were exhausted (V03/W02):
+    /// an initial present is a terminal startup failure.
+    AcquisitionExhausted,
+}
+
 /// Presents finished RGBA8 frames to a native window.
 pub trait Presenter {
     /// Sizes the presentation surface (called before presenting a new extent).
@@ -19,6 +37,11 @@ pub trait Presenter {
 
     /// Presents `rgba` (`width * height * 4` bytes at the last resized extent).
     fn present(&mut self, rgba: &[u8]) -> Result<(), PlatformError>;
+
+    /// Outcome of the last `present`; clears on read (F01, V03).
+    fn take_present_outcome(&mut self) -> PresentOutcome {
+        PresentOutcome::Presented
+    }
 }
 
 /// Default presenter: `softbuffer` over the winit window.

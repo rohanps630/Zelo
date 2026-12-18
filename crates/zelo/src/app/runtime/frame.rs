@@ -121,6 +121,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                             // layout failure is still recorded in the list.
                             self.push_diagnostic(zelo_core::Diagnostic::new("ZELO-010", message));
                         }
+                        // F03: never let a stale layout stamp match
+                        // after a failed pass mutated geometry.
+                        self.last_layout = None;
                         // R07/R11: a failed layout is a failed frame
                         // transaction — it requests one bounded retry
                         // frame (no new input needed: the engine did
@@ -269,6 +272,9 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                         } else {
                             PresentScope::Partial
                         };
+                        // V05: new pixels stay unconfirmed until the
+                        // frontend reports a successful physical present.
+                        self.recovery.mark_presentation_pending();
                     }
                     Err(error) => {
                         // A failed frame is never marked valid, painted, or
@@ -312,8 +318,21 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             let cleared = self.arena.clear_all_dirty();
             let _ = self.note("clear_all_dirty", cleared);
         }
-        self.needs_redraw = render_failed
-            || self.layout_retry
+        // F05/F07: bound renderer retries and record whether this frame
+        // committed so accessibility/IME snapshots stay on the last good
+        // frame after a failure.
+        if render_failed {
+            self.recovery.note_render_failure();
+        } else {
+            self.recovery.note_render_success();
+        }
+        if render_failed || layout_failed {
+            self.recovery.mark_failed();
+        } else {
+            self.recovery.mark_committed();
+        }
+        self.needs_redraw = self.layout_retry
+            || self.recovery.render_retry
             || was_animating
             || self.motion.is_active()
             || app_animating

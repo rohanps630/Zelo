@@ -7,9 +7,24 @@ use zelo_cpu::RenderBackend;
 
 impl<A: App, R: RenderBackend> Runtime<A, R> {
     /// Registers the bundled deterministic font on the backend (headless
-    /// verification calls this via `HarnessTarget::register_bundled_font`).
+    /// verification calls this via `HarnessTarget::register_bundled_font`)
+    /// and schedules one relayout/repaint when called late (F15).
     pub fn use_bundled_font(&mut self) {
         self.renderer.use_bundled_font();
+        self.invalidate_text_after_font_change();
+    }
+
+    /// Shared font-invalidation (F15, P1-05): a font registration changes
+    /// text shaping, so cached measurements and the mirrored tree are stale.
+    fn invalidate_text_after_font_change(&mut self) {
+        self.layout.invalidate_text_layout();
+        self.last_layout = None;
+        if let Some(root) = self.root {
+            let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::LAYOUT);
+            let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::PAINT);
+        }
+        self.needs_rebuild = true;
+        self.needs_redraw = true;
     }
 
     /// Appends lazily fetched fallback-font bytes behind the bundled
@@ -23,19 +38,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             .text_engine_mut()
             .register_fallback_font_data(data);
         if registered {
-            // A font registration changes how text shapes: the layout
-            // backend's cached text measurements are stale, so drop them
-            // and the mirrored tree (P1-05) — `needs_rebuild` alone
-            // still took the "layout is fresh" early return, leaving
-            // old geometry in place.
-            self.layout.invalidate_text_layout();
-            self.last_layout = None;
-            if let Some(root) = self.root {
-                let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::LAYOUT);
-                let _ = self.arena.mark_dirty(root, zelo_core::DirtyFlags::PAINT);
-            }
-            self.needs_rebuild = true;
-            self.needs_redraw = true;
+            self.invalidate_text_after_font_change();
         }
         registered
     }

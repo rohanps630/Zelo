@@ -134,13 +134,19 @@ impl SharedGpu {
         }
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        // A new device generation invalidates the retained source: every
-        // texture the old device produced is gone (P0-01, V6-14).
+        // A new device generation invalidates the retained GPU source: every
+        // texture the old device produced is gone (P0-01, V6-14). Preserve a
+        // latched CPU-fallback handoff so the presenter still stages CPU
+        // frames after a later presenter rebuild (V04).
         let mut source = self
             .source
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        *source = SourceSlot::default();
+        let cpu_fallback = source.cpu_fallback;
+        *source = SourceSlot {
+            cpu_fallback,
+            ..SourceSlot::default()
+        };
     }
 
     /// Current device generation (see the `generation` field).

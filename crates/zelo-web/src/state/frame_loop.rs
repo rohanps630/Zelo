@@ -134,9 +134,13 @@ impl<A: App> WebState<A> {
         let dt_secs = dt.as_secs_f32();
         self.runtime.frame_with_dt(width, height, dt_secs);
         self.sync_theme_css();
-        self.sync_mirror();
-        match self.present_dirty() {
-            Ok(()) => self.present_retry.succeeded(),
+        let committed = self.runtime.frame_committed();
+        let upload_ok = match self.present_dirty() {
+            Ok(()) => {
+                self.runtime.mark_frame_presented();
+                self.present_retry.succeeded();
+                true
+            }
             Err(error) => {
                 log_error("zelo-web present failed", &error);
                 // R09: a failed upload promotes the next present to a
@@ -145,7 +149,13 @@ impl<A: App> WebState<A> {
                 // nothing armed to fix it.
                 self.upload.failed();
                 self.present_retry.failed();
+                false
             }
+        };
+        // F07/V05: keep the previous accessibility mirror until the frame
+        // committed and its canvas upload actually succeeded.
+        if crate::state::mirror_sync_after_present(committed, upload_ok) {
+            self.sync_mirror();
         }
         // P2: start lazy fallback fetches for any script this frame
         // shaped to .notdef; completions register + re-frame.

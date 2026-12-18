@@ -3,6 +3,33 @@
 
 use super::*;
 
+fn clips_content(node: &Node) -> bool {
+    matches!(
+        node.layout.overflow,
+        crate::layout::Overflow::Hidden
+            | crate::layout::Overflow::Clip
+            | crate::layout::Overflow::Scroll
+    )
+}
+
+fn prev_clips_content(node: &Node) -> bool {
+    matches!(
+        node.prev_overflow,
+        crate::layout::Overflow::Hidden
+            | crate::layout::Overflow::Clip
+            | crate::layout::Overflow::Scroll
+    )
+}
+
+/// Intersects `clip` with `bounds` translated by `offset`.
+fn clip_with(clip: Option<Rect>, bounds: Rect, offset: Point) -> Option<Rect> {
+    let screen = bounds.translated(offset);
+    Some(match clip {
+        Some(clip) => clip.intersect(screen),
+        None => screen,
+    })
+}
+
 impl Arena {
     /// Drains screen-space rects painted by subtrees removed since the
     /// last drain. The runtime merges them into the next frame's dirty
@@ -13,12 +40,12 @@ impl Arena {
 
     /// Records the painted rects of the subtree at `root` (bounds union
     /// previous bounds, shadow reach, ancestor-clipped) before removal.
+    ///
+    /// F08: previous-frame pixels use the committed ancestor offsets,
+    /// bounds and overflow clips; current-frame pixels use the live ones.
+    /// When a parent moves and an overflowing shadowed child disappears in
+    /// the same rebuild, both old and new locations are dirtied.
     pub fn record_detached_dirty(&mut self, root: NodeId) {
-        // Ancestor screen-space offset and clip. Collect the chain
-        // upward first, then walk it top-down: an ancestor's clip must
-        // be translated by its own offset plus every offset above it,
-        // which a bottom-up accumulation cannot know yet when it
-        // reaches that ancestor.
         let mut chain: Vec<NodeId> = Vec::new();
         let mut cursor = self.nodes.get(root).and_then(|node| node.parent);
         while let Some(id) = cursor {
@@ -31,44 +58,42 @@ impl Arena {
             chain.push(id);
             cursor = node.parent;
         }
-        let mut base_offset = Point::ZERO;
-        let mut base_clip: Option<Rect> = None;
+        let mut prev_offset = Point::ZERO;
+        let mut prev_clip: Option<Rect> = None;
+        let mut cur_offset = Point::ZERO;
+        let mut cur_clip: Option<Rect> = None;
         for &id in chain.iter().rev() {
             let Some(node) = self.nodes.get(id) else {
                 continue;
             };
-            base_offset = base_offset + node.offset;
-            if matches!(
-                node.layout.overflow,
-                crate::layout::Overflow::Hidden
-                    | crate::layout::Overflow::Clip
-                    | crate::layout::Overflow::Scroll
-            ) && !node.bounds.is_empty()
-            {
-                let screen = node.bounds.translated(base_offset);
-                base_clip = Some(match base_clip {
-                    Some(clip) => clip.intersect(screen),
-                    None => screen,
-                });
+            prev_offset = prev_offset + node.prev_offset;
+            cur_offset = cur_offset + node.offset;
+            if prev_clips_content(node) && !node.prev_bounds.is_empty() {
+                prev_clip = clip_with(prev_clip, node.prev_bounds, prev_offset);
+            }
+            if clips_content(node) && !node.bounds.is_empty() {
+                cur_clip = clip_with(cur_clip, node.bounds, cur_offset);
             }
         }
 
-        let mut stack = vec![(root, base_offset, base_clip)];
-        while let Some((id, accum, clip)) = stack.pop() {
+        let mut stack = vec![(root, prev_offset, prev_clip, cur_offset, cur_clip)];
+        while let Some((id, prev_accum, prev_clip, cur_accum, cur_clip)) = stack.pop() {
             let Some(node) = self.nodes.get(id) else {
                 continue;
             };
-            let total = accum + node.offset;
-            let region = node
-                .prev_bounds
-                .translated(total)
-                .union(node.bounds.translated(total));
-            if !region.is_empty() {
-                // Every outer layer — the current primary and secondary
-                // shadows and the ones the last frame committed — reaches
-                // past the node's bounds (P1-02). Inset layers stay
-                // inside the surface and add no reach.
-                let mut region = region;
+            let prev_total = prev_accum + node.prev_offset;
+            let cur_total = cur_accum + node.offset;
+            // Pixels painted last frame at the historical transform.
+            for (base, total, clip) in [
+                (node.prev_bounds, prev_total, prev_clip),
+                (node.bounds, cur_total, cur_clip),
+            ] {
+                if base.is_empty() {
+                    continue;
+                }
+                let mut region = base.translated(total);
+                // Every outer layer — current and previously committed —
+                // reaches past the node's bounds (P1-02).
                 for shadow in [
                     node.shadow,
                     node.shadow_secondary,
@@ -95,27 +120,29 @@ impl Arena {
                     self.detached_dirty.push(region);
                 }
             }
-            let child_clip = if matches!(
-                node.layout.overflow,
-                crate::layout::Overflow::Hidden
-                    | crate::layout::Overflow::Clip
-                    | crate::layout::Overflow::Scroll
-            ) && !node.bounds.is_empty()
-            {
-                let screen = node.bounds.translated(total);
-                Some(match clip {
-                    Some(clip) => clip.intersect(screen),
-                    None => screen,
-                })
+            let child_prev_clip = if prev_clips_content(node) && !node.prev_bounds.is_empty() {
+                clip_with(prev_clip, node.prev_bounds, prev_total)
             } else {
-                clip
+                prev_clip
+            };
+            let child_cur_clip = if clips_content(node) && !node.bounds.is_empty() {
+                clip_with(cur_clip, node.bounds, cur_total)
+            } else {
+                cur_clip
             };
             let children: Vec<NodeId> = node.children.iter().copied().collect();
             for child in children {
-                stack.push((child, total, child_clip));
+                stack.push((
+                    child,
+                    prev_total,
+                    child_prev_clip,
+                    cur_total,
+                    child_cur_clip,
+                ));
             }
         }
     }
+
     pub fn drain_dirty(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.dirty_queue)
     }

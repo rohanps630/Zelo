@@ -32,6 +32,30 @@ pub fn is_effectively_visible(arena: &Arena, id: NodeId) -> bool {
     true
 }
 
+/// True when `id` or any ancestor is `disabled` (F12, F17): a shared
+/// effective-disabled rule for native accessibility, web accessibility
+/// and verification. The bounded walk treats a corrupt parent cycle or
+/// missing node as disabled.
+#[must_use]
+pub fn is_effectively_disabled(arena: &Arena, id: NodeId) -> bool {
+    let mut cursor = Some(id);
+    let mut steps = 0usize;
+    while let Some(current) = cursor {
+        steps += 1;
+        if steps > arena.len() {
+            return true;
+        }
+        let Some(node) = arena.get(current) else {
+            return true;
+        };
+        if node.disabled {
+            return true;
+        }
+        cursor = node.parent;
+    }
+    false
+}
+
 /// True when the node at `id` may hold keyboard focus.
 ///
 /// The node must exist, be `focusable`, and be effectively visible

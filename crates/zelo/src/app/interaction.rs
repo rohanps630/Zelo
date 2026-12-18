@@ -376,6 +376,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
                 self.arena.focused(),
             );
             self.needs_redraw = true;
+            self.rearm_render_retry_for_new_work();
             return Update::None;
         }
         if caret_reset {
@@ -526,6 +527,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
         if update == Update::Rebuild {
             self.needs_rebuild = true;
             self.needs_redraw = true;
+            self.rearm_render_retry_for_new_work();
             return true;
         }
         false

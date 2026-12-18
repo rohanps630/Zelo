@@ -4,9 +4,32 @@
 
 use std::sync::Arc;
 
-use zelo_platform::{NativeWindow as Window, PlatformError, Presenter};
+use zelo_platform::{NativeWindow as Window, PlatformError, PresentOutcome, Presenter};
 
 use crate::shared_gpu::{DeviceErrorSink, SharedGpu, install_device_handlers};
+
+/// Bounded redraw retries for temporary surface acquisition timeouts (V03).
+const MAX_ACQUIRE_RETRIES: u32 = 3;
+
+/// Acquired swapchain image, or why acquisition was skipped (V03).
+enum Acquired {
+    Frame(wgpu::SurfaceTexture),
+    Skipped { occluded: bool },
+}
+
+/// Maps an acquisition skip to the presenter outcome: occlusion waits without
+/// spinning, while temporary timeouts ask for bounded redraw retries.
+#[must_use]
+pub(crate) fn acquisition_outcome(occluded: bool, timeouts: &mut u32) -> PresentOutcome {
+    if occluded {
+        PresentOutcome::Skipped
+    } else if *timeouts < MAX_ACQUIRE_RETRIES {
+        *timeouts = timeouts.saturating_add(1);
+        PresentOutcome::RetryRedraw
+    } else {
+        PresentOutcome::AcquisitionExhausted
+    }
+}
 
 /// Negotiates a swapchain format from surface capabilities.
 ///
@@ -45,6 +68,10 @@ pub struct WgpuPresenter {
     window: Option<Arc<Window>>,
     /// One-rebuild-then-clear-error state for device loss (V6-14).
     loss: crate::present_policy::LossRecovery,
+    /// Outcome of the last present call (F01, V03); cleared on read.
+    outcome: PresentOutcome,
+    /// Consecutive acquisition timeout retries (V03); reset on a frame.
+    acquire_timeouts: u32,
 }
 
 impl std::fmt::Debug for WgpuPresenter {
@@ -74,6 +101,8 @@ impl WgpuPresenter {
             planner: crate::present_policy::PresentPlanner::new(),
             window: Some(window),
             loss: crate::present_policy::LossRecovery::new(),
+            outcome: PresentOutcome::Presented,
+            acquire_timeouts: 0,
         })
     }
 
@@ -154,6 +183,8 @@ impl WgpuPresenter {
             planner: crate::present_policy::PresentPlanner::new(),
             window: Some(window),
             loss: crate::present_policy::LossRecovery::new(),
+            outcome: PresentOutcome::Presented,
+            acquire_timeouts: 0,
         })
     }
 
@@ -162,7 +193,7 @@ impl WgpuPresenter {
     /// reconfigured at the top of the *next* acquisition (configuring
     /// may invalidate the acquired texture); outdated/lost surfaces
     /// reconfigure and retry once, timeout/occluded skip.
-    fn acquire_frame(&mut self) -> Result<Option<wgpu::SurfaceTexture>, PlatformError> {
+    fn acquire_frame(&mut self) -> Result<Acquired, PlatformError> {
         use crate::present_policy::{PresentAction, SurfaceStatus};
         if self.planner.take_reconfigure() {
             self.surface.configure(&self.device, &self.config);
@@ -175,9 +206,9 @@ impl WgpuPresenter {
                     let frame = match acquired {
                         wgpu::CurrentSurfaceTexture::Success(frame)
                         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-                        _ => return Ok(None),
+                        _ => return Ok(Acquired::Skipped { occluded: false }),
                     };
-                    return Ok(Some(frame));
+                    return Ok(Acquired::Frame(frame));
                 }
                 PresentAction::ReconfigureRetry => {
                     if attempt == 0 {
@@ -187,9 +218,13 @@ impl WgpuPresenter {
                     // Still unavailable after one reconfigure: skip the
                     // frame (the runner keeps the previous frame up)
                     // rather than failing the app.
-                    return Ok(None);
+                    return Ok(Acquired::Skipped { occluded: false });
                 }
-                PresentAction::SkipFrame => return Ok(None),
+                PresentAction::SkipFrame => {
+                    return Ok(Acquired::Skipped {
+                        occluded: status == SurfaceStatus::Occluded,
+                    });
+                }
                 PresentAction::Fatal => {
                     return Err(PlatformError::PresentFailed(
                         "surface validation error (see device error sink)".to_owned(),
@@ -197,7 +232,7 @@ impl WgpuPresenter {
                 }
             }
         }
-        Ok(None)
+        Ok(Acquired::Skipped { occluded: false })
     }
 
     /// Drains the first recorded device error, if any.
@@ -271,7 +306,10 @@ impl WgpuPresenter {
     /// never presented. Returns `true` when a frame was presented.
     /// Device errors are handled by the caller (`present`) before this
     /// runs, so a rebuilt device never sees a stale-device texture.
-    fn present_gpu_source(&mut self, source: &wgpu::Texture) -> Result<bool, PlatformError> {
+    fn present_gpu_source(
+        &mut self,
+        source: &wgpu::Texture,
+    ) -> Result<PresentOutcome, PlatformError> {
         use crate::present_policy::{SizeAction, plan_present};
         let size = source.size();
         if plan_present(
@@ -285,8 +323,11 @@ impl WgpuPresenter {
             self.surface.configure(&self.device, &self.config);
             self.planner.note_configured();
         }
-        let Some(frame) = self.acquire_frame()? else {
-            return Ok(false);
+        let frame = match self.acquire_frame()? {
+            Acquired::Frame(frame) => frame,
+            Acquired::Skipped { occluded } => {
+                return Ok(acquisition_outcome(occluded, &mut self.acquire_timeouts));
+            }
         };
         if size.width == self.config.width && size.height == self.config.height {
             let mut encoder = self
@@ -316,7 +357,8 @@ impl WgpuPresenter {
             self.queue.submit(Some(encoder.finish()));
         }
         frame.present();
-        Ok(true)
+        self.acquire_timeouts = 0;
+        Ok(PresentOutcome::Presented)
     }
 }
 
@@ -334,7 +376,12 @@ impl Presenter for WgpuPresenter {
         Ok(())
     }
 
+    fn take_present_outcome(&mut self) -> PresentOutcome {
+        std::mem::take(&mut self.outcome)
+    }
+
     fn present(&mut self, rgba: &[u8]) -> Result<(), PlatformError> {
+        self.outcome = PresentOutcome::Presented;
         // Device-loss recovery runs before anything touches the device
         // (V6-14): a renderer-flagged shared loss, or a sink error since
         // the last frame, gets exactly one rebuild attempt. The staging
@@ -363,16 +410,30 @@ impl Presenter for WgpuPresenter {
                 PresentHandoff::Fresh(source) | PresentHandoff::Retained(source) => {
                     if rebuilt {
                         // `source` belongs to the dead device and cannot
-                        // blit onto the rebuilt surface: skip this frame
-                        // (the previous frame stays up).
+                        // blit onto the rebuilt surface: defer this frame
+                        // and request a redraw (F01).
+                        self.outcome = PresentOutcome::RetryRedraw;
                         return Ok(());
                     }
-                    if self.present_gpu_source(&source)? {
+                    let outcome = self.present_gpu_source(&source)?;
+                    if outcome == PresentOutcome::Presented {
                         self.loss.on_success();
+                    } else {
+                        self.outcome = outcome;
                     }
                     return Ok(());
                 }
-                PresentHandoff::Skip => return Ok(()),
+                PresentHandoff::Skip => {
+                    if rebuilt {
+                        // The rebuild cleared the hand-over slot: a new
+                        // frame is required even with no new input (F01).
+                        self.outcome = PresentOutcome::RetryRedraw;
+                    } else {
+                        // V03: a skipped hand-off is not a presented frame.
+                        self.outcome = PresentOutcome::Skipped;
+                    }
+                    return Ok(());
+                }
                 PresentHandoff::Cpu => {}
             }
         }
@@ -402,11 +463,12 @@ impl Presenter for WgpuPresenter {
         };
         self.queue.write_buffer(&buffer, 0, &self.staging_data);
         let frame = match self.acquire_frame() {
-            Ok(Some(frame)) => frame,
-            Ok(None) => {
+            Ok(Acquired::Frame(frame)) => frame,
+            Ok(Acquired::Skipped { occluded }) => {
                 // Skipped frame (timeout/occluded/still unavailable):
                 // keep the staging buffer pooled and the old frame up.
                 self.staging = Some(buffer);
+                self.outcome = acquisition_outcome(occluded, &mut self.acquire_timeouts);
                 return Ok(());
             }
             Err(error) => {
@@ -442,6 +504,8 @@ impl Presenter for WgpuPresenter {
         );
         self.queue.submit(Some(encoder.finish()));
         frame.present();
+        self.acquire_timeouts = 0;
+        self.outcome = PresentOutcome::Presented;
         self.loss.on_success();
         self.staging = Some(buffer);
         Ok(())
@@ -472,47 +536,5 @@ fn validate_frame(len: usize, width: u32, height: u32) -> Result<u32, PlatformEr
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_negotiation_prefers_rgba_then_bgra_non_srgb_first() {
-        use wgpu::TextureFormat::*;
-        assert_eq!(
-            negotiate_format(&[Bgra8UnormSrgb, Rgba8UnormSrgb, Bgra8Unorm, Rgba8Unorm]),
-            Some(Rgba8Unorm)
-        );
-        assert_eq!(
-            negotiate_format(&[Bgra8UnormSrgb, Rgba8UnormSrgb]),
-            Some(Rgba8UnormSrgb),
-            "sRGB twins keep RGBA preference"
-        );
-        assert_eq!(negotiate_format(&[Bgra8Unorm]), Some(Bgra8Unorm));
-        assert_eq!(negotiate_format(&[Bgra8UnormSrgb]), Some(Bgra8UnormSrgb));
-        assert_eq!(negotiate_format(&[]), None);
-    }
-
-    #[test]
-    fn validate_frame_checks_length_and_stride() {
-        assert_eq!(validate_frame(4 * 3 * 4, 4, 3).ok(), Some(256));
-        assert!(
-            validate_frame(10, 4, 3).is_err(),
-            "short frames are rejected"
-        );
-        assert!(
-            validate_frame(48, 4, 4).is_err(),
-            "oversized frames are rejected"
-        );
-        assert!(validate_frame(usize::MAX, u32::MAX, u32::MAX).is_err());
-    }
-
-    #[test]
-    fn validate_frame_widens_before_multiplying_the_stride() {
-        // The length check passes (u64 math); the u32 stride multiply used
-        // to wrap in release and panic in debug. Widen first, then reject
-        // the stride that cannot fit a u32, without panicking.
-        let width = u32::MAX / 2;
-        let len = (width as usize) * 4;
-        assert!(validate_frame(len, width, 1).is_err());
-    }
-}
+#[path = "presenter_tests.rs"]
+mod tests;

@@ -79,6 +79,8 @@ pub(crate) struct WebState<A: App> {
     /// Failed-upload retry bookkeeping (R09): a failed present schedules
     /// one bounded retry frame instead of staying pending forever.
     pub(super) present_retry: PresentRetry,
+    /// Active pointer gesture owner (F13): non-owner move/up/cancel ignored.
+    pub(super) pointer_owner: crate::listeners::PointerOwnership,
 }
 
 pub(super) use upload::{CanvasUpload, PresentRetry, UploadPlan, upload_plan};
@@ -97,6 +99,11 @@ fn focus_listener<A: App>(
             state.focus.canvas_focus(focused)
         };
         if let Some(focused) = changed {
+            // V06: effective focus loss also cancels the active pointer
+            // gesture and releases web pointer ownership.
+            if !focused {
+                crate::listeners::cancel_active_pointer(&mut state, zelo_core::Point::ZERO);
+            }
             state
                 .runtime
                 .handle_app_event(AppEvent::FocusChanged(focused));
@@ -231,6 +238,12 @@ pub(super) fn register_mirror_bridge<A: App>(
     }
 }
 
+/// F07/V05: web accessibility may sync only after a committed frame whose
+/// canvas upload succeeded.
+pub(crate) const fn mirror_sync_after_present(committed: bool, upload_ok: bool) -> bool {
+    committed && upload_ok
+}
+
 impl<A: App> WebState<A> {
     /// Applies the runtime's cursor shape to the canvas, writing the
     /// DOM style only when it changed (Phase 8/G2).
@@ -244,7 +257,7 @@ impl<A: App> WebState<A> {
 
     /// Reconciles the accessibility mirror with the post-frame
     /// arena: visible nodes only, by arena id, focus-marked.
-    fn sync_mirror(&mut self) {
+    pub(super) fn sync_mirror(&mut self) {
         if self.access_mirror.is_none() {
             return;
         }

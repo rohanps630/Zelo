@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zelo::cpu::{CpuRenderer, SurfaceBuffer};
 use zelo::prelude::*;
-use zelo_harness::Agent;
+use zelo_harness::{Agent, HarnessTarget};
 
 struct BgApp {
     dark: bool,
@@ -139,10 +139,81 @@ fn harness_reports_recovery_full_repaint() {
     agent.target_mut().rebuild();
     failures.store(1, Ordering::SeqCst);
     let failed = agent.frame();
-    assert!(!failed, "a failed render reports nothing painted");
+    assert!(
+        failed,
+        "a failed render still requests recovery, so the harness must not settle (F06)"
+    );
     let recovered = agent.frame();
     assert!(
         recovered,
         "the recovery frame is a full repaint the harness must report (R12)"
+    );
+}
+
+#[test]
+fn wait_settled_does_not_accept_pending_render_recovery() {
+    let failures = Arc::new(AtomicUsize::new(0));
+    let backend = Flaky {
+        inner: CpuRenderer::new(200, 200),
+        failures: Arc::clone(&failures),
+    };
+    let mut agent = Agent::new(
+        Runtime::with_backend(BgApp { dark: false }, Size::new(200.0, 200.0), backend),
+        1.0,
+    );
+    assert!(
+        agent.wait_until_quiescent(16).is_ok(),
+        "initial settle succeeds"
+    );
+    agent.target_mut().app_mut().dark = true;
+    agent.target_mut().rebuild();
+    // One render failure leaves recovery pending; the next frame recovers.
+    failures.store(1, Ordering::SeqCst);
+    assert!(agent.frame(), "the failed frame reports pending recovery");
+    assert!(
+        agent.target().recovery_pending(),
+        "the runtime still has pending render recovery"
+    );
+    assert!(agent.frame(), "the recovery frame is not quiescent");
+    assert!(!agent.target().recovery_pending());
+    assert!(
+        agent.wait_until_quiescent(16).is_ok(),
+        "settles only after recovery completes"
+    );
+}
+
+#[test]
+fn persistent_render_failure_cannot_settle_successfully() {
+    let failures = Arc::new(AtomicUsize::new(0));
+    let backend = Flaky {
+        inner: CpuRenderer::new(200, 200),
+        failures: Arc::clone(&failures),
+    };
+    let mut agent = Agent::new(
+        Runtime::with_backend(BgApp { dark: false }, Size::new(200.0, 200.0), backend),
+        1.0,
+    );
+    assert!(agent.wait_until_quiescent(16).is_ok());
+    agent.target_mut().app_mut().dark = true;
+    agent.target_mut().rebuild();
+    failures.store(1000, Ordering::SeqCst);
+    let outcome = agent.wait_until_quiescent(16);
+    assert!(
+        outcome.is_err(),
+        "exhausted render recovery must return a harness error, got {outcome:?}"
+    );
+}
+
+#[test]
+fn persistent_layout_failure_cannot_settle_successfully() {
+    let mut agent = bg_agent();
+    agent.target_mut().inject_layout_failure_for_test(true);
+    agent
+        .target_mut()
+        .set_viewport(Size::new(210.0, 200.0), 1.0);
+    let outcome = agent.wait_until_quiescent(16);
+    assert!(
+        outcome.is_err(),
+        "exhausted layout recovery must return a harness error, got {outcome:?}"
     );
 }

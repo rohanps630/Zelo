@@ -42,8 +42,10 @@ dev-dependencies, an empty `[workspace]` table so it builds anywhere,
 plus smoke/verify/inspect test suites and a starter `AGENTS.md`. Use
 `--dep path` (default) against a local checkout, or `--dep git` to pin
 the framework repository at the current `HEAD` for CI. The generated
-`AGENTS.md` carries the loop (edit → `cargo test` → read
-`target/zelo-verify/<name>/report.json` → look at the PNGs), the five
+`AGENTS.md` carries the loop (edit → `cargo test` → run
+`cargo test --test verify -- --nocapture` and read the report at
+`VerifyReport::output_dir` (`target/zelo-verify/<sanitized-name>-<hash>/report.json`,
+printed by the test) → look at the PNGs beside it), the five
 rules below, and where the API brief and error codes live.
 
 ## 2. App shape: `view()` builds, `on_event()`/`on_action()` reduce

@@ -31,7 +31,7 @@ pub(super) fn handoff_scene(arena: &mut PaintArena) -> PaintList<'_> {
 /// this environment has no adapter (or the strict gate demands one).
 pub(super) fn shared_gpu() -> Option<(GpuRenderer, std::sync::Arc<SharedGpu>)> {
     super::tests::try_gpu_or_report()?;
-    let (device, queue) = create_device()?;
+    let (device, queue) = super::tests::require_device_or_report()?;
     let shared = std::sync::Arc::new(SharedGpu::new());
     shared.install(device, queue, wgpu::TextureFormat::Rgba8Unorm);
     Some((GpuRenderer::with_shared(shared.clone(), 200, 140), shared))
@@ -148,11 +148,7 @@ fn direct_present_device_rebuild_discards_old_generation() {
     assert!(matches!(shared.take_present(), PresentHandoff::Fresh(_)));
     // Simulate a presenter rebuild: a fresh install bumps the generation
     // (V6-14) and drops the old device's retained target.
-    let Some((device, queue)) = create_device() else {
-        assert!(
-            std::env::var_os("ZELO_REQUIRE_GPU_TESTS").is_none(),
-            "ZELO_REQUIRE_GPU_TESTS is set but no GPU adapter exists"
-        );
+    let Some((device, queue)) = super::tests::require_device_or_report() else {
         return;
     };
     shared.install(device, queue, wgpu::TextureFormat::Rgba8Unorm);

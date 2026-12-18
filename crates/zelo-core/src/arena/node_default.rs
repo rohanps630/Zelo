@@ -69,6 +69,8 @@ impl Default for Node {
             shadow_secondary: None,
             prev_shadow: None,
             prev_shadow_secondary: None,
+            prev_overflow: Overflow::Visible,
+            prev_interaction_styles: None,
             border_sides: None,
         }
     }

@@ -20,6 +20,7 @@ impl<A: App, R: RenderBackend> Runtime<A, R> {
             self.layout_retry = false;
             self.layout_stalled = false;
             self.failed_layout_epoch = None;
+            self.rearm_render_retry_for_new_work();
         }
         self.viewport = size;
         self.scale_factor = scale_factor;

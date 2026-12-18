@@ -119,14 +119,18 @@ fn is_empty_wrapper(node: &zelo_core::Node, name: &Option<String>) -> bool {
 #[must_use]
 pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
     let mut out = Vec::new();
-    let mut stack: Vec<(NodeId, Option<u64>)> = vec![(root, None)];
-    while let Some((id, parent)) = stack.pop() {
+    // F12: carry the inherited disabled state down the tree so an
+    // enabled-looking child inside a disabled ancestor is never exposed
+    // as actionable to browser accessibility consumers.
+    let mut stack: Vec<(NodeId, Option<u64>, bool)> = vec![(root, None, false)];
+    while let Some((id, parent, inherited_disabled)) = stack.pop() {
         let Some(node) = arena.get(id) else {
             continue;
         };
         if !node.visible {
             continue;
         }
+        let disabled = inherited_disabled || node.disabled;
         let name = match &node.label {
             Some(label) => Some(label.clone()),
             None if node.role.is_control() => zelo::paint::access::descendant_text(arena, id),
@@ -174,7 +178,7 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
                 checked,
                 selected,
                 expanded: node.expanded,
-                disabled: node.disabled,
+                disabled,
                 invalid: node.invalid,
                 required: node.required,
                 level: node.level,
@@ -187,8 +191,8 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
                     .flatten(),
                 supports_click: node.role.is_control()
                     && node.role != SemanticRole::TextInput
-                    && !node.disabled,
-                supports_focus: node.focusable && !node.disabled,
+                    && !disabled,
+                supports_focus: node.focusable && !disabled,
                 bounds,
                 center,
             });
@@ -204,7 +208,7 @@ pub(crate) fn mirror_nodes(arena: &Arena, root: NodeId) -> Vec<MirrorNode> {
             .collect();
         effective.reverse();
         for child in effective {
-            stack.push((child, kept_parent));
+            stack.push((child, kept_parent, disabled));
         }
     }
     out

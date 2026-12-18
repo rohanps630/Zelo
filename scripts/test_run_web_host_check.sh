@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Failure-path tests for scripts/run_web_host_check.sh (P2-14 follow-up):
+# Failure-path tests for scripts/run_web_host_check.sh (P2-14 follow-up, F21):
 # a mock browser emits controlled fixture output, so the gate is exercised
-# without Chrome or a real page.
+# without Chrome or a real page. The mock honours the forced DPR flag so the
+# default pass case reports the matching ratio.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,9 +24,23 @@ if [ "$mode" = "empty" ]; then
   echo "<html><body><pre>no output</pre></body></html>"
   exit 0
 fi
+dpr="1"
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--force-device-scale-factor" ]; then
+    dpr="$arg"
+  fi
+  case "$arg" in
+    --force-device-scale-factor=*) dpr="${arg#*=}" ;;
+  esac
+  prev="$arg"
+done
+if [ "$mode" = "wrong-dpr" ]; then
+  dpr="1"
+fi
 lines="HOSTCHECK PASS mounted label=count 0
 HOSTCHECK PASS theme-css-var --zelo-bg=#123456
-HOSTCHECK PASS backing-store dpr=1 backing=800x600
+HOSTCHECK PASS backing-store dpr=$dpr backing=800x600
 HOSTCHECK PASS mirror-click label=count 1
 HOSTCHECK PASS canvas-click label=count 2 at 400,300
 HOSTCHECK PASS unmount-removes-mirror mirror=null
@@ -78,5 +93,21 @@ run_case missing-marker fail 18140
 run_case crash fail 18141
 run_case empty fail 18142
 run_case script-only fail 18143
+run_case wrong-dpr fail 18144
+
+# F21 named regression: a fixed wrong DPR must fail the host gate.
+test_wrong_dpr_fails_host_gate() {
+  local status=0
+  MOCK_MODE=wrong-dpr CHROME="$tmp/mock-chrome" PORT=18145 \
+    WEB_HOST_DIR="$tmp/www" START_TIMEOUT=5 \
+    bash "$SCRIPT" >"$tmp/out-wrong-dpr-named.log" 2>&1 || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "FAIL: test_wrong_dpr_fails_host_gate passed with wrong DPR" >&2
+    failures=$((failures + 1))
+  else
+    echo "ok: test_wrong_dpr_fails_host_gate (exit $status)"
+  fi
+}
+test_wrong_dpr_fails_host_gate
 
 exit "$failures"

@@ -90,9 +90,14 @@ if [ "$ready" != 1 ]; then
 fi
 
 status=0
-for dpr in "" "--force-device-scale-factor=1.5" "--force-device-scale-factor=2"; do
-  label="${dpr:-default}"
-  echo "== DPR flag: $label =="
+# Each run pins the expected DPR (F21): the reported backing-store marker must
+# agree with the requested ratio, not just be present.
+for spec in "default|1|" "1.5|1.5|--force-device-scale-factor=1.5" "2|2|--force-device-scale-factor=2"; do
+  label="${spec%%|*}"
+  rest="${spec#*|}"
+  expected_dpr="${rest%%|*}"
+  dpr="${rest#*|}"
+  echo "== DPR flag: $label (expected $expected_dpr) =="
   out_file="$(mktemp)"
   err_file="$(mktemp)"
   # shellcheck disable=SC2086  # ${dpr} is either empty or one chrome flag
@@ -151,6 +156,24 @@ PYTHON
       status=1
     fi
   done
+  if ! printf '%s\n' "$lines" | python3 -c '
+import re, sys
+lines = sys.stdin.read().splitlines()
+expected = float(sys.argv[1])
+for line in lines:
+    if line.startswith("HOSTCHECK PASS backing-store "):
+        match = re.search(r"(?:^| )dpr=([0-9.]+)", line)
+        if match:
+            actual = float(match.group(1))
+            if abs(actual - expected) <= 0.01:
+                sys.exit(0)
+            print(f"reported dpr {actual} != expected {expected}", file=sys.stderr)
+            sys.exit(1)
+sys.exit(1)
+' "$expected_dpr"; then
+    echo "host-check FAIL (${label}): backing-store DPR does not match requested $expected_dpr" >&2
+    status=1
+  fi
   rm -f "$out_file" "$err_file"; out_file=""; err_file=""
 done
 exit "$status"

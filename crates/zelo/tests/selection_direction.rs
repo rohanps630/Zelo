@@ -50,6 +50,7 @@ fn frame(rt: &mut Runtime<DirectionApp>) {
         (s.height * k).round() as u32,
         1.0 / 60.0,
     );
+    rt.mark_frame_presented();
 }
 
 fn published(rt: &Runtime<DirectionApp>) -> Option<TextSelection> {

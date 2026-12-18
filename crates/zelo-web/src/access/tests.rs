@@ -169,3 +169,42 @@ fn mirror_carries_roles_names_states_and_skips_hidden_and_duplicates()
     assert_eq!(crate::state::focus_budget(&arena), 6, "4 focusable + slack");
     Ok(())
 }
+
+#[test]
+fn web_mirror_inherits_disabled_ancestor() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arena = Arena::new();
+    let root = arena.insert(Node::default())?;
+    let container = arena.insert(Node {
+        role: SemanticRole::Group,
+        label: Some("Locked".to_owned()),
+        disabled: true,
+        ..Node::default()
+    })?;
+    let child = arena.insert(Node {
+        role: SemanticRole::Button,
+        focusable: true,
+        label: Some("Save".to_owned()),
+        ..Node::default()
+    })?;
+    arena.append_child(container, child)?;
+    arena.append_child(root, container)?;
+    let nodes = mirror_nodes(&arena, root);
+    let save = nodes
+        .iter()
+        .find(|node| node.name.as_deref() == Some("Save"))
+        .ok_or("save button missing")?;
+    assert!(save.disabled, "enabled-looking child inherits disabled");
+    assert!(!save.supports_click, "disabled child advertises no Click");
+    assert!(!save.supports_focus, "disabled child advertises no Focus");
+    Ok(())
+}
+
+#[test]
+fn failed_canvas_upload_preserves_previous_accessibility_mirror() {
+    assert!(
+        !crate::state::mirror_sync_after_present(true, false),
+        "a failed canvas upload must not advance the accessibility mirror"
+    );
+    assert!(!crate::state::mirror_sync_after_present(false, true));
+    assert!(crate::state::mirror_sync_after_present(true, true));
+}

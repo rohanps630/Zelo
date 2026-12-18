@@ -7,12 +7,13 @@ use crate::action::ActionId;
 use crate::geometry::{BoxShadow, Color, Edges, Point, Rect, Size};
 use crate::image::{ImageFit, ImageId};
 use crate::key::NodeKey;
-use crate::layout::LayoutStyle;
+use crate::layout::{LayoutStyle, Overflow};
 use crate::text::{FontFamily, FontStyle, FontWeight, TextAlign};
 
 pub use crate::geometry::IconKind;
 pub use crate::semantic::{InteractionStyles, Live, NumericValue, SemanticRole};
 
+mod commit;
 mod detached;
 mod dirty;
 mod extras;
@@ -183,6 +184,12 @@ pub struct Node {
     pub prev_shadow: Option<BoxShadow>,
     /// Previously painted `shadow_secondary` (P1-02), committed alike.
     pub prev_shadow_secondary: Option<BoxShadow>,
+    /// Effective overflow of the last committed paint (F09): previous-frame
+    /// pixels were clipped by this, not the current declaration.
+    pub prev_overflow: Overflow,
+    /// Interaction styles of the last committed paint (F09): a removed or
+    /// shrunk focus ring still dirties its previous outer extent.
+    pub prev_interaction_styles: Option<Box<InteractionStyles>>,
 }
 
 mod node_default;
@@ -461,41 +468,6 @@ impl Arena {
             self.unknown_dirty = true;
         }
         Ok(self.nodes.get_mut(id))
-    }
-
-    /// Records the painted bounds as the new baseline for the next frame's dirty rects.
-    ///
-    /// Called after a frame is presented, so an untouched node contributes nothing
-    /// to the next frame's dirty regions.
-    pub fn commit_paint(&mut self) -> Result<(), PhaseError> {
-        if self.phase == FramePhase::PaintReadOnly {
-            return Err(PhaseError::MutationDuringPaint);
-        }
-        if self.unknown_dirty {
-            self.dirty_nodes = 0;
-            self.dirty_commit_queue.clear();
-            for (id, node) in self.nodes.iter_mut() {
-                if !node.dirty.is_empty() {
-                    self.dirty_commit_queue.push(id);
-                    self.dirty_nodes = self.dirty_nodes.saturating_add(1);
-                }
-                node.prev_bounds = node.bounds;
-                node.prev_offset = node.offset;
-                node.prev_shadow = node.shadow;
-                node.prev_shadow_secondary = node.shadow_secondary;
-            }
-            self.unknown_dirty = false;
-        } else {
-            for id in self.dirty_commit_queue.iter().copied() {
-                if let Some(node) = self.nodes.get_mut(id) {
-                    node.prev_bounds = node.bounds;
-                    node.prev_offset = node.offset;
-                    node.prev_shadow = node.shadow;
-                    node.prev_shadow_secondary = node.shadow_secondary;
-                }
-            }
-        }
-        Ok(())
     }
 
     #[must_use]

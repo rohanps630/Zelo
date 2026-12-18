@@ -21,6 +21,10 @@ impl GpuRenderer {
     /// bind group tied to it are dropped first (V6-14). Returns `true`
     /// when a device is available.
     pub(crate) fn adopt_shared(&mut self) -> bool {
+        // F02: once CPU fallback is latched the renderer never re-adopts.
+        if self.loss.is_latched() {
+            return false;
+        }
         if let Some(gpu) = &self.device {
             let stale = self
                 .shared
@@ -76,7 +80,8 @@ impl GpuRenderer {
     /// rebuild during `present`, and renders this frame on the CPU
     /// fallback. The policy (`LossRecovery`) bounds every path: a second
     /// loss without an intervening successful GPU frame latches the CPU
-    /// fallback and clears `shared`, so adoption never loops.
+    /// fallback and drops only the GPU device; `shared` is kept so CPU
+    /// frames continue to reach the presenter's hand-off slot (F02/V04).
     pub(crate) fn recover_from_loss(&mut self, message: String) -> Result<(), String> {
         use crate::present_policy::LossAction;
         match self.loss.on_loss() {
@@ -96,13 +101,15 @@ impl GpuRenderer {
                     Ok(())
                 } else {
                     self.loss.latch_fallback();
-                    self.shared = None;
+                    // F02: keep `shared` so CPU frames can still reach the
+                    // presenter's hand-over slot.
                     self.drop_gpu_device();
                     Err(message)
                 }
             }
             LossAction::FallBackToCpu => {
-                self.shared = None;
+                // F02: preserve presentation communication; only the GPU
+                // adoption state is dropped.
                 self.drop_gpu_device();
                 Ok(())
             }

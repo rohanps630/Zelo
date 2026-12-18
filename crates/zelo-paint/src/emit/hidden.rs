@@ -4,7 +4,7 @@
 
 use zelo_core::{Arena, NodeId, Overflow, Point, Rect};
 
-use super::helpers::{dirty_bounds, focus_ring_of, prev_outer_shadows};
+use super::helpers::{dirty_bounds, prev_focus_ring_reach, prev_outer_shadows};
 use crate::DirtyRegions;
 
 /// Records the previous-frame pixels of the invisible subtree at
@@ -32,12 +32,14 @@ pub(super) fn dirty_hidden_subtree(
         dirty_bounds(
             node.prev_bounds.translated(total),
             prev_outer_shadows(node),
-            focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach),
+            // F09: a removed or shrunk focus ring erases its previous extent.
+            prev_focus_ring_reach(node),
             clip,
             dirty,
         );
+        // F09: previous-frame pixels were clipped by the previous overflow.
         let child_clip = if matches!(
-            node.layout.overflow,
+            node.prev_overflow,
             Overflow::Hidden | Overflow::Clip | Overflow::Scroll
         ) && !node.prev_bounds.is_empty()
         {

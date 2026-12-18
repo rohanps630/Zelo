@@ -390,13 +390,34 @@ impl RangeSliderState {
         if self.step <= 0.0 || direction == 0 {
             return false;
         }
+        // F14: locate the nearest lattice index with a small epsilon so
+        // imprecise quotients (e.g. 1.3 at min 1.0, step 0.1) do not get
+        // stuck; then move one lattice point in the requested direction.
         let current = (self.value - self.min) / self.step;
+        let nearest = current.round();
+        let on_lattice = (current - nearest).abs() <= 1e-3;
         let steps = if direction > 0 {
-            current.floor() + 1.0
+            if on_lattice {
+                nearest + 1.0
+            } else {
+                current.floor() + 1.0
+            }
+        } else if on_lattice {
+            nearest - 1.0
         } else {
             current.ceil() - 1.0
         };
-        self.set(self.min + steps * self.step)
+        let target = self.min + steps * self.step;
+        // Guarantee progress in the requested direction even when the
+        // computed target rounds back to the current value.
+        let target = if direction > 0 && target <= self.value {
+            self.value + self.step * 0.5
+        } else if direction < 0 && target >= self.value {
+            self.value - self.step * 0.5
+        } else {
+            target
+        };
+        self.set(target)
     }
 }
 

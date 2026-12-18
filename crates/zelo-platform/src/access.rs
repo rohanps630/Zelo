@@ -233,6 +233,10 @@ impl<A: crate::PlatformApp> crate::winit_backend::WinitRunner<A> {
         if !self.bridge.has_frame_presented() {
             return;
         }
+        // F07: never publish accessibility state from a failed frame.
+        if !self.app.frame_committed() {
+            return;
+        }
         let scale = self
             .active
             .as_ref()

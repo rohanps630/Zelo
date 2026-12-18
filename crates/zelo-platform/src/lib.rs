@@ -27,7 +27,7 @@ pub use power::{
     PowerMonitor, PowerSnapshot, PowerState, power_snapshot, recommended_frame_interval,
     start_power_monitor,
 };
-pub use presenter::{Presenter, SoftbufferPresenter};
+pub use presenter::{PresentOutcome, Presenter, SoftbufferPresenter};
 #[cfg(not(target_arch = "wasm32"))]
 pub use winit_backend::{run_winit_app, run_winit_app_with_presenter};
 
@@ -352,6 +352,23 @@ pub trait PlatformApp {
         let _ = scale_factor;
         None
     }
+
+    /// Terminal startup failure (F04): when the app can never present a
+    /// first frame (e.g. initial layout exhausted its retries while the
+    /// window is still hidden), the runner exits with this message.
+    fn startup_failure(&self) -> Option<String> {
+        None
+    }
+
+    /// True when the last frame transaction committed (F07): accessibility
+    /// and IME state may only publish from committed frames.
+    fn frame_committed(&self) -> bool {
+        true
+    }
+
+    /// Confirms that the last committed frame was physically presented
+    /// (V05): accessibility and IME publication wait for this signal.
+    fn frame_presented(&mut self) {}
 
     /// Handles a native menu-bar click and returns `true` if a redraw is needed.
     fn on_menu_action(&mut self, action: ActionId) -> bool {

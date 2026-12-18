@@ -14,6 +14,7 @@ pub fn frame<A: App>(rt: &mut Runtime<A>) {
         (size.height * scale).round() as u32,
         1.0 / 60.0,
     );
+    rt.mark_frame_presented();
 }
 
 /// A key press (no modifiers) followed by a settled frame.

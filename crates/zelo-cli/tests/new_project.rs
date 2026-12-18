@@ -110,6 +110,49 @@ fn path_mode_generates_the_full_project() -> Result<(), Box<dyn std::error::Erro
 }
 
 #[test]
+fn generated_verify_example_matches_documented_artifact_workflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    let parent = test_parent("verify-workflow");
+    let output = run_new(&parent, "demoapp", false)?;
+    assert!(
+        output.status.success(),
+        "zelo new failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let dir = parent.join("demoapp");
+    let verify = read(&dir.join("tests/verify.rs"))?;
+    assert!(
+        verify.contains(".write_pngs(true)"),
+        "generated verify test enables the advertised PNGs: {verify}"
+    );
+    assert!(
+        !verify.contains(".write_pngs(false)"),
+        "generated verify test must not disable PNGs"
+    );
+    assert!(
+        verify.contains("println!") && verify.contains("report.output_dir"),
+        "generated verify test prints its report directory: {verify}"
+    );
+
+    let agents = read(&dir.join("AGENTS.md"))?;
+    assert!(
+        agents.contains("cargo test --test verify -- --nocapture"),
+        "generated AGENTS.md documents the command that shows the report path: {agents}"
+    );
+    assert!(
+        agents.contains("PNG"),
+        "generated AGENTS.md advertises PNGs"
+    );
+
+    let llms = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/llms.txt"))?;
+    assert!(
+        llms.contains("cargo test --test verify -- --nocapture"),
+        "docs/llms.txt documents the test-output command: {llms}"
+    );
+    Ok(())
+}
+
+#[test]
 fn git_mode_pins_the_repository_at_head() -> Result<(), Box<dyn std::error::Error>> {
     let parent = test_parent("git");
     let output = run_new(&parent, "demoapp", true)?;

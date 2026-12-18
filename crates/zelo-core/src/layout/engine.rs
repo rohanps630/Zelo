@@ -109,6 +109,16 @@ impl LayoutEngine {
         }
     }
 
+    /// Drops every cached layout identity after a failed pass (F03), so the
+    /// next compute rebuilds the backend tree from the arena instead of
+    /// trusting geometry that a failed write-back may have mutated.
+    fn invalidate_after_failure(&mut self) {
+        self.root = None;
+        self.structure_epoch = None;
+        self.layout_epoch = None;
+        self.computed_scale = None;
+    }
+
     /// Test seam (hidden, P1-11): records a backend error right after
     /// the backend computation begins, so the "publish only after a
     /// clean pass" policy is testable without a real taffy failure.
@@ -182,6 +192,7 @@ impl LayoutEngine {
         }
         if self.inject_failure {
             self.record_error("injected layout failure".to_owned());
+            self.invalidate_after_failure();
             return Ok(());
         }
         let errors_before = self.error_count;
@@ -285,16 +296,19 @@ impl LayoutEngine {
             self.record_error("taffy compute_layout: injected backend error".to_owned());
         }
 
-        self.write_back(arena, root)?;
+        if let Err(error) = self.write_back(arena, root) {
+            self.invalidate_after_failure();
+            return Err(error);
+        }
         if self.inject_writeback_failure {
             self.record_error("taffy layout: injected write-back error".to_owned());
         }
 
         if self.error_count != errors_before {
-            // A backend error was recorded this pass (P1-11): the cache
-            // state is not published — root, epochs, viewport and scale
-            // stay as they were — so the next call recomputes the same
-            // inputs instead of trusting a layout that failed.
+            // A backend error was recorded this pass (P1-11, F03): every
+            // cached identity is dropped so the next call rebuilds from
+            // the arena instead of trusting a layout that failed.
+            self.invalidate_after_failure();
             return Ok(());
         }
         self.root = Some(root);
@@ -341,6 +355,7 @@ impl LayoutEngine {
             }
             Err(error) => {
                 self.record_error(error);
+                self.invalidate_after_failure();
             }
         }
         Ok(())

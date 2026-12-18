@@ -462,6 +462,10 @@ impl RenderBackend for GpuRenderer {
     /// makes the adopted device (or the retained target) stale — the
     /// runtime then renders in full instead of taking the idle fast path.
     fn surface_stale(&self) -> bool {
+        // F02: latched CPU fallback repaints fully itself and never re-adopts.
+        if self.loss.is_latched() {
+            return false;
+        }
         let Some(shared) = &self.shared else {
             return false;
         };

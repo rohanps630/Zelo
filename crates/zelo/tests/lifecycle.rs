@@ -12,6 +12,7 @@ fn frame<A: App, R: RenderBackend>(rt: &mut Runtime<A, R>) {
         (s.height * k).round() as u32,
         1.0 / 60.0,
     );
+    rt.mark_frame_presented();
 }
 
 fn center(arena: &Arena, label: &str) -> Point {

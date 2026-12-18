@@ -10,7 +10,10 @@ mod resolve;
 mod surface;
 
 use crate::TransitionCache;
-use helpers::{dirty_bounds, focus_ring_of, focus_ring_radius, outer_shadows, prev_outer_shadows};
+use helpers::{
+    dirty_bounds, focus_ring_of, focus_ring_radius, outer_shadows, prev_focus_ring_reach,
+    prev_outer_shadows,
+};
 use hidden::dirty_hidden_subtree;
 
 /// Walks the post-layout `Arena` read-only, recording dirty regions and emitting `PaintIR`.
@@ -230,6 +233,7 @@ fn emit_tree(
                 || node.prev_bounds != node.bounds
                 || node.prev_offset != node.offset
                 || stack[top].prev_accum != stack[top].accum
+                || stack[top].prev_clip != stack[top].clip
             {
                 // Both the previous and the current screen positions
                 // repaint: a moved transform (ours or an ancestor's)
@@ -237,6 +241,10 @@ fn emit_tree(
                 // Clipping differs per frame, so record each rect with its
                 // own clip and never union an empty (zero) rect in.
                 let reach = focus_ring_of(node).map_or(0.0, |(reach, _, _)| reach);
+                // F09: the previous outer extent includes the ring that was
+                // committed last frame even when the current ring is gone
+                // or smaller.
+                let prev_reach = prev_focus_ring_reach(node).max(reach);
                 let previous = node
                     .prev_bounds
                     .translated(stack[top].prev_accum + node.prev_offset);
@@ -245,7 +253,7 @@ fn emit_tree(
                     dirty_bounds(
                         previous,
                         prev_outer_shadows(node),
-                        reach,
+                        prev_reach,
                         stack[top].prev_clip,
                         dirty,
                     );
@@ -437,8 +445,10 @@ fn emit_tree(
             };
             // The previous-frame counterpart of `child_clip`, from this
             // node's previous bounds and offsets, for hidden subtrees.
+            // F09: previous-frame pixels were clipped by the previous
+            // overflow state, not the current one.
             stack[top].prev_child_clip = if matches!(
-                node.layout.overflow,
+                node.prev_overflow,
                 Overflow::Hidden | Overflow::Clip | Overflow::Scroll
             ) && !node.prev_bounds.is_empty()
             {

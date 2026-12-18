@@ -46,7 +46,7 @@ pub fn default_cells() -> Vec<VerifyCell> {
 }
 
 /// Options for [`verify_app`]; [`VerifyOptions::new`] takes the run name
-/// (it becomes the output directory under `zelo-verify/`).
+/// (it becomes the hashed output directory name under `zelo-verify/`).
 #[derive(Debug, Clone)]
 pub struct VerifyOptions {
     /// Run name; sanitized into the output directory name.
@@ -129,7 +129,9 @@ impl VerifyOptions {
 pub struct VerifyReport {
     /// Run name, as given to [`VerifyOptions::new`].
     pub name: String,
-    /// Directory holding `report.json` and any PNGs.
+    /// Directory holding `report.json` and any PNGs. Print it in the test
+    /// (run `cargo test --test verify -- --nocapture` to see captured output)
+    /// so callers can find the report and images.
     pub output_dir: PathBuf,
     /// How many cells actually ran.
     pub cells: usize,
@@ -210,8 +212,8 @@ fn diag_entry(diagnostic: &Diagnostic) -> Value {
     })
 }
 
-/// `<target>/zelo-verify/<name>`: `$CARGO_TARGET_DIR`, else the workspace
-/// `target/` directory this crate was built from.
+/// `<target>/zelo-verify/<sanitized-name>-<hash>`: `$CARGO_TARGET_DIR`,
+/// else the workspace `target/` directory this crate was built from.
 fn output_dir_for(name: &str) -> PathBuf {
     let base = match std::env::var("CARGO_TARGET_DIR") {
         Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
@@ -220,12 +222,38 @@ fn output_dir_for(name: &str) -> PathBuf {
             .join("..")
             .join("target"),
     };
-    let safe = sanitize(name);
-    base.join("zelo-verify").join(if safe.is_empty() {
-        "run".to_owned()
+    base.join("zelo-verify").join(run_dir_name(name))
+}
+
+/// Collision-resistant, confined run directory name (F19): only
+/// `[A-Za-z0-9_-]` survives, `.`/`..` cannot escape, and a stable hash
+/// of the raw name keeps distinct names (`a/b` vs `a-b`) apart.
+fn run_dir_name(name: &str) -> String {
+    let mut cleaned = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            cleaned.push(c);
+        } else if c != '.' {
+            cleaned.push('-');
+        }
+    }
+    let trimmed = cleaned.trim_matches(|c| c == '-' || c == '_');
+    let base: String = trimmed.chars().take(40).collect();
+    let base = if base.is_empty() {
+        "run"
     } else {
-        safe
-    })
+        base.as_str()
+    };
+    format!("{base}-{:016x}", fnv1a(name))
+}
+
+fn fnv1a(value: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 fn sanitize(value: &str) -> String {
@@ -242,8 +270,12 @@ fn sanitize(value: &str) -> String {
 }
 
 /// Runs `factory` over every cell in `options`, checks each settled agent,
-/// writes `report.json` (and PNGs when enabled) under
-/// `<target>/zelo-verify/<name>/`, and returns the aggregated report.
+/// writes `report.json` and PNGs (enabled by default; see
+/// [`VerifyOptions::write_pngs`]) under
+/// `<target>/zelo-verify/<sanitized-name>-<hash>/` (see
+/// [`VerifyReport::output_dir`]), and returns the aggregated report. Print
+/// `report.output_dir` to show the artifact directory; with Cargo's captured
+/// test output, run `cargo test --test verify -- --nocapture`.
 ///
 /// Checks per cell: located invariants, an accessible name on every
 /// focusable/interactive node, Tab reachability without a trap (skipped
@@ -309,6 +341,9 @@ where
                 .with_severity(Severity::Error)
                 .with_fix("give every VerifyCell a finite size and a positive finite scale factor"),
             );
+            // Diagnostics raised during the failed resize's settle frames
+            // must survive too (F11).
+            merge_captured(&mut report.diagnostics, agent.captured_diagnostics());
             continue;
         }
         // Settle the cell. Diagnostics are kept by the agent's capture

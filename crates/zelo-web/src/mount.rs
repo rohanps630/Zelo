@@ -106,6 +106,7 @@ pub fn mount<A: App>(app: A) -> Result<WebHandle<A>, String> {
         last_theme: None,
         upload: crate::state::CanvasUpload::default(),
         present_retry: crate::state::PresentRetry::default(),
+        pointer_owner: crate::listeners::PointerOwnership::default(),
     }));
     // Self-handle for async font-fetch completions (P2).
     state.borrow_mut().self_state = Some(Rc::clone(&state));

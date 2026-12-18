@@ -145,6 +145,72 @@ class BoundaryRules(unittest.TestCase):
                 node["id"] = external
         self.assertEqual(boundaries.check(data, SPECS), [])
 
+    def test_forbidden_external_direct_dependency(self):
+        specs = {
+            "alpha": {"allowed_internal": [], "forbidden_deps": ["winit"]},
+        }
+        data = meta(["alpha"], {"alpha": ["winit"]})
+        violations = boundaries.check(data, specs)
+        self.assertTrue(
+            any("alpha -> winit (forbidden)" in v for v in violations), violations
+        )
+
+    def test_forbidden_external_transitive_dependency(self):
+        specs = {
+            "alpha": {"allowed_internal": [], "forbidden_deps": ["wgpu"]},
+        }
+        # alpha -> inter -> wgpu, all external (not workspace members):
+        # `inter` is the direct package, `wgpu` the forbidden transitive one.
+        data = meta(["alpha"], {"alpha": ["inter"], "inter": ["wgpu"]})
+        violations = boundaries.check(data, specs)
+        self.assertTrue(
+            any("alpha ->* wgpu (forbidden transitively)" in v for v in violations),
+            violations,
+        )
+
+    def test_target_specific_external_boundary(self):
+        specs = {
+            "alpha": {
+                "allowed_internal": [],
+                "forbidden_deps": ["wgpu"],
+                "target": "wasm32-unknown-unknown",
+            },
+        }
+        desktop = meta(["alpha"], {"alpha": ["wgpu"]})
+        wasm = meta(["alpha"], {"alpha": []})
+        # The host graph must skip target-gated crates; the wasm graph
+        # enforces the boundary for that target.
+        self.assertEqual(boundaries.check(desktop, specs, None), [])
+        wasm_violations = boundaries.check(desktop, specs, "wasm32-unknown-unknown")
+        self.assertTrue(
+            any("alpha -> wgpu (forbidden)" in v for v in wasm_violations),
+            wasm_violations,
+        )
+        self.assertTrue(
+            any("alpha ->* wgpu (forbidden transitively)" in v for v in wasm_violations),
+            wasm_violations,
+        )
+        self.assertEqual(
+            boundaries.check(wasm, specs, "wasm32-unknown-unknown"), []
+        )
+
+    def test_renamed_optional_workspace_dependency(self):
+        data = meta(
+            ["alpha", "beta", "gamma"],
+            {"alpha": [], "beta": [], "gamma": []},
+            packages={
+                "beta": {
+                    "dependencies": [
+                        {"name": "gamma", "rename": "alias", "optional": True, "kind": "null"}
+                    ]
+                }
+            },
+        )
+        violations = boundaries.check(data, SPECS)
+        self.assertTrue(
+            any("beta -> gamma (optional edge" in v for v in violations), violations
+        )
+
     def test_target_specific_dependency_rules_hold(self):
         specs = {
             "alpha": {"allowed_internal": [], "forbidden_deps": []},

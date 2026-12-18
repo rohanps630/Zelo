@@ -136,6 +136,7 @@ fn springs_advance_with_transform_only_dirty_flags() -> Result<(), zelo_core::Ph
 fn access_tree_follows_the_retained_arena() {
     let mut runtime = runtime();
     runtime.frame(840, 520);
+    PlatformApp::frame_presented(&mut runtime);
     let update = runtime.access_tree(2.0);
     assert!(update.is_some());
     let root = runtime.root();

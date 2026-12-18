@@ -13,7 +13,7 @@ impl GpuRenderer {
     pub(crate) fn render_inner(
         &mut self,
         paint: &PaintList<'_>,
-        dirty: &DirtyRegions,
+        _dirty: &DirtyRegions,
         clear_color: Color,
     ) -> Result<(), String> {
         // Direct-present mode: adopt the presenter's device on first use
@@ -46,7 +46,10 @@ impl GpuRenderer {
             // The CPU fallback's error type is `Infallible` today; match it
             // exhaustively so a future fallible backend fails to compile
             // here instead of silently leaving a stale mirror.
-            match fallback.render(paint, dirty, clear_color) {
+            // F02: a CPU-fallback frame always repaints completely; the
+            // GPU-side dirty regions may not describe what fallback needs.
+            let full = DirtyRegions::new();
+            match fallback.render(paint, &full, clear_color) {
                 Ok(()) => {}
                 Err(never) => match never {},
             }

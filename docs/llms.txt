@@ -2,8 +2,10 @@
 What: a lean, CPU-first native Rust UI framework (retained tree, keyed
 reconciliation, deterministic headless harness). Apps are `App::view`
 trees; the harness drives the real runtime and renders the same pixels.
-The loop: edit -> `cargo test` -> read `target/zelo-verify/<name>/report.json`
--> look at the PNGs beside it. `verify_app(..).assert_clean()` is one call.
+The loop: edit -> `cargo test` -> run `cargo test --test verify -- --nocapture`
+to see the report directory printed by the test (`VerifyReport::output_dir`:
+`target/zelo-verify/<sanitized-name>-<hash>/report.json`), then look at the PNGs
+beside it. `verify_app(..).assert_clean()` is one call.
 Five rules (they prevent most rework):
 1. Key dynamic lists: every row gets `.key(<stable id>)`; unkeyed lists shift identity by slot when they change size.
 2. `*_auto` widgets: state-free controls paint hover/press/focus declaratively; reach for styled forms only when tree shape depends on it.

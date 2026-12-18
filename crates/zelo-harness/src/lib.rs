@@ -40,6 +40,8 @@ pub enum HarnessError {
     MissingLabel { label: String },
     #[error("agent is paused; unpause before waiting for quiescence")]
     Paused,
+    #[error("runtime frame failure: {0}")]
+    RuntimeFailure(String),
 }
 
 /// Machine-checkable layout and accessibility invariant violations for CI and coding agents.

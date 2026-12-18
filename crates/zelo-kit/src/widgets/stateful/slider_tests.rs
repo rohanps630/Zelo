@@ -68,6 +68,39 @@ fn slider_endpoint_clamping_is_consistent() {
 }
 
 #[test]
+fn fractional_slider_steps_progress_in_both_directions() {
+    let mut state = RangeSliderState::new(1.0, 1.0, 2.0, 0.1);
+    let mut seen = Vec::new();
+    for _ in 0..10 {
+        assert!(state.step_by(1));
+        seen.push(state.value());
+    }
+    assert!(
+        seen.windows(2).all(|pair| pair[1] > pair[0]),
+        "every upward step progresses: {seen:?}"
+    );
+    assert!(
+        (state.value() - 2.0).abs() < 1e-4,
+        "reaches max: {}",
+        state.value()
+    );
+    let mut down = Vec::new();
+    for _ in 0..10 {
+        assert!(state.step_by(-1));
+        down.push(state.value());
+    }
+    assert!(
+        down.windows(2).all(|pair| pair[1] < pair[0]),
+        "every downward step progresses: {down:?}"
+    );
+    assert!(
+        (state.value() - 1.0).abs() < 1e-4,
+        "reaches min: {}",
+        state.value()
+    );
+}
+
+#[test]
 fn slider_pointer_keyboard_accessibility_agree() {
     let t = Rect::new(0.0, 0.0, 120.0, 12.0);
     let mut state = RangeSliderState::new(1.0, 1.0, 11.0, 0.5);

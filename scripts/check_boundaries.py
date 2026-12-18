@@ -81,11 +81,13 @@ def closure(start, edges):
     return seen
 
 
-def check(meta, specs):
+def check(meta, specs, target=None):
     """All boundary violations for one resolved graph.
 
     Pure: takes `cargo metadata` JSON and the `REPO_MAP.json` crate table,
     returns a sorted list of human-readable violations (empty when clean).
+    Dependency edges are only checked for crates whose `target` matches this
+    graph (`None` for the default host graph); membership is checked globally.
     """
     violations = []
     names, edges = graph(meta)
@@ -100,29 +102,14 @@ def check(meta, specs):
         if name not in member_names:
             violations.append(f"{name} is in REPO_MAP but not a workspace member")
 
-    allowed_names = set(specs)
-    optional_workspace = set()
-    for package in meta["packages"]:
-        if package["id"] not in members:
-            continue
-        for dep in package.get("dependencies", ()):
-            if dep.get("kind") == "dev" or not dep.get("optional"):
-                continue
-            if dep.get("name") in allowed_names:
-                optional_workspace.add((package["name"], dep["name"], dep.get("rename")))
-        for feature, enabled in package.get("features", {}).items():
-            for entry in enabled:
-                if isinstance(entry, str) and entry.startswith("dep:"):
-                    dep_name = entry[len("dep:"):]
-                    if dep_name in allowed_names:
-                        optional_workspace.add((package["name"], dep_name, feature))
-
     for name, spec in specs.items():
         allowed = set(spec.get("allowed_internal", []))
         forbidden = set(spec.get("forbidden_deps", []))
         ids = [pid for pid in members if names.get(pid) == name]
         if not ids:
             violations.append(f"{name} is in REPO_MAP but not a workspace member")
+            continue
+        if spec.get("target") != target:
             continue
         for pid in ids:
             for dep in edges.get(pid, ()):
@@ -135,19 +122,29 @@ def check(meta, specs):
                     violations.append(
                         f"{name} -> {dep_name} (internal edge not in allowed_internal)"
                     )
+            # Forbidden names apply to every package in the closure, internal
+            # or external (F10): an explicitly forbidden external dependency
+            # such as wgpu/winit/softbuffer must never escape detection.
             for dep in closure(pid, edges):
-                if dep in members and names[dep] in forbidden:
+                if names.get(dep) in forbidden:
                     violations.append(
                         f"{name} ->* {names[dep]} (forbidden transitively)"
                     )
+            for dep in edges.get(pid, ()):
+                if names.get(dep) in forbidden:
+                    violations.append(
+                        f"{name} -> {names[dep]} (forbidden)"
+                    )
 
-        # Optional dependency edges on workspace members (P2-14).
+        # Optional dependency edges on workspace members (P2-14, F18):
+        # resolve the dependency by its actual package identity (`name`),
+        # never the rename alias, so a renamed optional edge is still checked.
         package = next((p for p in meta["packages"] if p["id"] == ids[0]), None)
         if package is not None:
             for dep in package.get("dependencies", ()):
                 if dep.get("kind") == "dev" or not dep.get("optional"):
                     continue
-                dep_name = dep.get("rename") or dep.get("name")
+                dep_name = dep.get("name")
                 if dep_name in specs and dep_name not in allowed:
                     violations.append(
                         f"{name} -> {dep_name} (optional edge not in allowed_internal)"
@@ -189,7 +186,7 @@ def main() -> int:
     if default is None:
         print("::error::`cargo metadata` failed for the workspace", file=sys.stderr)
         return 1
-    violations.extend(check(default, specs))
+    violations.extend(check(default, specs, None))
     # Target-gated graphs (e.g. zelo-web on wasm32) resolve different
     # dependency sets; membership is the workspace's, edges are the target's.
     for target in targets:
@@ -197,7 +194,7 @@ def main() -> int:
         if meta is None:
             violations.append(f"`cargo metadata --filter-platform {target}` failed")
             continue
-        violations.extend(check(meta, specs))
+        violations.extend(check(meta, specs, target))
 
     if violations:
         for violation in sorted(set(violations)):

@@ -179,12 +179,22 @@ impl<A: App, R: RenderBackend> HarnessTarget for Runtime<A, R> {
         // Headless frames run on a fixed virtual clock, so a scripted run is
         // byte-for-byte reproducible instead of depending on wall time.
         Runtime::frame_with_dt(self, width, height, RESUME_DT);
-        // R12: the frame painted when the runtime says something must be
-        // presented — a background-only full repaint leaves the dirty
-        // list empty — or while a failed layout still requests its
-        // bounded retry, so the harness never settles mid-retry. A
-        // layout-stalled, unchanged frame still reports clean.
-        self.last_present() != PresentScope::None || self.layout_retry_pending()
+        // V05: headless frames have no physical presenter; the rendered
+        // pixels are the presented surface, so confirm the transaction.
+        self.mark_frame_presented();
+        // R12/F06: the frame painted when the runtime says something must
+        // be presented — a background-only full repaint leaves the dirty
+        // list empty — or while a failed layout or render still requests
+        // its bounded retry, so the harness never settles mid-recovery.
+        self.last_present() != PresentScope::None || self.recovery_pending()
+    }
+
+    fn recovery_pending(&self) -> bool {
+        self.layout_retry_pending() || self.render_retry_pending()
+    }
+
+    fn terminal_frame_error(&self) -> Option<String> {
+        self.terminal_frame_failure()
     }
 
     fn arena(&self) -> &Arena {

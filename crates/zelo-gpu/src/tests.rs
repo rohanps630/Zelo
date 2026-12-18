@@ -245,10 +245,41 @@ pub(super) fn shared_renderer(
     format: wgpu::TextureFormat,
 ) -> Option<(GpuRenderer, std::sync::Arc<SharedGpu>)> {
     try_gpu_or_report()?;
-    let (device, queue) = create_device()?;
+    let (device, queue) = require_device_or_report()?;
     let shared = std::sync::Arc::new(SharedGpu::new());
     shared.install(device, queue, format);
     Some((GpuRenderer::with_shared(shared.clone(), 200, 140), shared))
+}
+
+/// Required-GPU device fixture constructor (F20): a failure of the actual
+/// device creation after the adapter probe is a failure under
+/// `ZELO_REQUIRE_GPU_TESTS`, never a silent skip. `None` otherwise.
+pub(super) fn required_gpu_fixture<T>(result: Option<T>, required: bool) -> Option<T> {
+    assert!(
+        !(result.is_none() && required),
+        "ZELO_REQUIRE_GPU_TESTS is set but GPU device creation failed"
+    );
+    result
+}
+
+pub(super) fn require_device_or_report() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let required = std::env::var_os("ZELO_REQUIRE_GPU_TESTS").is_some();
+    let result = required_gpu_fixture(create_device(), required);
+    if result.is_none() {
+        eprintln!("skipping GPU test: device creation failed");
+    }
+    result
+}
+
+#[test]
+fn required_gpu_rejects_fixture_creation_failure() {
+    let failed = std::panic::catch_unwind(|| required_gpu_fixture::<()>(None, true));
+    assert!(
+        failed.is_err(),
+        "required gate must reject a failed fixture"
+    );
+    let skipped = required_gpu_fixture::<()>(None, false);
+    assert!(skipped.is_none(), "optional gate skips a failed fixture");
 }
 
 #[test]

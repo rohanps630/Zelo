@@ -101,3 +101,24 @@ fn fire_due_uses_elapsed_wall_time_since_the_last_tick() {
     assert_eq!(due.len(), 1, "wall-clock fire_due delivers elapsed timers");
     assert_eq!(due[0].downcast_ref::<u32>().copied(), Some(7));
 }
+
+#[test]
+fn wall_deadline_accounts_for_frame_execution_time() {
+    let mut queue = TimerQueue::new();
+    assert!(
+        queue
+            .after(Duration::from_millis(100), Box::new(1_u32))
+            .is_some()
+    );
+    // Simulate 40ms of frame execution after the last sync.
+    queue.rewind_wall_clock_for_test(Duration::from_millis(40));
+    let remaining = queue.time_until_next().unwrap_or(Duration::MAX);
+    assert!(
+        remaining <= Duration::from_millis(65),
+        "elapsed frame work shortens the remaining timer wait: {remaining:?}"
+    );
+    assert!(
+        remaining >= Duration::from_millis(40),
+        "remaining time is not over-subtracted: {remaining:?}"
+    );
+}

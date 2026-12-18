@@ -147,11 +147,7 @@ fn direct_mode_loss_flags_shared_rebuild_and_readopts_after_presenter_rebuild() 
     let Some(_) = super::tests::try_gpu_or_report() else {
         return;
     };
-    let Some((device, queue)) = create_device() else {
-        assert!(
-            std::env::var_os("ZELO_REQUIRE_GPU_TESTS").is_none(),
-            "ZELO_REQUIRE_GPU_TESTS is set but no GPU adapter exists"
-        );
+    let Some((device, queue)) = super::tests::require_device_or_report() else {
         return;
     };
     let shared = std::sync::Arc::new(SharedGpu::new());
@@ -189,8 +185,7 @@ fn direct_mode_loss_flags_shared_rebuild_and_readopts_after_presenter_rebuild() 
     );
     // Simulate the presenter's rebuild: a fresh device install bumps
     // the generation; the next render re-adopts and renders direct.
-    let Some((device2, queue2)) = create_device() else {
-        assert!(std::env::var_os("ZELO_REQUIRE_GPU_TESTS").is_none());
+    let Some((device2, queue2)) = super::tests::require_device_or_report() else {
         return;
     };
     shared.install(device2, queue2, wgpu::TextureFormat::Rgba8Unorm);
@@ -201,6 +196,109 @@ fn direct_mode_loss_flags_shared_rebuild_and_readopts_after_presenter_rebuild() 
     assert!(
         shared.take_source().is_some(),
         "direct rendering resumed after re-adoption"
+    );
+}
+
+#[test]
+fn second_device_loss_presents_cpu_frames_after_rebuild() {
+    let Some(_) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let Some((device, queue)) = super::tests::require_device_or_report() else {
+        return;
+    };
+    let shared = std::sync::Arc::new(SharedGpu::new());
+    shared.install(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut gpu = GpuRenderer::with_shared(shared.clone(), 200, 140);
+    let mut arena = PaintArena::new();
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Fresh(_)
+    ));
+    // First device loss: direct mode drops the device and renders CPU.
+    inject_error(&shared.device_error_sink(), "first loss");
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(!gpu.is_gpu());
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Cpu
+    ));
+    // Presenter rebuild installs a new generation, then a second device
+    // loss occurs before any successful GPU frame.
+    let Some((device2, queue2)) = super::tests::require_device_or_report() else {
+        return;
+    };
+    shared.install(device2, queue2, wgpu::TextureFormat::Rgba8Unorm);
+    inject_error(&shared.device_error_sink(), "second loss before success");
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(gpu.loss_fallback_latched(), "CPU fallback is latched");
+    assert!(!gpu.is_gpu());
+    assert_scene_painted(&gpu);
+    // The presenter must still receive CPU frames after the latch (F02).
+    assert!(
+        matches!(
+            shared.take_present(),
+            crate::shared_gpu::PresentHandoff::Cpu
+        ),
+        "CPU fallback stays connected to the presenter after repeated loss"
+    );
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Cpu
+    ));
+}
+
+#[test]
+fn latched_cpu_fallback_survives_later_presenter_rebuild() {
+    let Some(_) = super::tests::try_gpu_or_report() else {
+        return;
+    };
+    let Some((device, queue)) = super::tests::require_device_or_report() else {
+        return;
+    };
+    let shared = std::sync::Arc::new(SharedGpu::new());
+    shared.install(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut gpu = GpuRenderer::with_shared(shared.clone(), 200, 140);
+    let mut arena = PaintArena::new();
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Fresh(_)
+    ));
+    // First loss: direct mode drops the device and renders CPU.
+    inject_error(&shared.device_error_sink(), "first loss");
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Cpu
+    ));
+    // Presenter rebuild, then second loss before a GPU frame: CPU latches.
+    let Some((device2, queue2)) = super::tests::require_device_or_report() else {
+        return;
+    };
+    shared.install(device2, queue2, wgpu::TextureFormat::Rgba8Unorm);
+    inject_error(&shared.device_error_sink(), "second loss");
+    assert_eq!(render_scene(&mut gpu, &mut arena), Ok(()));
+    assert!(gpu.loss_fallback_latched());
+    assert!(matches!(
+        shared.take_present(),
+        crate::shared_gpu::PresentHandoff::Cpu
+    ));
+    // A later presenter rebuild must keep the CPU handoff visible: the
+    // runtime takes the unchanged fast path because fallback is latched.
+    let Some((device3, queue3)) = super::tests::require_device_or_report() else {
+        return;
+    };
+    shared.install(device3, queue3, wgpu::TextureFormat::Rgba8Unorm);
+    gpu.frame_unchanged();
+    assert!(
+        matches!(
+            shared.take_present(),
+            crate::shared_gpu::PresentHandoff::Cpu
+        ),
+        "latched CPU fallback survives a later presenter rebuild"
     );
 }
 

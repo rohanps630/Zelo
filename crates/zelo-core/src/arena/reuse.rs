@@ -89,6 +89,10 @@ impl Node {
         // The committed shadow layers are the last frame's, not the plan's
         // (P1-02): a rebuild between frames must not erase them.
         let (prev_shadow, prev_shadow_secondary) = (self.prev_shadow, self.prev_shadow_secondary);
+        // Previous overflow and interaction styles are the last frame's too
+        // (F09): a rebuilt node must not erase the old clip/ring extent.
+        let (prev_overflow, prev_interaction_styles) =
+            (self.prev_overflow, self.prev_interaction_styles.take());
         let text_size = self.text_size;
         let key = self.key;
         let focused = self.focused;
@@ -100,6 +104,8 @@ impl Node {
         (self.bounds, self.prev_bounds, self.prev_offset) = (bounds, prev_bounds, prev_offset);
         self.prev_shadow = prev_shadow;
         self.prev_shadow_secondary = prev_shadow_secondary;
+        self.prev_overflow = prev_overflow;
+        self.prev_interaction_styles = prev_interaction_styles;
         self.opacity = self.opacity.clamp(0.0, 1.0);
         self.text_size = text_size;
         self.key = key;
