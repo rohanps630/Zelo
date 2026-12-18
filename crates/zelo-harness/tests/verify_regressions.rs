@@ -127,6 +127,13 @@ fn tab_travel_past_the_cap_warns_instead_of_skipping_silently() {
         "expected one travel-skipped warning: {report:?}"
     );
     assert_eq!(skipped[0].severity, Severity::Warning);
+    // The fix line is shown by `report.json`, `Diagnostic::line()` and the
+    // CLI: an accidental run of spaces is a broken sentence for users.
+    let fix = skipped[0].fix.as_deref().unwrap_or_default();
+    assert!(
+        !fix.contains("  ") && !fix.trim().is_empty(),
+        "the skip fix line must be clean prose, got {fix:?}"
+    );
     assert!(
         report
             .diagnostics

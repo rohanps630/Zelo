@@ -35,4 +35,15 @@ fn benchmark_break_has_migration_note() {
         .unwrap_or_default();
     assert!(unreleased.contains("Result<BenchReport, HarnessError>"));
     assert!(unreleased.contains("bench_app(factory, &options)?"));
+    // The changelog note is only useful if the guide users actually read
+    // carries the same break and the one-line migration.
+    let migrating = include_str!("../../../docs/MIGRATING.md");
+    assert!(
+        migrating.contains("Result<BenchReport, HarnessError>"),
+        "docs/MIGRATING.md must document the fallible bench_app"
+    );
+    assert!(
+        migrating.contains("bench_app(factory, &options)?"),
+        "docs/MIGRATING.md must show the `?` migration"
+    );
 }

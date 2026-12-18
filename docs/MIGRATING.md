@@ -5,7 +5,8 @@
 The crate version has not been bumped yet — publishing decides that. Every
 change below is **additive** except the D2 rebuild semantics, which is a
 behaviour change you should re-check (extra rebuilds are possible, never
-missing ones). No existing API was removed or renamed.
+missing ones), and `bench_app`'s fallible return (A13, below). No existing
+API was removed or renamed.
 
 ### Element messages always rebuild (D2) — behaviour change
 
@@ -134,4 +135,18 @@ helpers (`ErrorCode::from_runtime_message`) cover the new runtime strings.
   clamps after layout (ADR 0010); caller-sized forms are unchanged.
 - **Tooling:** `bench_app` harness benchmarking, `zelo bundle`
   (minimal unsigned `.app`), and `zelo new --web` (experimental web
-  crate). No existing API changed shape.
+  crate). `zelo bundle` and `zelo new --web` changed no existing shape;
+  `bench_app` changed its return type (A13) — see below.
+
+### `bench_app` is now fallible (A13) — signature change
+
+`bench_app(factory, &options)` returns `Result<BenchReport, HarnessError>`,
+so a failed or unsettled target is an error instead of a normal-looking
+timing report.
+
+```rust
+// Before
+let report = bench_app(factory, &options);
+// After
+let report = bench_app(factory, &options)?;
+```

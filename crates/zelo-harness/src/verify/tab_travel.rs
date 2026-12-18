@@ -131,7 +131,7 @@ pub(super) fn check_tab_travel<T: HarnessTarget>(agent: &mut Agent<T>, out: &mut
                 "Tab travel skipped for {} focusable controls (cap {MAX_TAB_TRAVEL} presses)",
                 stops.len()
             ),
-            "verify reachability on a smaller surface (one panel or screen              at a time) when an app exceeds the travel cap",
+            "verify reachability on a smaller surface (one panel or screen at a time) when an app exceeds the travel cap",
             arena,
             stops.first().copied(),
         ));
