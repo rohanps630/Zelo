@@ -21,7 +21,7 @@ harness that runs the *real* runtime for tests, screenshots, and CI.
 | `zelo-kit` | Chained `El` builder (`.p()`, `.gap()`, `.radius()`, `.bg()`, `.disabled()`, `.checked()`, `.numeric()`, `.expanded()`), design tokens in `Theme`, overlays, virtual lists, text editing, and the 30+ widget suite. |
 | `zelo` | Public facade: `App`, `Runtime`, `Cx`, `zelo::run`, and the prelude. The component catalog, harness bridge, and GPU backend are **opt-in features**. |
 | `zelo-cli` | `zelo check` (real catalog sweep), `zelo doctor`, `zelo bench`, `zelo manifest` (machine-readable component/contract manifest, see [docs/MANIFEST.md](docs/MANIFEST.md)), and `zelo inspect` (read-only tree/layout/paint/focus/a11y/theme/frame/cache dumps). |
-| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, context menu, pointer-leave/focus-loss clearing, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. **Experimental:** compile-checked and pure-logic tested; browser checklist steps 1–9, 3b (palette chord) and 12 are run and passing in Chromium (2026-12-11 — see [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md)), while step 10 (DPR 1.5/2.0 emulation) and step 11 (host-app unmount teardown) are not verified; the demo bundle is budget-gated in `scripts/build_web.sh` (≤1.5 MiB gz). Accessibility on web is a hidden semantic mirror (`#zelo-a11y`, synced from the arena per frame; Click/Focus forwarded by synthesised pointer/tab paths) with the pure mapping host-tested and its browser steps not yet verified — see [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) and [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md). |
+| `zelo-web` | Opt-in `wasm32` backend: Canvas 2D dirty-rect presenter over the CPU rasterizer, bundled OFL font, DOM input bridge (pointer capture, context menu, pointer-leave/focus-loss clearing, IME composition, `ResizeObserver`, `prefers-reduced-motion`). Never compiled into desktop builds. **Experimental:** compile-checked and pure-logic tested; browser checklist steps 1–9, 3b (palette chord) and 12 pass in Chromium (2026-12-11 — see [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md)); step 10 (DPR 1.5/2.0 emulation), step 11 (host-app unmount teardown) and step 16 (unmount removes the mirror) pass scripted in headless Chrome (2026-12-17); the demo bundle is budget-gated in `scripts/build_web.sh` (≤1.5 MiB gz). Accessibility on web is a hidden semantic mirror (`#zelo-a11y`, synced from the arena per frame; Click/Focus forwarded by synthesised pointer/tab paths) with the pure mapping host-tested and browser steps 13–15 passing; screen-reader focus announcement on web remains NOT VERIFIED — see [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) and [docs/WEB_CHECKLIST.md](docs/WEB_CHECKLIST.md). |
 | `zelo-gpu` | Opt-in `wgpu` backend (feature `gpu`): WGSL SDF paint shaders with CPU-rasterized mask textures for text/paths/icons, mirrored readback, surface presenter, and `zelo::run_gpu` CPU fallback. |
 
 `Cargo.toml` keeps the DAG strict: `zelo-core` never depends on a windowing or rendering
@@ -61,9 +61,9 @@ impl App for CounterApp {
         let theme = *cx.theme();
         col().key("root").gap(theme.space_md).children([
             text(format!("Count: {}", self.count)).fg(theme.text),
-            button("Add one").on_press(Msg::Add),
+            button_auto(&theme, "Add one", ButtonVariant::Primary, true).on_press(Msg::Add),
             self.draft.view_auto(&theme, true).w(300.0),
-            button("Clear").on_press(Msg::Clear),
+            button_auto(&theme, "Clear", ButtonVariant::Secondary, true).on_press(Msg::Clear),
         ])
     }
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {

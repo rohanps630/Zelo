@@ -83,7 +83,7 @@ pub(crate) struct WebState<A: App> {
     pub(super) pointer_owner: crate::listeners::PointerOwnership,
 }
 
-pub(super) use upload::{CanvasUpload, PresentRetry, UploadPlan, upload_plan};
+pub(super) use upload::{CanvasUpload, PresentRetry, PresentStatus, UploadPlan, upload_plan};
 
 /// One focus-edge listener into the mount's [`FocusTracker`].
 fn focus_listener<A: App>(
@@ -274,7 +274,7 @@ impl<A: App> WebState<A> {
         }
     }
 
-    fn present_dirty(&mut self) -> Result<(), String> {
+    fn present_dirty(&mut self) -> Result<PresentStatus, String> {
         // R06: the runtime states what the frame needs presented — a
         // whole-surface repaint reports `Full` even when no region is
         // dirty (a background-only change, recovery after a failure), so
@@ -288,10 +288,10 @@ impl<A: App> WebState<A> {
             self.upload.wants_full(),
             self.runtime.last_dirty().is_empty(),
         );
-        if plan == UploadPlan::None {
+        if !plan.uploads() {
             // Nothing to show this frame: presenting again would only
             // copy the whole surface into JS for a no-op blit.
-            return Ok(());
+            return Ok(PresentStatus::Skipped);
         }
         let scale = self.runtime.scale_factor().max(1.0);
         let surface = self.runtime.renderer().surface();
@@ -302,20 +302,23 @@ impl<A: App> WebState<A> {
             // everything once instead of a few regions, which would leave
             // the canvas incomplete. The flag clears only after a
             // successful upload.
-            self.presenter.present(surface, None)?;
-            self.upload.uploaded_full();
-            return Ok(());
+            let status = self.presenter.present_status(surface, None)?;
+            if status.confirms_frame() {
+                self.upload.uploaded_full();
+            }
+            return Ok(status);
         }
         // One cropped upload per coalesced region (the runtime coalesces
         // after every emit), so distant changes never upload the clean
         // span between them. Regions are disjoint, so no pixel uploads twice.
+        let mut status = PresentStatus::Skipped;
         for region in dirty.as_slice() {
             let Some(crop) = dirty_region(*region, scale) else {
                 continue;
             };
-            self.presenter.present(surface, Some(crop))?;
+            status.include(self.presenter.present_status(surface, Some(crop))?);
         }
-        Ok(())
+        Ok(status)
     }
 }
 

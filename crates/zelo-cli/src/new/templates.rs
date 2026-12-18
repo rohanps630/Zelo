@@ -21,42 +21,42 @@ __DEV_DEP_LINE__
 pub(super) const MAIN_RS: &str = r##"use std::process::ExitCode;
 
 use zelo::prelude::*;
-/// Typed payloads a control can deliver (D1); the instance is the app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Msg {
     Add,
     Clear,
 }
-
-/// Counter plus text field: the whole app shape in one file.
 pub struct CounterApp {
     pub count: u32,
     pub draft: TextEdit,
+    pub dark: bool,
 }
-
+#[allow(clippy::new_without_default)]
 impl CounterApp {
-    #[must_use]
     pub fn new() -> Self {
-        Self { count: 0, draft: TextEdit::single_line().with_label("Note") }
+        Self { count: 0, draft: TextEdit::single_line().with_label("Note"), dark: true }
+    }
+    pub fn with_dark(dark: bool) -> Self {
+        Self { dark, ..Self::new() }
     }
 }
 impl App for CounterApp {
+    fn theme(&self) -> Theme {
+        Theme::for_dark(self.dark)
+    }
     fn view(&mut self, cx: &mut Cx<'_>) -> El {
         let theme = *cx.theme();
         col().key("root").p(theme.space_xl).gap(theme.space_md).children([
             text(format!("Count: {}", self.count)).fg(theme.text).font_size(theme.font_lg),
-            button("Add one").on_press(Msg::Add),
+            button_auto(&theme, "Add one", ButtonVariant::Primary, true).on_press(Msg::Add),
             self.draft.view_auto(&theme, true).w(300.0),
-            button("Clear").on_press(Msg::Clear),
+            button_auto(&theme, "Clear", ButtonVariant::Secondary, true).on_press(Msg::Clear),
         ])
     }
-
     fn on_event(&mut self, event: AppEvent, cx: &mut Cx<'_>) -> Update {
         cx.edit_field(&mut self.draft, &event).into()
     }
-
     fn on_message(&mut self, message: WorkerMessage, _cx: &mut Cx<'_>) -> Update {
-        // Element messages rebuild automatically (D2), so `None` is enough.
         if message.downcast_ref::<Msg>() == Some(&Msg::Add) {
             self.count = self.count.saturating_add(1);
         } else if message.downcast_ref::<Msg>() == Some(&Msg::Clear) {
@@ -66,7 +66,6 @@ impl App for CounterApp {
         Update::None
     }
 }
-
 pub fn main() -> ExitCode {
     let options = WindowOptions::new("Counter").size(420.0, 320.0);
     match run(options, CounterApp::new()) {
@@ -82,17 +81,10 @@ pub fn main() -> ExitCode {
 pub(super) const SMOKE_RS: &str = r##"use zelo::harness::{Agent, check_invariants};
 use zelo::prelude::*;
 
-#[path = "../src/main.rs"]
-mod demo;
-
-use demo::CounterApp;
-
+__APP_IMPORT__
 #[test]
 fn click_add_and_invariants_clean() -> Result<(), Box<dyn std::error::Error>> {
-    let mut agent = Agent::new(
-        Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)),
-        1.0,
-    );
+    let mut agent = Agent::new(Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)), 1.0);
     agent.frame();
     agent.click_label("Add one")?;
     assert_eq!(agent.target().app().count, 1);
@@ -101,26 +93,56 @@ fn click_add_and_invariants_clean() -> Result<(), Box<dyn std::error::Error>> {
     assert!(violations.is_empty(), "{violations:?}");
     Ok(())
 }
+
+#[test]
+fn generated_clear_resets_count_and_text() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = CounterApp::new();
+    app.draft.set_text("draft");
+    let mut agent = Agent::new(Runtime::new(app, Size::new(420.0, 320.0)), 1.0);
+    agent.frame();
+    agent.click_label("Add one")?;
+    assert_eq!(agent.target().app().count, 1);
+    agent.click_label("Clear")?;
+    assert_eq!(agent.target().app().count, 0);
+    assert!(agent.target().app().draft.text().is_empty());
+    Ok(())
+}
+
+#[test]
+fn scaffold_buttons_have_contrast_in_both_themes() -> Result<(), String> {
+    for dark in [false, true] {
+        let app = CounterApp::with_dark(dark);
+        let mut agent = Agent::new(Runtime::new(app, Size::new(420.0, 320.0)), 1.0);
+        agent.frame();
+        for label in ["Add one", "Clear"] {
+            let (_, node) = agent
+                .arena()
+                .iter()
+                .find(|(_, node)| node.label.as_deref() == Some(label))
+                .ok_or_else(|| format!("missing {label}"))?;
+            let fg = node.fg_color.ok_or("missing button foreground")?;
+            let bg = node.bg_color.ok_or("missing button background")?;
+            assert!(fg.over(bg).contrast_ratio(bg) >= 4.5, "{label} dark={dark}");
+        }
+    }
+    Ok(())
+}
 "##;
 
 pub(super) const VERIFY_RS: &str = r##"use zelo::harness::{Agent, VerifyOptions, verify_app};
 use zelo::prelude::*;
 
-#[path = "../src/main.rs"]
-mod demo;
-
-use demo::CounterApp;
-
+__APP_IMPORT__
 #[test]
 fn verify_report_is_clean() -> Result<(), String> {
     let report = verify_app(
         |cell| {
             Agent::new(
-                Runtime::new(CounterApp::new(), cell.spec.size),
+                Runtime::new(CounterApp::with_dark(cell.dark), cell.spec.size),
                 cell.spec.scale_factor,
             )
         },
-        &VerifyOptions::new(env!("CARGO_PKG_NAME")).write_pngs(true),
+        &VerifyOptions::new(env!("CARGO_PKG_NAME")).write_pngs(true).strict_artifacts(true),
     );
     println!("verify report directory: {}", report.output_dir.display());
     report.assert_clean()
@@ -128,16 +150,12 @@ fn verify_report_is_clean() -> Result<(), String> {
 
 #[test]
 fn main_screen_snapshot() -> Result<(), String> {
-    let mut agent = Agent::new(
-        Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)),
-        1.0,
-    );
+    let mut agent = Agent::new(Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)), 1.0);
     let _ = agent.frame();
     let dir = std::path::Path::new("snapshots");
     // First run records the golden; later runs compare against it
     // (ZELO_UPDATE_GOLDEN=1 forces a rewrite).
-    let update = !dir.join("main.txt").exists()
-        || std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
+    let update = !dir.join("main.txt").exists() || std::env::var("ZELO_UPDATE_GOLDEN").is_ok();
     zelo::harness::assert_snapshot_with(&agent, "main", dir, update)
 }
 "##;
@@ -145,18 +163,11 @@ fn main_screen_snapshot() -> Result<(), String> {
 pub(super) const INSPECT_RS: &str = r##"use zelo::harness::{Agent, InspectTopic, inspect};
 use zelo::prelude::*;
 
-#[path = "../src/main.rs"]
-mod demo;
-
-use demo::CounterApp;
-
+__APP_IMPORT__
 #[test]
 #[ignore = "prints inspect dumps; run with: cargo test --test inspect -- --ignored --nocapture"]
 fn print_inspect_topics() {
-    let mut agent = Agent::new(
-        Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)),
-        1.0,
-    );
+    let mut agent = Agent::new(Runtime::new(CounterApp::new(), Size::new(420.0, 320.0)), 1.0);
     let _ = agent.frame();
     for topic in [
         InspectTopic::Tree,
@@ -173,21 +184,34 @@ fn print_inspect_topics() {
 pub(super) const BENCH_RS: &str = r##"use zelo::harness::{Agent, BenchOptions, bench_app};
 use zelo::prelude::*;
 
-#[path = "../src/main.rs"]
-mod demo;
-
-use demo::CounterApp;
-
+__APP_IMPORT__
 #[test]
 #[ignore = "prints the frame benchmark report; run with: cargo test --release --test bench -- --ignored --nocapture"]
-fn print_bench_report() {
+fn print_bench_report() -> Result<(), String> {
     let report = bench_app(
         |opts| Agent::new(Runtime::new(CounterApp::new(), opts.viewport), opts.dpr),
         &BenchOptions::new(),
-    );
+    )
+    .map_err(|error| error.to_string())?;
     println!("{}", report.to_json());
+    Ok(())
 }
 "##;
+
+/// Import block for a binary-only project (module include) and for a
+/// web-enabled project (library import, A01).
+pub(super) const APP_IMPORT_BIN: &str = r##"#[path = "../src/main.rs"]
+#[allow(dead_code)]
+mod demo;
+
+use demo::CounterApp;
+"##;
+
+pub(super) const APP_IMPORT_LIB: &str = "use __LIB__::CounterApp;\n";
+
+/// Formatting config for generated projects: the compact scaffold style
+/// stays stable under `cargo fmt --all -- --check` (A14).
+pub(super) const RUSTFMT_TOML: &str = "use_small_heuristics = \"Max\"\n";
 
 pub(super) const AGENTS_MD: &str = "\
 # __NAME__ — a Zelo app\n\

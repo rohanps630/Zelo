@@ -7,6 +7,11 @@ note and are removed by the next minor. MSRV is pinned in the root
 
 ## Unreleased
 
+- **Breaking in 0.11.0** — `bench_app` now returns `Result<BenchReport, HarnessError>`.
+  Change `let report = bench_app(factory, &options);` to
+  `let report = bench_app(factory, &options)?;` in fallible callers.
+  A failed measurement or an unsettled target now returns an error.
+
 - Native windows now skip failed frames through the default-compatible
   `PlatformApp::render_with_status` hook. A new layout epoch or viewport
   re-arms a stalled layout. Late worker messages cannot refill a closed

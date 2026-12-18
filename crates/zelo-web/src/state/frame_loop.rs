@@ -136,10 +136,17 @@ impl<A: App> WebState<A> {
         self.sync_theme_css();
         let committed = self.runtime.frame_committed();
         let upload_ok = match self.present_dirty() {
-            Ok(()) => {
-                self.runtime.mark_frame_presented();
-                self.present_retry.succeeded();
-                true
+            Ok(status) => {
+                // A08: only an actual upload confirms presentation; a
+                // skipped plan must not mark the frame presented.
+                if self.present_retry.completed(status) {
+                    self.runtime.mark_frame_presented();
+                }
+                // A semantic-only commit can reuse previously displayed pixels.
+                status.confirms_frame()
+                    || (self.runtime.surface_valid()
+                        && !self.upload.wants_full()
+                        && self.runtime.last_present() == zelo::app::PresentScope::None)
             }
             Err(error) => {
                 log_error("zelo-web present failed", &error);
@@ -175,7 +182,8 @@ impl<A: App> WebState<A> {
             // A failed upload wants one retry frame (R09): without it an
             // idle runtime would never run the frame that repairs the
             // canvas.
-            self.runtime.wants_paint_frame() || self.present_retry.wants_frame(),
+            self.runtime.wants_paint_frame()
+                || (self.present_retry.wants_frame() && self.runtime.surface_valid()),
             self.runtime.next_timer_in(),
             self.pending_raf.is_some(),
         ) {

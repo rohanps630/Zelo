@@ -1,4 +1,5 @@
 use super::*;
+use crate::surface_caps::negotiate_format;
 
 #[test]
 fn format_negotiation_prefers_rgba_then_bgra_non_srgb_first() {

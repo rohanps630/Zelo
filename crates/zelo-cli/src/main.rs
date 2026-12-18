@@ -211,7 +211,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
                         let _ = agent.frame();
                     }
                     std::fs::create_dir_all(dir)?;
-                    let path = dir.join(format!("catalog-{theme_name}-{width:.0}px-{dpr:.1}x.png"));
+                    let path = dir.join(catalog_png_name(theme_name, width, dpr));
                     agent.write_png(&path)?;
                     pngs.push(path.display().to_string());
                 }
@@ -226,7 +226,7 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
             .flat_map(|result| result.located.iter().cloned()),
     );
 
-    let failed = violations_total > 0 || frame_errors > 0;
+    let failed = check_failed(violations_total, frame_errors);
     let payload = serde_json::json!({
         "status": if failed { "fail" } else { "ok" },
         "catalog": "zelo::catalog::Catalog",
@@ -241,17 +241,38 @@ fn run_check(dprs: &[f32], png_dir: Option<&PathBuf>) -> Result<(), Box<dyn std:
         "results": details,
     });
     println!("{payload}");
-    if !failed {
-        Ok(())
-    } else if frame_errors > 0 {
-        Err(format!(
-            "{frame_errors} frame errors (first: {})",
-            first_frame_error.as_deref().unwrap_or("?")
-        )
-        .into())
-    } else {
-        Err(format!("{violations_total} invariant violations").into())
+    check_outcome(violations_total, frame_errors, first_frame_error.as_deref())
+}
+
+/// `zelo check` fails on any violation or frame error (A03). A recovered
+/// pipeline failure still fails the gate.
+fn check_failed(violations_total: usize, frame_errors: usize) -> bool {
+    violations_total > 0 || frame_errors > 0
+}
+
+fn check_outcome(
+    violations_total: usize,
+    frame_errors: usize,
+    first_frame_error: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !check_failed(violations_total, frame_errors) {
+        return Ok(());
     }
+    if frame_errors > 0 {
+        return Err(format!(
+            "{frame_errors} frame errors (first: {})",
+            first_frame_error.unwrap_or("?")
+        )
+        .into());
+    }
+    Err(format!("{violations_total} invariant violations").into())
+}
+
+/// Lossless PNG stem for one export cell (A12): `{dpr}` is Rust's
+/// shortest round-trip formatting, so nearby DPRs (1.01 vs 1.04) never
+/// collide the way `{dpr:.1}` did.
+fn catalog_png_name(theme_name: &str, width: f32, dpr: f32) -> String {
+    format!("catalog-{theme_name}-{width:.0}px-{dpr}x.png")
 }
 
 /// Crates linked into this CLI's dependency graph (only these).
@@ -454,6 +475,25 @@ mod tests {
                 "{linked} is linked into the CLI and must be listed"
             );
         }
+    }
+
+    #[test]
+    fn catalog_check_fails_on_recovered_pipeline_error() {
+        // A recovered transient failure reaches the CLI as a frame error;
+        // even with zero invariant violations the check must fail.
+        assert!(check_failed(0, 1), "frame error fails the check");
+        let outcome = check_outcome(0, 1, Some("layout failure"));
+        assert!(outcome.is_err(), "recovered pipeline error must fail");
+        assert!(check_outcome(0, 0, None).is_ok(), "a clean sweep passes");
+    }
+
+    #[test]
+    fn catalog_png_exports_preserve_nearby_dpr_values() {
+        let a = catalog_png_name("dark", 1280.0, 1.01);
+        let b = catalog_png_name("dark", 1280.0, 1.04);
+        assert_ne!(a, b, "nearby DPRs must not overwrite each other: {a} / {b}");
+        assert_ne!(a, catalog_png_name("light", 1280.0, 1.01));
+        assert_ne!(a, catalog_png_name("dark", 800.0, 1.01));
     }
 
     #[test]

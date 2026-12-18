@@ -50,6 +50,30 @@ fn block_stats(a: &SurfaceBuffer, b: &SurfaceBuffer) -> (u32, usize) {
     (worst, strong)
 }
 
+/// A04: a parity cell is valid only when the GPU renderer is still
+/// GPU-backed and has not latched the CPU fallback after device loss.
+fn require_active_gpu(is_gpu: bool, loss_fallback_latched: bool, name: &str) -> Result<(), String> {
+    if is_gpu && !loss_fallback_latched {
+        return Ok(());
+    }
+    Err(format!(
+        "{name}: GPU renderer fell back to CPU (is_gpu={is_gpu}, loss_fallback_latched={loss_fallback_latched})"
+    ))
+}
+
+/// A05: settling a parity cell must succeed; a terminal runtime failure or
+/// an unsettled cell rejects the comparison instead of accepting stale output.
+fn settle_parity_cell<T: zelo_harness::HarnessTarget>(
+    agent: &mut Agent<T>,
+    role: &str,
+    name: &str,
+) -> Result<(), String> {
+    agent
+        .wait_until_quiescent(8)
+        .map(|_| ())
+        .map_err(|error| format!("{name}: {role} settle failed: {error}"))
+}
+
 /// Phase 8 parity matrix: every catalog page × light/dark × DPR 1.0/1.5/2.0,
 /// GPU offscreen readback vs the CPU reference at the golden viewport.
 /// Tolerances (documented in `docs/GPU.md`): worst full-block mean
@@ -94,8 +118,21 @@ fn catalog_page_dpr_theme_parity_matrix() -> Result<(), Box<dyn std::error::Erro
                     Runtime::with_backend(Catalog::with_page(page, dark), size, gpu),
                     dpr,
                 );
-                let _ = cpu.wait_until_quiescent(8);
-                let _ = gpu_agent.wait_until_quiescent(8);
+                if let Err(error) = settle_parity_cell(&mut cpu, "CPU", &name) {
+                    mismatches.push(error);
+                    continue;
+                }
+                if let Err(error) = settle_parity_cell(&mut gpu_agent, "GPU", &name) {
+                    mismatches.push(error);
+                    continue;
+                }
+                let renderer = gpu_agent.target().renderer();
+                if let Err(error) =
+                    require_active_gpu(renderer.is_gpu(), renderer.loss_fallback_latched(), &name)
+                {
+                    mismatches.push(error);
+                    continue;
+                }
                 let (cs, gs) = (
                     cpu.target().renderer().surface(),
                     gpu_agent.target().renderer().surface(),
@@ -135,4 +172,108 @@ fn catalog_page_dpr_theme_parity_matrix() -> Result<(), Box<dyn std::error::Erro
         mismatches.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn gpu_parity_rejects_cpu_fallback_after_device_loss() {
+    assert!(require_active_gpu(true, false, "cell").is_ok());
+    let latched = require_active_gpu(false, true, "cell");
+    assert!(latched.is_err(), "latched CPU fallback must reject parity");
+    assert!(
+        latched
+            .err()
+            .is_some_and(|error| error.contains("fell back to CPU")),
+        "diagnostic names the fallback"
+    );
+    assert!(
+        require_active_gpu(false, false, "cell").is_err(),
+        "a renderer without a GPU device must reject parity"
+    );
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use super::*;
+    use zelo_core::{Arena, Key, Modifiers, Point, Size};
+    use zelo_cpu::SurfaceBuffer;
+    use zelo_harness::HarnessTarget;
+
+    struct FailingTarget {
+        arena: Arena,
+        surface: SurfaceBuffer,
+        terminal: Option<&'static str>,
+        always_dirty: bool,
+    }
+
+    impl FailingTarget {
+        fn terminal(message: &'static str) -> Self {
+            Self {
+                arena: Arena::new(),
+                surface: SurfaceBuffer::new(4, 4),
+                terminal: Some(message),
+                always_dirty: false,
+            }
+        }
+
+        fn unsettled() -> Self {
+            Self {
+                arena: Arena::new(),
+                surface: SurfaceBuffer::new(4, 4),
+                terminal: None,
+                always_dirty: true,
+            }
+        }
+    }
+
+    impl HarnessTarget for FailingTarget {
+        fn pointer_move(&mut self, _position: Point) {}
+        fn pointer_down(&mut self, _position: Point) {}
+        fn pointer_up(&mut self, _position: Point) {}
+        fn scroll(&mut self, _delta_x: f32, _delta_y: f32) {}
+        fn key(&mut self, _key: Key, _modifiers: Modifiers) {}
+        fn text(&mut self, _text: &str) {}
+        fn resize(&mut self, _size: Size, _scale_factor: f32) {}
+        fn set_scale_factor(&mut self, _scale_factor: f32) {}
+        fn frame(&mut self) -> bool {
+            self.always_dirty
+        }
+        fn arena(&self) -> &Arena {
+            &self.arena
+        }
+        fn surface(&self) -> &SurfaceBuffer {
+            &self.surface
+        }
+        fn settle(&mut self) {}
+        fn terminal_frame_error(&self) -> Option<String> {
+            self.terminal.map(str::to_owned)
+        }
+    }
+
+    #[test]
+    fn gpu_matrix_rejects_terminal_runtime_failure() {
+        for message in ["layout exhausted", "render exhausted"] {
+            let mut agent = Agent::new(FailingTarget::terminal(message), 1.0);
+            let error = settle_parity_cell(&mut agent, "GPU", "page-dark-2.0x");
+            assert!(error.is_err(), "terminal failure must reject the cell");
+            assert!(
+                error
+                    .err()
+                    .is_some_and(|text| text.contains(message) && text.contains("page-dark-2.0x")),
+                "diagnostic names the cell and cause"
+            );
+        }
+    }
+
+    #[test]
+    fn gpu_matrix_rejects_unsettled_cells() {
+        let mut agent = Agent::new(FailingTarget::unsettled(), 1.0);
+        let error = settle_parity_cell(&mut agent, "CPU", "page-light-1.5x");
+        assert!(error.is_err(), "unsettled cell must reject the comparison");
+        assert!(
+            error
+                .err()
+                .is_some_and(|text| text.contains("page-light-1.5x")),
+            "diagnostic names the unsettled cell"
+        );
+    }
 }

@@ -1,8 +1,24 @@
 //! Canvas 2D presenter: dirty-rect `putImageData` over CPU surfaces.
 
+use crate::state::PresentStatus;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use zelo_cpu::SurfaceBuffer;
+
+pub(crate) fn clipped_crop(
+    (x, y, w, h): (i32, i32, u32, u32),
+    width: u32,
+    height: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let clip = |origin: i32, len: u32, limit: u32| {
+        let start = origin.max(0) as u32;
+        let end = (i64::from(origin) + i64::from(len)).clamp(0, i64::from(limit)) as u32;
+        (start, end.saturating_sub(start))
+    };
+    let (x, w) = clip(x, w, width);
+    let (y, h) = clip(y, h, height);
+    (w > 0 && h > 0).then_some((x, y, w, h))
+}
 
 pub(crate) fn log_error(context: &str, error: &str) {
     web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&format!(
@@ -59,52 +75,52 @@ impl CanvasPresenter {
         surface: &SurfaceBuffer,
         dirty: Option<(i32, i32, u32, u32)>,
     ) -> Result<(), String> {
+        self.present_status(surface, dirty).map(|_| ())
+    }
+
+    pub(crate) fn present_status(
+        &self,
+        surface: &SurfaceBuffer,
+        dirty: Option<(i32, i32, u32, u32)>,
+    ) -> Result<PresentStatus, String> {
         let width = surface.width();
         let height = surface.height();
-        if width == 0 || height == 0 {
-            return Ok(());
-        }
-        match dirty {
-            Some((x, y, w, h)) if w > 0 && h > 0 && (w < width || h < height) => {
-                let x0 = x.max(0) as u32;
-                let y0 = y.max(0) as u32;
-                let w = w.min(width.saturating_sub(x0));
-                let h = h.min(height.saturating_sub(y0));
-                if w == 0 || h == 0 {
-                    return Ok(());
+        let Some((x0, y0, w, h)) =
+            clipped_crop(dirty.unwrap_or((0, 0, width, height)), width, height)
+        else {
+            return Ok(PresentStatus::Skipped);
+        };
+        if w != width || h != height {
+            let mut cropped = Vec::with_capacity(w as usize * h as usize * 4);
+            let stride = width as usize * 4;
+            for row in 0..h as usize {
+                let start = (y0 as usize + row) * stride + x0 as usize * 4;
+                let end = start + w as usize * 4;
+                if let Some(bytes) = surface.pixels().get(start..end) {
+                    cropped.extend_from_slice(bytes);
                 }
-                let mut cropped = Vec::with_capacity(w as usize * h as usize * 4);
-                let stride = width as usize * 4;
-                for row in 0..h as usize {
-                    let start = (y0 as usize + row) * stride + x0 as usize * 4;
-                    let end = start + w as usize * 4;
-                    if let Some(bytes) = surface.pixels().get(start..end) {
-                        cropped.extend_from_slice(bytes);
-                    }
-                }
-                let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-                    wasm_bindgen::Clamped(&cropped),
-                    w,
-                    h,
-                )
-                .map_err(js_err)?;
-                self.context
-                    .put_image_data(&image, f64::from(x0), f64::from(y0))
-                    .map_err(js_err)?;
             }
-            _ => {
-                let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-                    wasm_bindgen::Clamped(surface.pixels()),
-                    width,
-                    height,
-                )
+            let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+                wasm_bindgen::Clamped(&cropped),
+                w,
+                h,
+            )
+            .map_err(js_err)?;
+            self.context
+                .put_image_data(&image, f64::from(x0), f64::from(y0))
                 .map_err(js_err)?;
-                self.context
-                    .put_image_data(&image, 0.0, 0.0)
-                    .map_err(js_err)?;
-            }
+        } else {
+            let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+                wasm_bindgen::Clamped(surface.pixels()),
+                width,
+                height,
+            )
+            .map_err(js_err)?;
+            self.context
+                .put_image_data(&image, 0.0, 0.0)
+                .map_err(js_err)?;
         }
-        Ok(())
+        Ok(PresentStatus::Uploaded)
     }
 
     /// Returns the HTML canvas that receives the presented pixels.

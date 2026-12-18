@@ -148,6 +148,9 @@ pub struct Agent<T: HarnessTarget> {
     /// Diagnostics kept across every frame since
     /// [`Agent::begin_diagnostic_capture`] (P1-12).
     diagnostics: DiagnosticLog,
+    /// First raw pipeline error seen since the last clear (A03), including
+    /// frames driven inside `resize`'s settle loop.
+    pub(crate) first_error: Option<String>,
 }
 
 impl<T: HarnessTarget> Agent<T> {
@@ -195,6 +198,7 @@ impl<T: HarnessTarget> Agent<T> {
             paused: false,
             window_size: None,
             diagnostics: DiagnosticLog::default(),
+            first_error: None,
         }
     }
 
@@ -273,6 +277,11 @@ impl<T: HarnessTarget> Agent<T> {
         self.last_dirty = self.target.frame();
         self.diagnostics
             .record(self.target.diagnostics(), self.target.last_error());
+        if self.first_error.is_none()
+            && let Some(error) = self.target.last_error()
+        {
+            self.first_error = Some(error.to_owned());
+        }
         self.frames = self.frames.saturating_add(1);
         if self.last_dirty {
             self.quiescent_frames = 0;

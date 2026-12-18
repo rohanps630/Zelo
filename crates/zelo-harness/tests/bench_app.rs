@@ -19,7 +19,7 @@ impl App for TinyApp {
 }
 
 #[test]
-fn report_fields_are_positive_and_finite() {
+fn report_fields_are_positive_and_finite() -> Result<(), Box<dyn std::error::Error>> {
     let options = BenchOptions {
         hover_samples: 5,
         scroll_steps: 5,
@@ -29,7 +29,7 @@ fn report_fields_are_positive_and_finite() {
     let report = bench_app(
         |opts| Agent::new(Runtime::new(TinyApp, opts.viewport), opts.dpr),
         &options,
-    );
+    )?;
     for (name, value) in [
         ("cold", report.cold_frame_ms),
         ("hover", report.hover_frame_ms),
@@ -52,4 +52,5 @@ fn report_fields_are_positive_and_finite() {
     ] {
         assert!(json.contains(key), "missing {key} in {json}");
     }
+    Ok(())
 }

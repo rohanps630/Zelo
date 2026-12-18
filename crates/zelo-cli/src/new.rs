@@ -69,8 +69,8 @@ pub fn run_new(
         .to_owned();
     let (dep_line, dev_dep_line, web_dep_line) = match dep {
         DepMode::Path => {
-            let path = format!("{checkout_text}/crates/zelo");
-            let web_path = format!("{checkout_text}/crates/zelo-web");
+            let path = toml_escape(&checkout.join("crates").join("zelo").to_string_lossy());
+            let web_path = toml_escape(&checkout.join("crates").join("zelo-web").to_string_lossy());
             (
                 format!("zelo = {{ path = \"{path}\", default-features = false }}"),
                 format!(
@@ -80,7 +80,7 @@ pub fn run_new(
             )
         }
         DepMode::Git => {
-            let repository = repository_url(&checkout)?;
+            let repository = toml_escape(&repository_url(&checkout)?);
             let rev = head_rev(&checkout)?;
             (
                 format!(
@@ -97,6 +97,12 @@ pub fn run_new(
     };
 
     let lib_name = name.replace('-', "_");
+    let app_import = if web {
+        APP_IMPORT_LIB.replace("__LIB__", &lib_name)
+    } else {
+        APP_IMPORT_BIN.to_owned()
+    };
+    let render_test = |template: &str| template.replace("__APP_IMPORT__", &app_import);
     let main_rs = if web {
         MAIN_THIN.replace("__LIB__", &lib_name)
     } else {
@@ -107,28 +113,39 @@ pub fn run_new(
     } else {
         "/target\n"
     };
+    let mut cargo_toml = CARGO_TOML
+        .replace("__NAME__", name)
+        .replace("__DEP_LINE__", &dep_line)
+        .replace("__DEV_DEP_LINE__", &dev_dep_line);
+    if web {
+        // Keep the nested web crate outside the root package's workspace.
+        cargo_toml = cargo_toml.replace("[workspace]\n", "[workspace]\nexclude = [\"web\"]\n");
+    }
     let mut files: Vec<(PathBuf, String)> = vec![
-        (
-            dir.join("Cargo.toml"),
-            CARGO_TOML
-                .replace("__NAME__", name)
-                .replace("__DEP_LINE__", &dep_line)
-                .replace("__DEV_DEP_LINE__", &dev_dep_line),
-        ),
+        (dir.join("Cargo.toml"), cargo_toml),
         (dir.join("src/main.rs"), main_rs),
-        (dir.join("tests/smoke.rs"), SMOKE_RS.to_owned()),
-        (dir.join("tests/verify.rs"), VERIFY_RS.to_owned()),
-        (dir.join("tests/inspect.rs"), INSPECT_RS.to_owned()),
-        (dir.join("tests/bench.rs"), BENCH_RS.to_owned()),
-        (dir.join(".github/workflows/ci.yml"), workflow(dep)),
+        (dir.join("tests/smoke.rs"), render_test(SMOKE_RS)),
+        (dir.join("tests/verify.rs"), render_test(VERIFY_RS)),
+        (dir.join("tests/inspect.rs"), render_test(INSPECT_RS)),
+        (dir.join("tests/bench.rs"), render_test(BENCH_RS)),
+        (dir.join(".github/workflows/ci.yml"), workflow(dep, web)),
         (
             dir.join("AGENTS.md"),
             AGENTS_MD
+                .replace(
+                    "Edit `src/main.rs`",
+                    if web {
+                        "Edit `src/lib.rs`"
+                    } else {
+                        "Edit `src/main.rs`"
+                    },
+                )
                 .replace("__NAME__", name)
                 .replace("__CHECKOUT__", &checkout_text),
         ),
         (dir.join("CLAUDE.md"), "@AGENTS.md\n".to_owned()),
         (dir.join(".gitignore"), gitignore.to_owned()),
+        (dir.join("rustfmt.toml"), RUSTFMT_TOML.to_owned()),
     ];
     if web {
         files.push((dir.join("src/lib.rs"), MAIN_RS.to_owned()));
@@ -162,7 +179,54 @@ pub fn run_new(
         std::fs::write(path, content)
             .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     }
+    if web {
+        make_build_script_executable(&dir.join("web/build.sh"))?;
+    }
     Ok(dir)
+}
+
+/// Escapes a value for a TOML basic (double-quoted) string (A10).
+/// Backslashes, quotes and control characters are encoded so Windows
+/// paths and quoted checkout paths round-trip as one TOML string.
+fn toml_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            c if c.is_control() => {
+                let code = c as u32;
+                if code <= 0xffff {
+                    escaped.push_str(&format!("\\u{code:04x}"));
+                } else {
+                    escaped.push_str(&format!("\\U{code:08x}"));
+                }
+            }
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
+/// Gives the generated `web/build.sh` its executable bit on Unix (A11): the
+/// README instructs `./build.sh`, which needs the bit on a normal filesystem.
+#[cfg(unix)]
+fn make_build_script_executable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = std::fs::metadata(path)
+        .map_err(|error| format!("cannot stat {}: {error}", path.display()))?
+        .permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions)
+        .map_err(|error| format!("cannot mark {} executable: {error}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn make_build_script_executable(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 fn validate_name(name: &str) -> Result<(), String> {
@@ -243,7 +307,16 @@ fn head_rev(checkout: &Path) -> Result<String, String> {
     Ok(rev)
 }
 
-fn workflow(dep: DepMode) -> String {
+#[cfg(test)]
+#[path = "new/toml_tests.rs"]
+mod toml_tests;
+
+fn workflow(dep: DepMode, web: bool) -> String {
+    let web_steps = if web {
+        "      - run: rustup target add wasm32-unknown-unknown\n      - run: cargo check --manifest-path web/Cargo.toml --target wasm32-unknown-unknown\n"
+    } else {
+        ""
+    };
     let header = match dep {
         DepMode::Path => {
             "\
@@ -262,6 +335,6 @@ fn workflow(dep: DepMode) -> String {
         }
     };
     format!(
-        "{header}name: ci\non: [push, pull_request]\njobs:\n  check:\n    strategy:\n      fail-fast: false\n      matrix:\n        os: [macos-latest, ubuntu-latest]\n    runs-on: ${{{{ matrix.os }}}}\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)\n      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master\n        with:\n          toolchain: \"1.88\"\n          components: rustfmt, clippy\n      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (v2.9.3)\n      - name: Linux system libraries\n        if: runner.os == 'Linux'\n        run: |\n          sudo apt-get update\n          sudo apt-get install -y pkg-config libfontconfig1-dev libgtk-3-dev libxdo-dev\n      - run: cargo fmt --all -- --check\n      - run: cargo clippy --all-targets -- -D warnings\n      - run: cargo test\n"
+        "{header}name: ci\non: [push, pull_request]\njobs:\n  check:\n    strategy:\n      fail-fast: false\n      matrix:\n        os: [macos-latest, ubuntu-latest]\n    runs-on: ${{{{ matrix.os }}}}\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)\n      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master\n        with:\n          toolchain: \"1.88\"\n          components: rustfmt, clippy\n      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (v2.9.3)\n      - name: Linux system libraries\n        if: runner.os == 'Linux'\n        run: |\n          sudo apt-get update\n          sudo apt-get install -y pkg-config libfontconfig1-dev libgtk-3-dev libxdo-dev\n      - run: cargo fmt --all -- --check\n      - run: cargo clippy --all-targets -- -D warnings\n      - run: cargo test\n{web_steps}"
     )
 }

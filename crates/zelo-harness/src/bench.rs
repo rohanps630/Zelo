@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use zelo_core::{Point, Size};
 
+use crate::HarnessError;
 use crate::driver::{Agent, HarnessTarget};
 use crate::sparkline::FrameRing;
 
@@ -127,12 +128,27 @@ fn dirty_fraction<T: HarnessTarget>(target: &T, viewport: Size) -> f64 {
     (dirtied / area).clamp(0.0, 1.0)
 }
 
+/// Fails when the runtime reports a terminal frame failure (A13): a
+/// broken app must never produce a normal-looking timing report.
+fn reject_failure<T: HarnessTarget>(agent: &Agent<T>) -> Result<(), HarnessError> {
+    if let Some(error) = agent
+        .first_error
+        .clone()
+        .or_else(|| agent.target().terminal_frame_error())
+    {
+        return Err(HarnessError::RuntimeFailure(error));
+    }
+    Ok(())
+}
+
 /// Measures cold/hover/scroll/idle frames for the app `factory` builds
 /// (sized from `options`). The hover target is the first visible
 /// focusable node's center (or the top-left corner when there is none),
 /// alternated with `(4, 4)` so only that control repaints.
-#[must_use]
-pub fn bench_app<T, F>(factory: F, options: &BenchOptions) -> BenchReport
+///
+/// Fallible (A13): a resize, settle or recorded frame failure returns
+/// `Err` instead of measuring a failed or unsettled target.
+pub fn bench_app<T, F>(factory: F, options: &BenchOptions) -> Result<BenchReport, HarnessError>
 where
     T: HarnessTarget,
     F: Fn(&BenchOptions) -> Agent<T>,
@@ -140,11 +156,12 @@ where
     let dpr = options.dpr.max(1.0);
     let start = Instant::now();
     let mut agent = factory(options);
-    let _ = agent.resize(options.viewport, dpr);
+    agent.resize(options.viewport, dpr)?;
     let _ = agent.frame();
+    reject_failure(&agent)?;
     let cold = start.elapsed();
 
-    let _ = agent.wait_until_quiescent(8);
+    agent.wait_until_quiescent(8)?;
     let hover_point = agent
         .arena()
         .iter()
@@ -163,8 +180,10 @@ where
     for _ in 0..3 {
         agent.target_mut().pointer_move(hover_point);
         let _ = agent.frame();
+        reject_failure(&agent)?;
         agent.target_mut().pointer_move(corner);
         let _ = agent.frame();
+        reject_failure(&agent)?;
     }
     let samples = options.hover_samples.max(1);
     let mut hover_ring = FrameRing::new();
@@ -173,10 +192,12 @@ where
         let started = Instant::now();
         let _ = agent.frame();
         hover_ring.push(millis(started.elapsed()) as f32);
+        reject_failure(&agent)?;
         agent.target_mut().pointer_move(corner);
         let started = Instant::now();
         let _ = agent.frame();
         hover_ring.push(millis(started.elapsed()) as f32);
+        reject_failure(&agent)?;
     }
     let hover_dirty = dirty_fraction(agent.target(), options.viewport);
 
@@ -187,18 +208,20 @@ where
         let start = Instant::now();
         let _ = agent.frame();
         scroll += start.elapsed();
+        reject_failure(&agent)?;
     }
     let scroll_frame = scroll / steps;
 
-    let _ = agent.wait_until_quiescent(8);
+    agent.wait_until_quiescent(8)?;
     let idles = options.idle_frames.max(1);
     let start = Instant::now();
     for _ in 0..idles {
         let _ = agent.frame();
+        reject_failure(&agent)?;
     }
     let idle_frame = start.elapsed() / idles;
 
-    BenchReport {
+    Ok(BenchReport {
         cold_frame_ms: millis(cold),
         hover_frame_ms: f64::from(hover_ring.mean()),
         hover_ring,
@@ -206,5 +229,5 @@ where
         scroll_frame_ms: millis(scroll_frame),
         idle_frame_us: idle_frame.as_secs_f64() * 1.0e6,
         nodes: agent.arena().len(),
-    }
+    })
 }

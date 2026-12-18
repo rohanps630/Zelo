@@ -33,6 +33,7 @@ mod render;
 mod shader;
 mod shared_gpu;
 mod staging;
+mod surface_caps;
 pub mod timing;
 
 #[cfg(test)]

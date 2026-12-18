@@ -45,10 +45,12 @@ time, scratch target dir. Nothing was uploaded (dry run).
 
 Interpretation (not hidden): workspace path dependencies rewrite to
 version dependencies when packaged, and those versions are not on
-crates.io yet — publishing requires the dependency order
-(core → paint/cpu/platform → kit/harness → facade → gpu/web/cli)
+crates.io yet — publishing requires the dependency order derived from
+the actual package graph, including optional dependencies
+(core → paint → cpu/platform → kit/harness → gpu → facade → web/cli)
 with real uploads in between, which Phase 10 explicitly does not
-do. With `CARGO_NET_OFFLINE=true` every dry run additionally fails
+do. The facade declares `zelo-gpu` as an optional dependency, so
+`zelo-gpu` must publish before `zelo`. With `CARGO_NET_OFFLINE=true` every dry run additionally fails
 at the registry index (`attempting to make an HTTP request, but
 --offline was specified`); the table above is the online result.
 

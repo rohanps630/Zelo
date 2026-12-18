@@ -16,6 +16,39 @@ pub(crate) enum UploadPlan {
     Full,
 }
 
+impl UploadPlan {
+    /// True when the plan performs a physical canvas upload (A08): `None`
+    /// (including a failed frame with no valid surface) uploads nothing.
+    #[must_use]
+    pub(crate) const fn uploads(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+/// Outcome of one present step (A08).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PresentStatus {
+    /// A physical canvas upload completed.
+    Uploaded,
+    /// Nothing needed uploading (or the frame was invalid and deferred).
+    Skipped,
+}
+
+impl PresentStatus {
+    pub(crate) fn include(&mut self, next: Self) {
+        if next.confirms_frame() {
+            *self = next;
+        }
+    }
+
+    /// Only a physical upload confirms the frame was presented (A08); a
+    /// skipped plan never sets `ever_presented`.
+    #[must_use]
+    pub(crate) const fn confirms_frame(self) -> bool {
+        matches!(self, Self::Uploaded)
+    }
+}
+
 /// Decides what the next present uploads (R14).
 ///
 /// * a failed frame (`PresentScope::None` with no valid surface) defers
@@ -65,6 +98,13 @@ pub(crate) struct PresentRetry {
 const MAX_PRESENT_FAILURES: u32 = 3;
 
 impl PresentRetry {
+    pub(crate) fn completed(&mut self, status: PresentStatus) -> bool {
+        if status.confirms_frame() {
+            self.succeeded();
+        }
+        status.confirms_frame()
+    }
+
     /// A present succeeded: nothing is pending any more.
     pub(crate) fn succeeded(&mut self) {
         self.pending = false;
@@ -117,3 +157,7 @@ impl CanvasUpload {
         self.full = true;
     }
 }
+
+#[cfg(test)]
+#[path = "upload_tests.rs"]
+mod tests;

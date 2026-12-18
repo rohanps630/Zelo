@@ -70,7 +70,7 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
     let catalog = bench_app(
         |opts| Agent::new(Runtime::new(Catalog::new(), opts.viewport), opts.dpr),
         &options,
-    );
+    )?;
     // 100k-row list: the scroll case through the same core.
     let list_report = bench_app(
         |opts| {
@@ -85,7 +85,7 @@ pub fn run_bench(dpr: f32, json: bool) -> Result<(), Box<dyn std::error::Error>>
             )
         },
         &options,
-    );
+    )?;
 
     // Phase 6 grid scaling rows (1.0 DPR grid agents at 400x800, median of
     // 9 alternating hover frames): the cases the README scaling table

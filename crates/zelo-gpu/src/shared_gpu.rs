@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use zelo_platform::{NativeWindow as Window, PlatformError};
 
-use crate::presenter::negotiate_format;
+use crate::surface_caps::surface_config_for;
 
 /// Shared first-error sink for device error handlers.
 pub(super) type DeviceErrorSink = std::sync::Arc<std::sync::Mutex<Option<String>>>;
@@ -333,19 +333,9 @@ impl SharedGpu {
         let (device, queue) = futures::executor::block_on(adapter.request_device(&descriptor))
             .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
         let caps = surface.get_capabilities(&adapter);
-        let format = negotiate_format(&caps.formats).ok_or_else(|| {
-            PlatformError::PresentFailed("surface advertises no usable format".to_owned())
-        })?;
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
-            format,
-            width: width.max(1),
-            height: height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps.alpha_modes.first().copied().unwrap_or_default(),
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
+        let config =
+            surface_config_for(&caps.formats, caps.usages, &caps.alpha_modes, width, height)?;
+        let format = config.format;
         install_device_handlers(&device, self.device_error.clone());
         surface.configure(&device, &config);
         self.install(device, queue, format);

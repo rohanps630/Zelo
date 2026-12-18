@@ -7,6 +7,7 @@ use std::sync::Arc;
 use zelo_platform::{NativeWindow as Window, PlatformError, PresentOutcome, Presenter};
 
 use crate::shared_gpu::{DeviceErrorSink, SharedGpu, install_device_handlers};
+use crate::surface_caps::surface_config_for;
 
 /// Bounded redraw retries for temporary surface acquisition timeouts (V03).
 const MAX_ACQUIRE_RETRIES: u32 = 3;
@@ -29,24 +30,6 @@ pub(crate) fn acquisition_outcome(occluded: bool, timeouts: &mut u32) -> Present
     } else {
         PresentOutcome::AcquisitionExhausted
     }
-}
-
-/// Negotiates a swapchain format from surface capabilities.
-///
-/// Preference order puts the non-sRGB formats first (byte-exact CPU parity,
-/// no in-shader conversion), then their sRGB twins (handled by the
-/// shader's output conversion). Returns `None` for an empty capability list.
-#[must_use]
-pub(crate) fn negotiate_format(available: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
-    const PREFERENCE: [wgpu::TextureFormat; 4] = [
-        wgpu::TextureFormat::Rgba8Unorm,
-        wgpu::TextureFormat::Bgra8Unorm,
-        wgpu::TextureFormat::Rgba8UnormSrgb,
-        wgpu::TextureFormat::Bgra8UnormSrgb,
-    ];
-    PREFERENCE
-        .into_iter()
-        .find(|preferred| available.contains(preferred))
 }
 
 /// Presents frames on a `wgpu` surface created from a winit window.
@@ -139,19 +122,8 @@ impl WgpuPresenter {
         let (device, queue) = futures::executor::block_on(adapter.request_device(&descriptor))
             .map_err(|err| PlatformError::WindowCreateFailed(err.to_string()))?;
         let caps = surface.get_capabilities(&adapter);
-        let format = negotiate_format(&caps.formats)
-            .or_else(|| caps.formats.first().copied())
-            .unwrap_or(wgpu::TextureFormat::Rgba8UnormSrgb);
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
-            format,
-            width: width.max(1),
-            height: height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            alpha_mode: caps.alpha_modes.first().copied().unwrap_or_default(),
-            view_formats: vec![],
-            desired_maximum_frame_latency: 2,
-        };
+        let config =
+            surface_config_for(&caps.formats, caps.usages, &caps.alpha_modes, width, height)?;
         install_device_handlers(&device, device_error);
         surface.configure(&device, &config);
         Ok((surface, config, device, queue))

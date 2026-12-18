@@ -9,6 +9,7 @@ CI (`.github/workflows/ci.yml`) is the public gate. Run its steps
 locally before submitting:
 
 ```bash
+rustup target add wasm32-unknown-unknown
 python3 scripts/check_boundaries.py
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf

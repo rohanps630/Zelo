@@ -113,7 +113,7 @@ Fields (all `pub`): `dark` `bg` `surface` `surface_elevated` `surface_hover` `su
 - `inspect(agent, topic) -> Value` for `InspectTopic::{Tree, Layout, Focus, A11y, Diagnostics}`.
 - `check_invariants(arena, viewport) -> Vec<InvariantViolation>`, `check_invariants_located(..) -> Vec<Located>`, `report_json(&located, cap) -> String`, `kind_name(violation)`.
 - `Agent::new(target, scale)`, `frame()`, `click_label`/`click_at`, `cancel_pointer(point)`, `type_text`, `press_key[_with]`, `begin_diagnostic_capture()`/`captured_diagnostics()`, `target()`/`target_mut()`, `check_invariants()`, `write_png(path)`, `sweep(factory, specs, settle)` helpers.
-- `bench_app(factory, &BenchOptions) -> BenchReport` (`.to_json()`) — cold/hover/scroll/idle frame timings for any app (B2).
+- `bench_app(factory, &BenchOptions) -> Result<BenchReport, HarnessError>` (`.to_json()`) — cold/hover/scroll/idle frame timings for any app (B2); fails on failed or unsettled targets (A13).
 
 ## Error codes (`ZELO-NNN`, never renumbered)
 

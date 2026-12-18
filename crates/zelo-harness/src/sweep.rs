@@ -74,6 +74,12 @@ pub fn sweep_items<T: HarnessTarget, S>(
     for item in items {
         let spec = spec_of(item);
         let mut agent = make(item);
+        // Capture the first pipeline error across the resize's settle frames
+        // and every settle frame (A03): the runtime clears its diagnostic
+        // list at the start of each frame, so reading only after the loop
+        // loses a transient failure that later frames recovered from.
+        agent.first_error = None;
+        let mut cell_error: Option<String> = agent.target().last_error().map(str::to_owned);
         // Apply the spec instead of trusting the factory: a factory that
         // ignores it must not pass a viewport it never rendered.
         let rect = agent.viewport_rect();
@@ -86,13 +92,17 @@ pub fn sweep_items<T: HarnessTarget, S>(
         for _ in 0..settle_frames {
             let _ = agent.frame();
         }
+        if cell_error.is_none() {
+            // The agent records the first error of every frame it drove,
+            // including the resize's internal settle frames (A03).
+            cell_error = agent.first_error.clone();
+        }
         frames = frames.saturating_add(u64::from(settle_frames));
-        if let Some(error) = agent.target().last_error() {
+        if let Some(error) = &cell_error {
             frame_errors += 1;
             if first_frame_error.is_none() {
-                let message = error.to_owned();
                 first_frame_error = Some(format!(
-                    "{} @ {}x{}px/{}dpr: {message}",
+                    "{} @ {}x{}px/{}dpr: {error}",
                     spec.name, spec.size.width, spec.size.height, spec.scale_factor
                 ));
             }
@@ -106,7 +116,7 @@ pub fn sweep_items<T: HarnessTarget, S>(
             .map(|entry| entry.violation.clone())
             .collect();
         violations_total += violations.len();
-        let frame_error = agent.target().last_error().map(str::to_owned);
+        let frame_error = cell_error;
         let access = agent.target().access_summary();
         results.push(SweepResult {
             name: spec.name.to_owned(),

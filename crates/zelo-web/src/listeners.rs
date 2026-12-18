@@ -153,6 +153,29 @@ pub(crate) const fn key_chord(
     }
 }
 
+/// Whether a browser `keydown` key value commits as typed text (A07).
+///
+/// Mirrors native `should_commit_text`: a single printable character commits
+/// unless a plain shortcut chord is held (Meta, or Ctrl without Alt).
+/// Option-composed (Alt) and AltGr (Ctrl+Alt) characters commit; control
+/// characters and active IME composition never commit here.
+#[must_use]
+pub(crate) fn browser_commits_text(
+    key: &str,
+    ctrl: bool,
+    meta: bool,
+    alt: bool,
+    composing: bool,
+) -> bool {
+    if composing || meta || (ctrl && !alt) {
+        return false;
+    }
+    if key.is_empty() || key.chars().any(char::is_control) {
+        return false;
+    }
+    key.chars().nth(1).is_none()
+}
+
 /// Whether `event`'s target is the canvas or inside it (T36a guard;
 /// listeners attach to the canvas, so this also rejects synthetic
 /// events re-dispatched from unrelated page elements).
@@ -467,3 +490,6 @@ pub(crate) fn register_pointer_bridge<A: App>(
 #[cfg(test)]
 #[path = "listeners/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "listeners/text_input_tests.rs"]
+mod text_input_tests;

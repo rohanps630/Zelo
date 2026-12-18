@@ -9,6 +9,16 @@ observed.
 
 ## Gate (all must pass, one cargo build at a time)
 
+The generated consumer tests invoke rustfmt, Clippy and a nested WASM
+build. Install the components before running workspace tests on each toolchain.
+
+```bash
+rustup component add rustfmt clippy
+rustup target add wasm32-unknown-unknown
+rustup component add --toolchain 1.88 rustfmt clippy
+rustup target add --toolchain 1.88 wasm32-unknown-unknown
+```
+
 - [ ] `python3 scripts/check_boundaries.py`
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings -D clippy::perf`
@@ -45,7 +55,8 @@ observed.
       (0.x policy at the top of that file applies)
 - [ ] Workspace version bumped once (all crates inherit)
 - [ ] `docs/PUBLISH.md` dry-run table re-run in dependency order
-      (core → paint/cpu/platform → kit/harness → facade → gpu/web/cli)
+      derived from the package graph including optional dependencies
+      (core → paint → cpu/platform → kit/harness → gpu → facade → web/cli)
 - [ ] Tag/publish only on explicit maintainer instruction — phase
       branches are never pushed/merged/tagged by agents
 - [ ] Downstream smoke: scratch crate depends on the published
